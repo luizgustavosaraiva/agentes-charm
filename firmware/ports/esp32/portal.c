@@ -20,8 +20,9 @@ static TaskHandle_t dns_task;
 static int dns_sock = -1;
 static volatile bool done;
 
-extern const char page_start[] asm("_binary_portal_html_start");
-extern const char page_end[] asm("_binary_portal_html_end");
+// A página já minificada e em gzip (tools/minify_portal.py, na compilação).
+extern const char page_start[] asm("_binary_portal_html_gz_start");
+extern const char page_end[] asm("_binary_portal_html_gz_end");
 
 // ---- DNS: toda pergunta do tipo A recebe 192.168.4.1 --------------------
 
@@ -113,8 +114,9 @@ static esp_err_t reply(httpd_req_t *req, const char *status, const char *json) {
 
 static esp_err_t get_page(httpd_req_t *req) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  return httpd_resp_send(req, page_start, page_end - page_start - 1);
+  return httpd_resp_send(req, page_start, page_end - page_start);
 }
 
 static esp_err_t get_state(httpd_req_t *req) {

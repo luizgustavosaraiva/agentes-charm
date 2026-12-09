@@ -3,71 +3,91 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Configurar Charm</title>
+<!--
+  O portal do modo de configuração, com a cara do agentes.chat: as cores, os raios e os espaçamentos são os tokens do
+  kit do app (packages/ui/src/styles/tokens.css), claro e escuro como o sistema do celular pedir. Sem fonte própria nem
+  imagem: o aparelho serve isso da flash, minificado na compilação (tools/minify_portal.py).
+-->
 <style>
-  :root{--bg:#0f0f0e;--raised:#1c1c1b;--raised2:#242423;--line:rgba(255,255,255,.1);--ink:#efefec;--muted:#a3a39e;--faint:#8f8f89;--agent:#5aa8ff;--agent-soft:#11253f;--on-agent:#00203f;--ok:#5fc48a;--danger:#f08a80}
+  :root{--bg:#fbfbfa;--raised:#fff;--sunken:#f3f3f0;--line:rgba(23,23,22,.07);--line2:rgba(23,23,22,.12);--ink:#151514;--muted:#5c5c58;--faint:#6f6f6a;--agent:#0063d1;--agent-soft:#e3eefd;--action:#151514;--on-action:#fbfbfa;--ok:#1f7a45;--danger:#b42a20;--plate:rgba(127,127,127,.1);--e1:0 1px 1px rgba(23,23,22,.04),0 2px 4px -1px rgba(23,23,22,.05),0 0 0 1px rgba(23,23,22,.07)}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f0f0e;--raised:#1c1c1b;--sunken:#0a0a09;--line:rgba(255,255,255,.1);--line2:rgba(255,255,255,.15);--ink:#efefec;--muted:#a3a39e;--faint:#8f8f89;--agent:#5aa8ff;--agent-soft:#11253f;--action:#efefec;--on-action:#0f0f0e;--ok:#5fc48a;--danger:#f08a80;--plate:rgba(127,127,127,.14);--e1:0 1px 2px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1)}}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Onest,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-  main{max-width:440px;margin:0 auto;padding:24px 16px 40px}
-  h1{font-size:22px;font-weight:650;margin:0 0 4px}
-  h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:28px 0 8px}
-  p{color:var(--muted);margin:0 0 4px}
-  .card{background:var(--raised);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-  .row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--line);min-height:48px}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:440px;margin:0 auto;padding:24px 16px 32px}
+  .brand{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:600;font-size:14px;margin-bottom:16px}
+  .brand svg{width:24px;height:24px;display:block}
+  h1{font-size:24px;line-height:1.2;font-weight:700;margin:0 0 4px;letter-spacing:-.01em}
+  .lead{color:var(--muted);margin:0}
+  .step{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;margin:32px 0 8px}
+  .step b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:12px;background:var(--agent-soft);color:var(--agent);font-size:13px}
+  .step .count{margin-left:auto;color:var(--faint);font-weight:500;font-size:13px}
+  .hint{color:var(--faint);font-size:13px;margin:8px 0 0}
+  .card{background:var(--raised);border-radius:16px;box-shadow:var(--e1);overflow:hidden}
+  .row{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;min-height:48px;border-top:1px solid var(--line)}
   .row:first-child{border-top:0}
-  .row .name{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .row .meta{color:var(--faint);font-size:13px}
-  .row.pick{cursor:pointer}.row.pick:active{background:var(--raised2)}
-  .empty{padding:14px;color:var(--faint)}
-  button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 14px;cursor:pointer}
-  .primary{background:var(--agent);color:var(--on-agent);width:100%;padding:13px;font-size:16px}
-  .ghost{background:transparent;color:var(--agent);padding:6px 8px}
-  .danger{background:transparent;color:var(--danger);padding:6px 8px}
-  button:disabled{opacity:.5}
-  input{font:inherit;width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:11px 12px;outline:none}
-  input:focus{border-color:var(--agent)}
-  label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 6px}
-  .pad{padding:14px}
-  .msg{margin-top:10px;font-size:14px;min-height:20px}
+  .name{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+  .meta{color:var(--faint);font-size:13px}
+  .pick{cursor:pointer;padding-right:16px}.pick:active{background:var(--plate)}
+  .empty{padding:16px;color:var(--faint)}
+  .chip{font-size:12px;font-weight:600;color:var(--ok);background:var(--plate);border-radius:999px;padding:2px 8px}
+  .pad{padding:16px}
+  button{font:inherit;font-weight:600;border:0;cursor:pointer;height:40px;border-radius:12px;padding:0 16px;background:var(--plate);color:var(--ink)}
+  button:active{filter:brightness(.92)}
+  button:disabled{opacity:.5;cursor:default}
+  .primary{width:100%;height:48px;border-radius:14px;background:var(--action);color:var(--on-action);font-size:16px}
+  .quiet{background:transparent;padding:0 8px}
+  .danger{background:transparent;color:var(--danger);padding:0 8px}
+  .acts{display:flex;gap:8px;margin-top:16px}
+  .acts .primary{flex:1;height:40px;border-radius:12px;font-size:15px}
+  label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 4px}
+  input{font:inherit;width:100%;height:40px;background:var(--sunken);color:var(--ink);border:1px solid var(--line2);border-radius:12px;padding:0 12px;outline:none}
+  input:focus{border-color:var(--agent);box-shadow:0 0 0 3px var(--agent-soft)}
+  .msg{margin-top:8px;font-size:14px;color:var(--muted)}
+  .msg:empty{display:none}
   .msg.err{color:var(--danger)}.msg.ok{color:var(--ok)}
-  .chip{font-size:12px;font-weight:600;color:var(--ok)}
   .bars{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
-  .bars i{width:3px;background:var(--faint);border-radius:1px;opacity:.35}
+  .bars i{width:3px;background:var(--faint);border-radius:1px;opacity:.3}
   .bars i.on{opacity:1;background:var(--muted)}
   .hidden{display:none}
-  .foot{margin-top:28px}
+  .foot{margin-top:32px}
 </style>
 </head>
 <body>
 <main>
-  <h1>Configurar Charm</h1>
-  <p id="device">Wi-Fi e servidor do seu Charm.</p>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc3ff"/><stop offset="1" stop-color="#0063d1"/></linearGradient></defs><path fill="url(#g)" d="M10.12 2H21.88A8.12 8.12 0 0 1 30 10.12V21.88A8.12 8.12 0 0 1 21.88 30H3.51A1.51 1.51 0 0 1 2 28.49V10.12A8.12 8.12 0 0 1 10.12 2Z"/><rect x="10" y="11" width="3.5" height="9" rx="1.75" fill="#fff"/><rect x="18.5" y="11" width="3.5" height="9" rx="1.75" fill="#fff"/></svg>
+    agentes.chat
+  </div>
+  <h1>Configurar seu Charm</h1>
+  <p class="lead" id="device">O Wi-Fi e o servidor que ele vai usar.</p>
 
-  <h2>Redes salvas <span class="meta" id="count"></span></h2>
+  <div class="step"><b>1</b>Redes salvas<span class="count" id="count"></span></div>
   <div class="card" id="saved"></div>
-  <p class="meta" style="margin-top:8px;font-size:13px;color:var(--faint)">Até 5 redes, como a de casa e o roteador do celular. O Charm entra na que estiver com melhor sinal.</p>
+  <p class="hint">Até 5 redes, como a de casa e o roteador do celular. O Charm entra na de melhor sinal.</p>
 
-  <h2>Adicionar rede <button class="ghost" id="rescan" style="float:right;margin-top:-6px">Procurar de novo</button></h2>
-  <div class="card" id="scan"><div class="empty">Procurando redes…</div></div>
-  <div class="card hidden" id="join" style="margin-top:10px">
+  <div class="step"><b>2</b>Adicionar uma rede<span class="count"><button class="quiet" id="rescan">Procurar de novo</button></span></div>
+  <div class="card" id="scan"><div class="empty">Procurando redes</div></div>
+  <div class="card hidden" id="join" style="margin-top:8px">
     <div class="pad">
-      <div style="font-weight:600" id="join-name"></div>
+      <div class="name" id="join-name"></div>
       <div id="ssid-box" class="hidden"><label for="ssid">Nome da rede</label><input id="ssid" maxlength="32" autocapitalize="off" spellcheck="false" placeholder="Ex.: iPhone de Ana"></div>
       <div id="pass-box"><label for="pass">Senha do Wi-Fi</label><input id="pass" type="password" autocomplete="off"></div>
-      <div style="display:flex;gap:8px;margin-top:12px">
+      <div class="acts">
         <button class="primary" id="join-save">Salvar rede</button>
-        <button class="ghost" id="join-cancel">Cancelar</button>
+        <button id="join-cancel">Cancelar</button>
       </div>
       <div class="msg" id="join-msg"></div>
     </div>
   </div>
 
-  <h2>Servidor</h2>
+  <div class="step"><b>3</b>Servidor</div>
   <div class="card"><div class="pad">
     <label for="server" style="margin-top:0">Endereço do agentes.chat</label>
     <input id="server" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://app.agentes.chat">
-    <p style="font-size:13px;color:var(--faint);margin-top:8px">Deixe <b>https://app.agentes.chat</b> para o Cloud, ou use o endereço do seu agentes.chat self-hosted.</p>
-    <button class="ghost" id="server-save" style="margin-top:6px;padding-left:0">Salvar endereço</button>
+    <p class="hint">Deixe https://app.agentes.chat para o Cloud, ou use o endereço do seu agentes.chat.</p>
+    <div class="acts"><button id="server-save">Salvar endereço</button></div>
     <div class="msg" id="server-msg"></div>
   </div></div>
 
@@ -91,19 +111,19 @@ let state = { networks: [], max: 5 }, chosen = null, serverTouched = false;
 
 async function loadState() {
   state = await (await fetch("/api/state")).json();
-  $("device").textContent = "Você está conectado ao " + state.device + ".";
+  $("device").textContent = "Você está na rede do " + state.device + ". Escolha o Wi-Fi e o servidor que ele vai usar.";
   $("count").textContent = `${state.networks.length} de ${state.max}`;
   $("saved").innerHTML = state.networks.length
     ? state.networks.map((s) => `<div class="row"><span class="name">${esc(s)}</span>${state.connected === s ? '<span class="chip">Conectado</span>' : ""}<button class="danger" data-forget="${esc(s)}">Remover</button></div>`).join("")
-    : '<div class="empty">Nenhuma rede ainda. Escolha uma abaixo.</div>';
+    : '<div class="empty">Nenhuma rede ainda. Escolha uma no passo 2.</div>';
   if (!serverTouched) $("server").value = state.server;
 }
 async function scan() {
-  $("scan").innerHTML = '<div class="empty">Procurando redes…</div>';
+  $("scan").innerHTML = '<div class="empty">Procurando redes</div>';
   const list = await (await fetch("/api/scan")).json();
   $("scan").innerHTML = list.length
     ? list.map((n, i) => `<div class="row pick" data-i="${i}"><span class="name">${esc(n.ssid)}</span><span class="meta">${n.open ? "aberta" : ""}</span>${bars(n.rssi)}</div>`).join("")
-    : '<div class="empty">Nenhuma rede encontrada.</div>';
+    : '<div class="empty">Nenhuma rede encontrada. Confira se o roteador está ligado e procure de novo.</div>';
   // Uma rede que não está no ar agora (o roteador do celular desligado): o nome digitado, salva para depois.
   $("scan").innerHTML += '<div class="row pick" data-manual="1"><span class="name">Digitar o nome da rede</span><span class="meta">para o roteador do celular</span></div>';
   $("scan").onclick = (e) => {
@@ -118,13 +138,13 @@ function pick(n) {
   $("ssid-box").classList.toggle("hidden", !n.manual);
   $("ssid").value = "";
   $("pass-box").classList.toggle("hidden", n.open);
-  $("pass").value = ""; $("join-msg").textContent = n.manual ? "Sem senha, deixe em branco. O Charm entra nela quando ela aparecer." : "";
+  $("pass").value = ""; $("join-msg").className = "msg"; $("join-msg").textContent = n.manual ? "Sem senha, deixe em branco. O Charm entra nela quando ela aparecer." : "";
   if (n.manual) $("ssid").focus(); else if (!n.open) $("pass").focus();
   $("join").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 $("join-cancel").onclick = () => $("join").classList.add("hidden");
 $("join-save").onclick = async () => {
-  const m = $("join-msg"); m.className = "msg"; m.textContent = "Salvando…";
+  const m = $("join-msg"); m.className = "msg"; m.textContent = "Salvando";
   const ssid = chosen.manual ? $("ssid").value.trim() : chosen.ssid;
   if (!ssid) { m.className = "msg err"; m.textContent = "Digite o nome da rede, igual ao que o celular mostra."; return; }
   try { await post("/api/network", { ssid, pass: chosen.open ? "" : $("pass").value });
@@ -142,7 +162,7 @@ $("server-save").onclick = async () => {
 $("rescan").onclick = scan;
 $("done").onclick = async () => {
   const m = $("done-msg");
-  if (!state.networks.length) { m.className = "msg err"; m.textContent = "Salve pelo menos uma rede Wi-Fi."; return; }
+  if (!state.networks.length) { m.className = "msg err"; m.textContent = "Salve pelo menos uma rede Wi-Fi no passo 2."; return; }
   if (serverTouched) { try { await post("/api/server", { url: $("server").value.trim() }); } catch (e) { m.className = "msg err"; m.textContent = e.message; return; } }
   await post("/api/done");
   m.className = "msg ok"; m.textContent = "Pronto! O Charm vai sair desta rede e se conectar. Você já pode voltar ao seu Wi-Fi.";

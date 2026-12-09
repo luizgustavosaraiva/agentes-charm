@@ -9,6 +9,13 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.6 · 2026-12-09 · O portal com a cara do agentes.chat
+
+- A página de configuração (a rede `Charm-XXXX`) usa as cores, os raios e os espaçamentos do app, no tema claro ou
+  escuro do celular, em três passos: redes salvas, adicionar uma rede e o servidor. Nomes longos de rede quebram a
+  linha em vez de sumir.
+- Vai minificada e em gzip para a flash: 4 KB em vez de 11,7 KB, e abre mais rápido no celular.
+
 ## 0.17.5 · 2026-12-09 · Agentes Charm
 
 - O aparelho passa a se chamar **Charm**: a rede de configuração é `Charm-XXXX`, e as telas e o portal dizem Charm.
