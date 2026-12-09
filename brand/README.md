@@ -1,17 +1,20 @@
 # O avatar do Agentes Charm
 
-O aparelho virou um agente. O corpo é o do Charm (quadrado de 46 mm, cantos de 5,8 mm, os três botões no topo),
-pintado com o dither dos agentes do agentes.chat, e a tela escura mostra os olhos deles: duas pílulas brancas.
+O aparelho virou um agente. A casca é a do Charm (quadrado de 46 mm, cantos de 5,8 mm, os três botões no topo),
+pintada com o dither dos agentes do agentes.chat. Dentro dela, como no aparelho, a moldura preta (40 mm) e a tela
+(28 mm), que mostra os olhos dos agentes: duas pílulas brancas.
 
 | Arquivo | Para quê |
 |---|---|
 | [`avatar/charm.svg`](avatar/charm.svg) | o avatar, em qualquer tamanho |
 | [`avatar/charm-piscando.svg`](avatar/charm-piscando.svg) | o mesmo, piscando a cada 4 s (animação SVG, sem script) |
+| [`avatar/charm-3d.svg`](avatar/charm-3d.svg) | em perspectiva, de cima e da direita, com o topo e os botões (também `charm-3d-piscando.svg` e PNG de 256 a 1024 px) |
 | [`avatar/cores/`](avatar/cores) | nas 8 cores de agente do agentes.chat (`sky` é a padrão) |
 | [`avatar/png/`](avatar/png) | 16, 32, 48, 64, 128, 256, 512 e 1024 px, fundo transparente |
 | [`avatar/favicon.ico`](avatar/favicon.ico) | 16, 32 e 48 px |
 
-Nos PNGs pequenos o dither tem menos células, maiores, para o padrão continuar visível em vez de virar um borrão.
+Nos PNGs pequenos o dither tem menos células, maiores, e em 32 px ou menos a moldura afina e a tela cresce, para os
+olhos não sumirem.
 Funciona no tema claro e no escuro.
 
 Para gerar de novo (precisa do Bun, do `rsvg-convert` e do ImageMagick): `bun brand/gerar.ts`. As cores, os tons, a
