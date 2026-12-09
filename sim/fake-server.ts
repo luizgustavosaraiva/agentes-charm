@@ -30,7 +30,7 @@ export const FAKE_AGENTS = [
   },
 ];
 export const FAKE_HEARD = "Oi, me responde só com a palavra banana, por favor.";
-export const FAKE_REPLY = "banana";
+export const FAKE_REPLY = "banana 👍🙂 ✅ pronto";
 
 type Socket = { send(data: string | Uint8Array): void; data: { token?: string; agentId?: string; talkBytes: number } };
 

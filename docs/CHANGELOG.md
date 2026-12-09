@@ -9,6 +9,15 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.8 · 2026-12-09 · Emoji na tela
+
+- **Emoji coloridos:** os 179 que agentes e pessoas mais usam (👍 🙂 ✅ 🎉 ❤ …) aparecem na resposta, do tamanho
+  da letra, em vez de sumirem. Vêm da Noto Color Emoji (SIL OFL 1.1), em `firmware/core/emoji.c`
+  (`tools/gen_emoji.py`). Os outros continuam sendo pulados, sem "?" nem quadradinho; de um emoji composto (👨‍💻)
+  fica o primeiro.
+- **A reação do agente:** com um servidor agentes.chat que já a envia, o 👍 que o agente põe no que você disse abre
+  na tela como uma resposta sem voz.
+
 ## 0.17.7 · 2026-12-09 · Instalar pelo navegador
 
 - **Página de instalação:** grava o firmware pelo Chrome ou pelo Edge, pela USB, sem instalar nada, e é publicada

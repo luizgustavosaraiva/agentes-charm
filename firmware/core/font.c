@@ -1,9 +1,11 @@
 #include "font.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "board_info.h"
 #include "display.h"
+#include "emoji.h"
 
 // O próximo código UTF-8 de `s`. Uma sequência cortada no fim do texto vira U+FFFD, sem ler além do \0.
 static uint32_t next_code(const char **s) {
@@ -29,6 +31,19 @@ static const glyph_t *lookup(const font_t *f, uint32_t code) {
     int mid = (lo + hi) / 2;
     uint32_t c = f->glyphs[mid].code;
     if (c == code) return &f->glyphs[mid];
+    if (c < code) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return NULL;
+}
+
+// Os emoji coloridos (core/emoji.c), também em ordem de código.
+static const emoji_t *lookup_emoji(uint32_t code) {
+  int lo = 0, hi = emoji_set.count - 1;
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    uint32_t c = emoji_set.list[mid].code;
+    if (c == code) return &emoji_set.list[mid];
     if (c < code) lo = mid + 1;
     else hi = mid - 1;
   }
@@ -73,6 +88,7 @@ static const char *substitute(uint32_t c) {
     case 0x03C6: return "fi";
     case 0x03C9: return "omega";
     case 0x2605: return "*";
+    case 0x20E3: return "";  // o quadradinho de "1️⃣": fica o número
   }
   if (c >= 0x2000 && c <= 0x200A) return " ";
   if (c >= 0xFE00 && c <= 0xFE0F) return "";             // seletores de variação (o "️" dos emoji)
@@ -82,27 +98,48 @@ static const char *substitute(uint32_t c) {
   return NULL;
 }
 
-// Anda pelo texto letra a letra, já com as trocas: devolve NULL no fim.
+// Anda pelo texto letra a letra, já com as trocas: cada passo é uma letra da fonte ou um emoji; false no fim.
 typedef struct {
   const char *s, *sub;
+  const glyph_t *g;
+  const emoji_t *e;
 } walk_t;
 
-static const glyph_t *next_glyph(const font_t *f, walk_t *w) {
+// Um emoji ocupa o seu quadrado e um pixel de cada lado, em 1/16 de pixel como as letras.
+#define EMOJI_ADVANCE ((emoji_set.px + 2) << 4)
+
+static bool next_item(const font_t *f, walk_t *w) {
+  w->g = NULL;
+  w->e = NULL;
   for (;;) {
-    if (w->sub && *w->sub) return lookup(f, (uint8_t)*w->sub++);
-    if (!*w->s) return NULL;
+    // Uma letra da troca que a fonte não tenha não desenha nada (g fica NULL) e o texto segue.
+    if (w->sub && *w->sub) {
+      w->g = lookup(f, (uint8_t)*w->sub++);
+      return true;
+    }
+    if (!*w->s) return false;
     uint32_t c = next_code(&w->s);
-    const glyph_t *g = lookup(f, c);
-    if (g) return g;
+    if ((w->g = lookup(f, c))) return true;
+    if ((w->e = lookup_emoji(c))) return true;
+    // Depois do "junta" (U+200D) vem a outra metade de um emoji composto (👨‍💻): fica só a primeira.
+    if (c == 0x200D) {
+      if (*w->s) next_code(&w->s);
+      continue;
+    }
     w->sub = substitute(c);
-    if (!w->sub) return lookup(f, '?');
+    if (!w->sub) {
+      w->g = lookup(f, '?');
+      return true;
+    }
   }
 }
 
+static int item_advance(const walk_t *w) { return w->e ? EMOJI_ADVANCE : w->g ? w->g->advance : 0; }
+
 int text_width(const font_t *f, const char *s) {
   int w16 = 0;
-  walk_t w = {s, NULL};
-  for (const glyph_t *g; (g = next_glyph(f, &w));) w16 += g->advance;
+  walk_t w = {s, NULL, NULL, NULL};
+  while (next_item(f, &w)) w16 += item_advance(&w);
   return (w16 + 8) >> 4;
 }
 
@@ -116,6 +153,23 @@ static inline uint16_t blend(uint16_t bg_sw, uint16_t fg, int a /*0..15*/) {
   return (uint16_t)((c >> 8) | (c << 8));
 }
 
+// Um emoji em cores, com o alfa do desenho: o quadrado assenta na linha de base, como no app.
+static void draw_emoji(uint16_t *fb, const font_t *f, const emoji_t *e, int x, int y) {
+  int px = emoji_set.px;
+  int top = y + f->ascent - px + 2;
+  const uint8_t *p = emoji_set.bits + e->offset;
+  for (int row = 0; row < px; row++) {
+    int py = top + row;
+    for (int col = 0; col < px; col++, p += 3) {
+      int qx = x + 1 + col;
+      if (py < 0 || py >= SCREEN_H || qx < 0 || qx >= SCREEN_W || !p[2]) continue;
+      uint16_t c = (uint16_t)((p[0] << 8) | p[1]);
+      uint16_t c_sw = (uint16_t)((c >> 8) | (c << 8));
+      fb[py * SCREEN_W + qx] = p[2] == 15 ? c_sw : blend(fb[py * SCREEN_W + qx], c, p[2]);
+    }
+  }
+}
+
 int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16_t color, text_align_t align) {
   int w = text_width(f, s);
   if (align == ALIGN_CENTER) x -= w / 2;
@@ -123,9 +177,16 @@ int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16
   // `color` chega no formato do painel (rgb565()); a mistura usa o valor natural.
   uint16_t fg = (uint16_t)((color >> 8) | (color << 8));
   int pen16 = x << 4;  // a posição em 1/16 de pixel; cada letra cai no pixel mais próximo da soma exata
-  walk_t walk = {s, NULL};
-  for (const glyph_t *g; (g = next_glyph(f, &walk));) {
+  walk_t walk = {s, NULL, NULL, NULL};
+  while (next_item(f, &walk)) {
     x = (pen16 + 8) >> 4;
+    pen16 += item_advance(&walk);
+    if (walk.e) {
+      draw_emoji(fb, f, walk.e, x, y);
+      continue;
+    }
+    const glyph_t *g = walk.g;
+    if (!g) continue;
     for (int row = 0; row < g->h; row++) {
       int py = y + g->y + row;
       if (py < 0 || py >= SCREEN_H) continue;
@@ -138,7 +199,6 @@ int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16
         if (a) fb[py * SCREEN_W + px] = a == 15 ? color : blend(fb[py * SCREEN_W + px], fg, a);
       }
     }
-    pen16 += g->advance;
   }
   return w;
 }
