@@ -20,5 +20,7 @@ update_check_t update_check(update_info_t *out, char *why, int why_size);
 bool update_apply(const update_info_t *info, void (*progress)(int percent), char *why, int why_size);
 // A versão nova que o servidor oferece, achada pela procura em segundo plano (NULL: nenhuma).
 const char *update_pending(void);
+// O servidor avisou de uma versão nova (frame `offer`): fica pendente como se o Charm tivesse perguntado.
+void update_offered(const char *version);
 // Procura em segundo plano: pouco depois de conectar e a cada 6 horas. Nunca instala.
 void update_watch(bool (*online)(void));

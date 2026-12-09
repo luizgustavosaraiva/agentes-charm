@@ -169,6 +169,10 @@ static bool (*is_online)(void);
 
 const char *update_pending(void) { return pending[0] ? pending : NULL; }
 
+void update_offered(const char *version) {
+  if (version && version[0] && strcmp(version, CHARM_FIRMWARE) != 0) strlcpy(pending, version, sizeof pending);
+}
+
 static void watch_task(void *arg) {
   os_delay_ms(20000);
   for (;;) {

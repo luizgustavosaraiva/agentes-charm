@@ -288,6 +288,13 @@ static void on_text(const char *s) {
   } else if (strcmp(type, "update") == 0) {
     const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "version"));
     post(LINK_UPDATE, version ? version : "");
+  } else if (strcmp(type, "offer") == 0) {
+    // O servidor avisa ao conectar e assim que sai uma versão nova: a instalação continua sendo da pessoa.
+    link_event_t e = {.type = LINK_OFFER};
+    const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "version"));
+    strlcpy(e.text, version ? version : "", sizeof e.text);
+    e.live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "important"));
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "error") == 0) {
     const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "code"));
     if (code && strcmp(code, "unauthorized") == 0) post(LINK_UNAUTHORIZED, NULL);

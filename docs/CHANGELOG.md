@@ -9,6 +9,16 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.11 · 2026-12-09 · Aviso de versão nova na hora
+
+- **O servidor avisa quando sai uma versão:** com `GADGET_FIRMWARE_REPO`, o agentes.chat lê as releases deste
+  repositório sozinho e manda `{type:"offer", version, notes, important}` ao Charm, ao conectar e assim que a versão
+  sai. O Charm mostra "Versão nova 0.x.y · Ajustes > Atualizar" uma vez, só quando está parado (nunca no meio de uma
+  conversa ou decisão), e o ponto verde de Atualizar aparece na hora, sem esperar as 6 horas da checagem.
+- **Atualização importante:** uma linha `min-version: x.y.z` na seção da versão deste CHANGELOG vai para a release. Quem
+  está abaixo dela vê "Atualização importante". Instalar continua sendo da pessoa.
+- Firmware antigo ignora o aviso e continua perguntando a cada 6 horas.
+
 ## 0.17.10 · 2026-12-09 · Mais fôlego na RAM interna
 
 - **38 KB a mais de RAM interna:** as variáveis grandes que só a CPU usa (agentes, estados das animações, o buffer do

@@ -28,6 +28,7 @@ typedef enum {
   LINK_DECISION,      // um pedido que espera a pessoa: `id`, `text` o pedido, `reply.text` o porquê, `yes`/`no`
   LINK_DECIDED,       // a decisão `id` foi tomada (`live` = fechou; senão `text` diz por que não deu)
   LINK_UPDATE,        // a pessoa tocou em Atualizar no app (Dispositivos): `text` a versão
+  LINK_OFFER,         // saiu uma versão nova para esta placa: `text` a versão, `live` = importante (min-version)
 } link_event_type_t;
 
 typedef struct {

@@ -1142,6 +1142,19 @@ static void handle_link(link_event_t *e) {
       update_flow(true);
       show_home();
       break;
+    case LINK_OFFER: {
+      bool fresh = !update_pending() || strcmp(update_pending(), e->text) != 0;
+      update_offered(e->text);
+      LOGI(TAG, "versão %s disponível%s", e->text, e->live ? " (importante)" : "");
+      // Diz uma vez por versão, só com o Charm parado: nunca no meio de uma conversa ou de uma decisão.
+      if (fresh && mood == MOOD_IDLE && !reply_open && dec_open < 0) {
+        char line[80];
+        snprintf(line, sizeof line, "%s %s · Ajustes > Atualizar", e->live ? "Atualização importante" : "Versão nova",
+                 e->text);
+        show_note(line, false, 4000);
+      }
+      break;
+    }
     case LINK_DECIDED:
       for (int k = 0; k < decision_count; k++) {
         if (strcmp(decisions[k].id, e->id) != 0) continue;

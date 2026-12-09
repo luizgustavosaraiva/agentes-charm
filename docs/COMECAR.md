@@ -34,8 +34,10 @@ servidor agentes.chat. **Sem um, o Charm liga mas não tem com quem conversar.**
   numa versão com o Charm. Nele, quem cuida do servidor configura em Configurações:
   - **Mensagens de voz:** o que transforma a fala em texto (um provedor, ou um servidor Whisper seu).
   - **Voz dos Charms:** quem fala as respostas (Gemini, ElevenLabs ou outro), e cada agente pode ter a sua voz.
-  - **Atualizações:** a pasta de `GADGET_FIRMWARE_DIR` recebe o `manifest.json` e as imagens de cada
-    [release](../../../releases) deste repositório. Com isso, o app oferece cada versão nova.
+  - **Atualizações:** `GADGET_FIRMWARE_REPO=luizgustavosaraiva/agentes-charm`. O servidor lê cada
+    [release](../../../releases) deste repositório sozinho e avisa o Charm (na tela) e a pessoa (na Caixa de entrada).
+    Instalar continua sendo da pessoa. Sem internet, a pasta de `GADGET_FIRMWARE_DIR` recebe o `manifest.json` e as
+    imagens à mão.
 
 O endereço do servidor entra no passo do Wi-Fi.
 

@@ -1,6 +1,7 @@
 # Uma tag v<versão> (a mesma de CHARM_FIRMWARE em firmware/core/server.h) publica a versão:
 # - a release no GitHub, com as imagens de cada placa e o manifest.json da atualização pelo agentes.chat
-#   (quem hospeda o servidor copia para a pasta de GADGET_FIRMWARE_DIR);
+#   (o servidor com GADGET_FIRMWARE_REPO lê a release sozinho e avisa os Charms e as pessoas; sem internet, a pasta
+#   de GADGET_FIRMWARE_DIR recebe esses arquivos à mão);
 # - a página de instalação no GitHub Pages (site/ e as imagens completas em firmware/).
 # Rodado à mão no main (workflow_dispatch), publica só a página, com a versão do main.
 name: Release
@@ -63,13 +64,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$(jq -r .notes out/manifest.json)"
+          # Uma versão mínima no CHANGELOG vira a linha que o servidor lê (a atualização fica importante abaixo dela).
+          [ -f out/min-version.txt ] && notes="$notes
+          min-version: $(cat out/min-version.txt)"
           # Rodar de novo (só a página, por exemplo) não recria a release.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && exit 0
           gh release create "$GITHUB_REF_NAME" --title "Agentes Charm $GITHUB_REF_NAME" \
             --notes "$notes
 
           Para gravar do zero: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
-          Para o seu agentes.chat oferecer a atualização: copie manifest.json e os charm-*.bin (sem -completo) para a pasta de GADGET_FIRMWARE_DIR." \
+          Um agentes.chat com GADGET_FIRMWARE_REPO oferece esta versão sozinho. Sem internet: copie manifest.json e os charm-*.bin (sem -completo) para a pasta de GADGET_FIRMWARE_DIR." \
             out/manifest.json out/charm-*.bin
       - name: Página
         run: |

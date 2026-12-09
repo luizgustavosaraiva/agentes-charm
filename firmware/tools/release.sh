@@ -3,7 +3,9 @@
 #   charm-<versão>-<placa>-completo.bin   a flash inteira (bootloader, partições, app), para gravar do zero pelo navegador
 #   charm-<versão>-<placa>.bin            só o app, para a atualização pelo agentes.chat (OTA)
 #   install-<placa>.json                  o manifesto do instalador (ESP Web Tools)
-#   manifest.json                         o manifesto de atualização que o servidor lê (GADGET_FIRMWARE_DIR)
+#   manifest.json                         o manifesto de atualização que o servidor lê (da release, ou da pasta)
+#   min-version.txt                       a versão mínima, quando a seção da versão no CHANGELOG tem "min-version: x.y.z"
+#                                         (a atualização aparece como importante para quem está abaixo dela)
 #   placas.json                           as placas e os seus manifestos, para a página de instalação (site/)
 # Uso: tools/release.sh [saída]
 set -euo pipefail
@@ -37,4 +39,7 @@ done
 notes="$(awk '/^## '"$version"' /{f=1; sub(/^## [^·]*· [^·]*· /, ""); print; exit}' ../docs/CHANGELOG.md)"
 printf '{"version":"%s","notes":"%s","boards":{%s}}\n' "$version" "${notes//\"/\\\"}" "$boards_json" > "$out/manifest.json"
 printf '{"version":"%s","boards":[%s]}\n' "$version" "$list_json" > "$out/placas.json"
+min="$(awk '/^## /{f=($2=="'"$version"'")} f && /min-version: *[0-9]+\.[0-9]+\.[0-9]+/{match($0,/[0-9]+\.[0-9]+\.[0-9]+/); print substr($0,RSTART,RLENGTH); exit}' ../docs/CHANGELOG.md)"
+rm -f "$out/min-version.txt"
+[ -n "$min" ] && echo "$min" > "$out/min-version.txt" && echo "versão mínima: $min"
 echo "versão $version em $out"
