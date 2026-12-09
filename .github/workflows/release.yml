@@ -2,6 +2,7 @@
 # - a release no GitHub, com as imagens de cada placa e o manifest.json da atualização pelo agentes.chat
 #   (quem hospeda o servidor copia para a pasta de GADGET_FIRMWARE_DIR);
 # - a página de instalação no GitHub Pages (site/ e as imagens completas em firmware/).
+# Rodado à mão no main (workflow_dispatch), publica só a página, com a versão do main.
 name: Release
 
 on:
@@ -62,6 +63,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$(jq -r .notes out/manifest.json)"
+          # Rodar de novo (só a página, por exemplo) não recria a release.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && exit 0
           gh release create "$GITHUB_REF_NAME" --title "Agentes Charm $GITHUB_REF_NAME" \
             --notes "$notes
 
