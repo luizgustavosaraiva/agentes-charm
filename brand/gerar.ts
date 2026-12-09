@@ -51,7 +51,7 @@ function front(color: [string, string], n: number, x: number, y: number, s: numb
     for (let i = 0; i <= n; i++) {
       const k = i < n ? toneAt(i, j, n) : -1;
       if (k === run) continue;
-      if (run >= 0) rects.push(`<rect x="${f(x + start * cell)}" y="${f(y + j * cell)}" width="${f((i - start) * cell)}" height="${f(cell)}" fill="${t[run]}"/>`);
+      if (run >= 0) rects.push(`<rect x="${f(x + start * cell)}" y="${f(y + j * cell)}" width="${f((i - start) * cell + 0.04)}" height="${f(cell + 0.04)}" fill="${t[run]}"/>`); // um fio de sobra: sem emendas ao girar
       start = i; run = k;
     }
   }
@@ -162,7 +162,7 @@ function agentInside(agent: [string, string], n: number, x: number, y: number, s
     for (let i = 0; i <= n; i++) {
       const k = i < n ? toneAt(i, j, n) : -1;
       if (k === run) continue;
-      if (run >= 0) rects.push(`<rect x="${f(x + start * cell)}" y="${f(y + j * cell)}" width="${f((i - start) * cell)}" height="${f(cell)}" fill="${t[run]}"/>`);
+      if (run >= 0) rects.push(`<rect x="${f(x + start * cell)}" y="${f(y + j * cell)}" width="${f((i - start) * cell + 0.04)}" height="${f(cell + 0.04)}" fill="${t[run]}"/>`); // um fio de sobra: sem emendas ao girar
       start = i; run = k;
     }
   }
