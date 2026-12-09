@@ -43,6 +43,8 @@ agent-browser set viewport 1280 640 && agent-browser open "file://$PWD/brand/soc
 
 No GitHub: Settings › General › Social preview › Edit › Upload an image (não há API para isso).
 
+`marca-agentes.svg` é a marca do agentes.chat, com o dither, a mesma do app.
+
 ## Tamanhos
 
 Nos PNGs pequenos o dither tem menos células, maiores, e em 32 px ou menos a moldura afina e a tela cresce, para os
