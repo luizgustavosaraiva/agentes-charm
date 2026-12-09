@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Gadget virtual · agentes.chat</title>
+<style>
+  :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
+  body { margin: 0; background: #111; color: #ddd; display: flex; gap: 24px; padding: 24px; }
+  .device { background: #222; border-radius: 28px; padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  canvas { width: 480px; height: 480px; image-rendering: pixelated; border-radius: 10px; background: #000; cursor: pointer; touch-action: none; }
+  .buttons { display: flex; gap: 10px; }
+  button { background: #333; color: #eee; border: 1px solid #555; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button:active, button.on { background: #4a6; }
+  button[hidden] { display: none; }
+  .side { flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  #log { flex: 1; background: #000; border-radius: 8px; padding: 10px; overflow: auto; font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; max-height: 70vh; }
+  .event { color: #8cf; } .speech { color: #fc8; } .net { color: #9c9; } .log { color: #aaa; }
+  small { color: #888; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div id="title">…</div>
+  <canvas id="screen" width="240" height="240"></canvas>
+  <div class="buttons">
+    <button data-b="0" title="Espaço">BOOT</button>
+    <button data-b="1" title="Tecla P">PLUS</button>
+    <button data-b="2" title="Tecla O">PWR</button>
+  </div>
+  <small>Mouse = dedo (segure para falar, arraste para baixo para fechar). Espaço = BOOT, P = PLUS, O = PWR.</small>
+</div>
+<div class="side">
+  <div class="row">
+    <label><input type="checkbox" id="wifi" checked> Wi-Fi</label>
+    <button id="mic">🎤 Microfone do computador (segure)</button>
+    <label>WAV no microfone: <input type="file" id="wav" accept=".wav,audio/wav"></label>
+    <label><input type="checkbox" id="play" checked> Tocar as falas</label>
+  </div>
+  <div id="log"></div>
+</div>
+<script>
+const port = Number(location.port);
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d");
+const img = ctx.createImageData(240, 240);
+const log = document.getElementById("log");
+const ctl = new WebSocket(`ws://${location.hostname}:${port}/ws`);
+
+function line(kind, text) {
+  const d = document.createElement("div");
+  d.className = kind;
+  d.textContent = text;
+  log.append(d);
+  if (log.children.length > 800) log.firstChild.remove();
+  log.scrollTop = log.scrollHeight;
+}
+
+ctl.onmessage = (m) => {
+  const msg = JSON.parse(m.data);
+  if (msg.board) {
+    document.getElementById("title").textContent = `${msg.board.title} (${msg.board.name})`;
+    document.querySelector('[data-b="1"]').hidden = !msg.board.plus;
+    document.querySelector('[data-b="2"]').hidden = !msg.board.pwr;
+  }
+  if (msg.note) {
+    line(msg.note.kind, msg.note.text);
+    const f = msg.note.kind === "speech" && msg.note.text.match(/fala-\d+\.wav/);
+    if (f && !msg.note.old && document.getElementById("play").checked) new Audio(`/audio/${f[0]}`).play().catch(() => {});
+    if (!msg.note.old && msg.note.kind === "event" && msg.note.text.startsWith("reiniciando")) setTimeout(() => location.reload(), 2500);
+  }
+};
+ctl.onclose = () => line("event", "simulador desconectado (recarregue a página)");
+const send = (o) => ctl.readyState === 1 && ctl.send(JSON.stringify(o));
+
+// O quadro: [luz de fundo, RGB565 com os bytes trocados...]
+const frames = new WebSocket(`ws://${location.hostname}:${port + 1}/`);
+frames.binaryType = "arraybuffer";
+frames.onmessage = (m) => {
+  const b = new Uint8Array(m.data);
+  const light = b[0] / 100;
+  for (let i = 0; i < 240 * 240; i++) {
+    const v = (b[1 + i * 2] << 8) | b[2 + i * 2];
+    img.data[i * 4] = (((v >> 11) & 31) * 255 / 31) * light;
+    img.data[i * 4 + 1] = (((v >> 5) & 63) * 255 / 63) * light;
+    img.data[i * 4 + 2] = ((v & 31) * 255 / 31) * light;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+};
+
+// O dedo
+let down = false;
+function at(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: Math.round((e.clientX - r.left) * 240 / r.width), y: Math.round((e.clientY - r.top) * 240 / r.height) };
+}
+canvas.onpointerdown = (e) => { down = true; canvas.setPointerCapture(e.pointerId); send({ touch: 1, ...at(e) }); };
+canvas.onpointermove = (e) => { if (down) send({ touch: 1, ...at(e) }); };
+canvas.onpointerup = canvas.onpointercancel = (e) => { down = false; send({ touch: 0, ...at(e) }); };
+
+// Botões e teclas
+for (const b of document.querySelectorAll("[data-b]")) {
+  const n = Number(b.dataset.b);
+  b.onpointerdown = () => send({ button: n, pressed: 1 });
+  b.onpointerup = b.onpointerleave = () => send({ button: n, pressed: 0 });
+}
+const keys = { " ": 0, p: 1, o: 2 };
+const held = new Set();
+addEventListener("keydown", (e) => {
+  const n = keys[e.key.toLowerCase()];
+  if (n === undefined || held.has(n) || e.target.tagName === "INPUT") return;
+  e.preventDefault();
+  held.add(n);
+  document.querySelector(`[data-b="${n}"]`).classList.add("on");
+  send({ button: n, pressed: 1 });
+});
+addEventListener("keyup", (e) => {
+  const n = keys[e.key.toLowerCase()];
+  if (n === undefined || !held.has(n)) return;
+  held.delete(n);
+  document.querySelector(`[data-b="${n}"]`).classList.remove("on");
+  send({ button: n, pressed: 0 });
+});
+
+document.getElementById("wifi").onchange = (e) => send({ wifi: e.target.checked ? 1 : 0 });
+
+// WAV no microfone: o simulador toca o arquivo no "microfone" (segure BOOT ou o dedo enquanto isso).
+document.getElementById("wav").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = await fetch("/api/mic-wav", { method: "POST", body: await f.arrayBuffer() });
+  const j = await r.json();
+  line("event", `WAV na fila do microfone (${j.ms} ms): segure para falar`);
+  e.target.value = "";
+};
+
+// O microfone do computador: 16 kHz mono enquanto o botão está apertado (e o dedo/BOOT também).
+let mic = null;
+async function micOn() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  const ac = new AudioContext({ sampleRate: 16000 });
+  const src = ac.createMediaStreamSource(stream);
+  const proc = ac.createScriptProcessor(2048, 1, 1);
+  proc.onaudioprocess = (ev) => {
+    const f = ev.inputBuffer.getChannelData(0);
+    const pcm = new Int16Array(f.length);
+    for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, f[i] * 32767));
+    if (ctl.readyState === 1) ctl.send(pcm.buffer);
+  };
+  src.connect(proc);
+  proc.connect(ac.destination);
+  mic = { stream, ac };
+  send({ touch: 1, x: 120, y: 120 });
+}
+function micOff() {
+  if (!mic) return;
+  send({ touch: 0, x: 120, y: 120 });
+  mic.stream.getTracks().forEach((t) => t.stop());
+  mic.ac.close();
+  mic = null;
+}
+const micBtn = document.getElementById("mic");
+micBtn.onpointerdown = () => micOn().catch((e) => line("event", `microfone: ${e.message}`));
+micBtn.onpointerup = micBtn.onpointerleave = micOff;
+</script>
+</body>
+</html>

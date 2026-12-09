@@ -1,0 +1,305 @@
+// Testes do gadget virtual contra um servidor agentes.chat de verdade (o lab), sem janela.
+//
+//   bun sim/test.ts --board spotpear-154-muma --server http://127.0.0.1:3300 --login-file conta.txt \
+//     [--agent Lodi] [--kept Suporte] [--only pair,talk,...] [--out pasta]
+//
+// O arquivo de login tem duas linhas, "email: ..." e "senha: ...": a conta que aprova o pareamento (e pede a
+// atualização), como uma pessoa faria no app. Use uma conta de teste.
+//
+// Cada passo dirige o aparelho como uma pessoa (dedo, BOOT, microfone com um WAV) e confere o que o servidor e a
+// tela mostram. As telas de cada passo ficam em --out (padrão: sim/out/<placa>/).
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const here = import.meta.dir;
+function arg(name: string, fallback?: string) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : fallback;
+}
+const board = arg("board", "waveshare-154") as string;
+const server = (arg("server", "http://127.0.0.1:3300") as string).replace(/\/+$/, "");
+const loginFile = arg("login-file");
+const agentName = arg("agent", "Lodi") as string;
+const keptName = arg("kept");
+const only = arg("only")?.split(",");
+const port = Number(arg("port", "3399"));
+const out = resolve(arg("out", join(here, "out", board)) as string);
+const state = join(out, "estado");
+const sim = `http://127.0.0.1:${port}`;
+
+type Frame = { at: number; frame: Record<string, any> };
+type Note = { at: number; kind: string; text: string; seq: number };
+
+const sleep = (ms: number) => Bun.sleep(ms);
+const results: { step: string; ok: boolean; detail: string; ms: number }[] = [];
+
+async function api(path: string, body?: unknown) {
+  const res = await fetch(`${sim}${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+  return res.headers.get("content-type")?.includes("json") ? res.json() : res.arrayBuffer();
+}
+const frames = async () => (await api("/api/frames")) as Frame[];
+const notes = async () => (await api("/api/notes")) as Note[];
+
+async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined | null | false>): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await probe();
+    if (v) return v as T;
+    if (Date.now() > end) throw new Error(`esperei ${ms / 1000} s: ${what}`);
+    await sleep(200);
+  }
+}
+
+async function shot(name: string) {
+  const png = Buffer.from((await api("/api/screen.png")) as ArrayBuffer);
+  writeFileSync(join(out, `${name}.png`), png);
+}
+
+// Um gesto do dedo: pontos de (x0,y0) a (x1,y1) em `ms`.
+async function swipe(x0: number, y0: number, x1: number, y1: number, ms = 250) {
+  const steps = 8;
+  for (let i = 0; i <= steps; i++) {
+    const x = Math.round(x0 + ((x1 - x0) * i) / steps);
+    const y = Math.round(y0 + ((y1 - y0) * i) / steps);
+    await api("/api/touch", { down: true, x, y });
+    await sleep(ms / steps);
+  }
+  await api("/api/touch", { down: false, x: x1, y: y1 });
+  await sleep(400);
+}
+
+async function pressBoot(ms: number) {
+  await api("/api/button", { button: 0, pressed: true });
+  await sleep(ms);
+  await api("/api/button", { button: 0, pressed: false });
+}
+
+async function step(name: string, fn: () => Promise<string>) {
+  if (only && !only.includes(name)) return;
+  const t = Date.now();
+  try {
+    const detail = await fn();
+    results.push({ step: name, ok: true, detail, ms: Date.now() - t });
+    console.log(`✓ ${name} (${((Date.now() - t) / 1000).toFixed(1)} s) ${detail}`);
+  } catch (e) {
+    results.push({ step: name, ok: false, detail: (e as Error).message, ms: Date.now() - t });
+    console.log(`✗ ${name}: ${(e as Error).message}`);
+    await shot(`falhou-${name}`).catch(() => {});
+  }
+}
+
+// ---- a conta que aprova --------------------------------------------------------------------------------------
+
+let cookie = "";
+let orgId = "";
+// O gadget deste teste, pelo id que o próprio pareamento devolveu. Nada é pedido a outro gadget da conta: a mesma
+// pessoa pode ter aparelhos de verdade, e uma atualização numa placa real só acontece pelo clique dela.
+let gadgetId = "";
+async function login() {
+  if (!loginFile) throw new Error("--login-file: a conta de teste que aprova o pareamento");
+  const text = readFileSync(loginFile, "utf8");
+  const email = text.match(/^email:\s*(.+)$/m)?.[1]?.trim();
+  const password = text.match(/^senha:\s*(.+)$/m)?.[1]?.trim();
+  if (!email || !password) throw new Error(`${loginFile} precisa das linhas "email:" e "senha:"`);
+  const res = await fetch(`${server}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: server },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) throw new Error(`login recusado (${res.status})`);
+  cookie = res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  const me = (await app("GET", "/me")) as { organizations: { id: string; name: string }[] };
+  orgId = me.organizations[0]?.id ?? "";
+  if (!orgId) throw new Error("a conta não está em nenhum workspace");
+  return me.organizations[0].name;
+}
+
+async function app(method: string, path: string) {
+  const res = await fetch(`${server}/api/app${path}`, {
+    method,
+    headers: { cookie, origin: server, "content-type": "application/json" },
+    body: method === "GET" ? undefined : "{}",
+  });
+  const body = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${body.slice(0, 200)}`);
+  return body ? JSON.parse(body) : {};
+}
+
+// ---- o aparelho ----------------------------------------------------------------------------------------------
+
+let host: ReturnType<typeof Bun.spawn> | null = null;
+function startHost() {
+  host = Bun.spawn(
+    ["bun", join(here, "host.ts"), "--board", board, "--server", server, "--state", state, "--port", String(port), "--headless"],
+    { stdout: Bun.file(join(out, "simulador.log")), stderr: "inherit" },
+  );
+}
+
+const agents = async () => {
+  const f = (await frames()).filter((x) => x.frame.type === "ready" || x.frame.type === "agents").at(-1);
+  return (f?.frame.agents ?? []) as { id: string; name: string; noAi?: string }[];
+};
+const selected = async () => (await frames()).filter((x) => x.frame.sent && x.frame.type === "select").at(-1)?.frame.agentId;
+
+// Desliza até o agente pedido ficar escolhido (para a esquerda é o próximo).
+async function choose(name: string) {
+  const list = await agents();
+  const target = list.find((a) => a.name.toLowerCase().startsWith(name.toLowerCase()));
+  if (!target) throw new Error(`sem o agente ${name} (há: ${list.map((a) => a.name).join(", ")})`);
+  for (let i = 0; i < list.length * 2 && (await selected()) !== target.id; i++) {
+    const now = await selected();
+    const at = list.findIndex((a) => a.id === now);
+    const target_i = list.indexOf(target);
+    if (at < 0 || target_i > at) await swipe(200, 150, 50, 150);
+    else await swipe(50, 150, 200, 150);
+  }
+  if ((await selected()) !== target.id) throw new Error(`não consegui escolher ${target.name}`);
+  return target;
+}
+
+// Fala o WAV segurando BOOT, como uma pessoa: o microfone toca o arquivo enquanto o botão está apertado.
+async function talk(wav: string) {
+  const { ms } = (await api("/api/mic", { wav })) as { ms: number };
+  await pressBoot(ms + 400);
+  return ms;
+}
+
+const pergunta = join(here, "fixtures", "pergunta.wav");
+
+mkdirSync(out, { recursive: true });
+rmSync(state, { recursive: true, force: true });
+startHost();
+await until("o simulador subir", 15000, async () => fetch(`${sim}/api/state`).then((r) => r.ok).catch(() => false));
+
+try {
+  await step("pair", async () => {
+    const org = await login();
+    const ex = await until("o pedido de código", 20000, async () =>
+      ((await api("/api/http")) as { path: string; status: number; body: string }[]).find(
+        (e) => e.path === "/api/gadgets/pair" && e.status === 200,
+      ),
+    );
+    const body = JSON.parse(ex.body);
+    const code = body.userCode ?? body.user_code;
+    await shot("1-codigo");
+    const paired = (await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(code)}/confirm`)) as {
+      id: string;
+    };
+    gadgetId = paired.id;
+    const ready = await until("o gadget entrar no workspace", 30000, async () =>
+      (await frames()).find((f) => f.frame.type === "ready"),
+    );
+    await sleep(1500);
+    await shot("2-pareado");
+    return `código ${code} aceito em ${org}; ${ready.frame.agents.length} agentes, sobe em ${ready.frame.listen?.join(",") || "pcm"}`;
+  });
+
+  await step("talk", async () => {
+    const agent = await choose(agentName);
+    const since = Date.now();
+    const ms = await talk(pergunta);
+    const start = await until("o gadget enviar a fala", 10000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "talk.start"),
+    );
+    const heard = await until("o servidor transcrever", 60000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.type === "heard"),
+    );
+    const reply = await until("a resposta", 120000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.type === "reply" && f.frame.agentId === agent.id),
+    );
+    await until("o gadget abrir a resposta", 10000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("resposta aberta")),
+    );
+    await sleep(800);
+    await shot("3-resposta");
+    const spoke = reply.frame.audio
+      ? await until("a fala tocar", 60000, async () => (await notes()).find((n) => n.at >= since && n.kind === "speech"))
+      : null;
+    return `${ms} ms em ${start.frame.format ?? "pcm"} → ouviu "${heard.frame.text}" → ${agent.name}: "${String(reply.frame.text).slice(0, 60)}"${spoke ? `; fala ${spoke.text.split(" ")[0]} ms` : "; sem fala"}`;
+  });
+
+  await step("swipe-close", async () => {
+    const since = Date.now();
+    await swipe(120, 60, 120, 210, 300);
+    await until("a resposta fechar", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("resposta fechada pelo toque")),
+    );
+    await sleep(500);
+    await shot("4-fechada");
+    return "deslizar para baixo fechou a resposta";
+  });
+
+  await step("no-ai", async () => {
+    // Um agente que não atende esta pessoa (sem IA, ou plano só do dono): o motivo aparece embaixo dele, e falar
+    // com ele volta com o aviso na tela em vez de ficar pensando.
+    const list = await agents();
+    const kept = keptName ? list.find((a) => a.name.startsWith(keptName)) : list.find((a) => a.noAi);
+    if (!kept) return "nenhum agente sem IA neste workspace (nada a conferir)";
+    if (!kept.noAi) throw new Error(`${kept.name} atende: o servidor não mandou o motivo`);
+    await choose(kept.name);
+    await sleep(800);
+    await shot("5-sem-ia");
+    const since = Date.now();
+    await talk(pergunta);
+    const failed = await until("o aviso do servidor", 30000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.type === "failed"),
+    );
+    await sleep(600);
+    await shot("6-aviso");
+    return `${kept.name}: "${kept.noAi}" na tela; ao falar, "${failed.frame.title}: ${String(failed.frame.text).slice(0, 80)}"`;
+  });
+
+  await step("wifi", async () => {
+    await swipe(120, 60, 120, 210, 300);  // fecha o que estiver aberto: a tela inicial mostra o motivo
+    const since = Date.now();
+    await api("/api/wifi", { up: false });
+    await sleep(2500);
+    await shot("7-sem-wifi");
+    await api("/api/wifi", { up: true });
+    const back = await until("voltar a conversar", 40000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.type === "ready"),
+    );
+    return `caiu e voltou em ${((back.at - since) / 1000).toFixed(1)} s`;
+  });
+
+  await step("ota", async () => {
+    const { gadgets, firmware } = (await app("GET", `/organizations/${orgId}/gadgets`)) as {
+      gadgets: { id: string; firmware: string; board?: string }[];
+      firmware: Record<string, any>;
+    };
+    const mine = gadgets.find((g) => g.id === gadgetId);
+    if (!mine) throw new Error("o gadget deste teste não aparece no app (rode o passo pair antes)");
+    const since = Date.now();
+    const before = ((await api("/api/state")) as { pid: number }).pid;
+    await app("POST", `/organizations/${orgId}/gadgets/${mine.id}/update`).catch((e) => {
+      throw new Error(`o app não ofereceu a atualização para ${mine.firmware}: ${(e as Error).message}`);
+    });
+    const got = await until("baixar e gravar a imagem", 120000, async () =>
+      (await notes()).find((n) => n.at >= since && n.kind === "event" && n.text.startsWith("ota ")),
+    );
+    // Outro processo (o aparelho reiniciou), que voltou a conversar com o servidor.
+    const after = await until("reiniciar e voltar", 60000, async () => {
+      const st = (await fetch(`${sim}/api/state`).then((r) => r.json()).catch(() => null)) as { pid: number } | null;
+      if (!st || st.pid === before) return undefined;
+      const f = (await frames().catch(() => [])) as Frame[];
+      return f.find((x) => x.frame.type === "ready") ? st : undefined;
+    });
+    void after;
+    await shot("8-depois-da-atualizacao");
+    return `${mine.firmware} → ${JSON.stringify(firmware).slice(0, 80)}: ${got.text.slice(4)} bytes gravados, reiniciou (processo novo) e voltou em ${((Date.now() - since) / 1000).toFixed(1)} s`;
+  });
+} finally {
+  // Sai da conta: o gadget virtual não fica na lista de gadgets da pessoa.
+  if (gadgetId) await app("DELETE", `/organizations/${orgId}/gadgets/${gadgetId}`).catch(() => {});
+  // O processo do simulador pode ter sido trocado ao reiniciar (OTA): ele para sozinho sem o terminal.
+  host?.kill();
+  await fetch(`${sim}/api/quit`, { method: "POST" }).catch(() => {});
+}
+
+writeFileSync(join(out, "resultado.json"), JSON.stringify({ board, server, results }, null, 2));
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passos ok · telas em ${out}`);
+process.exit(failed.length ? 1 : 0);

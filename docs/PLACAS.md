@@ -11,8 +11,9 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
 
 ## Como funciona
 
-- `main/boards/<placa>.h`: pinos, chips e o que a placa tem (`BOARD_BTN_PLUS -1` = não tem; `BOARD_PWR_USABLE 0` = o
-  PWR não chega ao processador). O núcleo só lê esses nomes, por `main/board.h`.
+- `boards/<placa>/board.h`: pinos, chips e o que a placa tem (`BOARD_BTN_PLUS -1` = não tem; `BOARD_PWR_USABLE 0` =
+  o PWR não chega ao processador). Só a porta (`ports/esp32/board.h`) lê esses nomes; o núcleo vê a placa por
+  `board()` (veja `docs/ARQUITETURA.md`). O gadget virtual (`sim/`) lê o mesmo arquivo.
 - `boards/<placa>/sdkconfig.defaults`: a escolha da placa (menu "Gadget agentes.chat" › Placa), somada ao
   `sdkconfig.defaults` comum.
 - `tools/build.sh [placa…]`: compila cada placa em `build/<placa>/agentes_gadget.bin` e confere que o binário traz
@@ -32,8 +33,9 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
    energia (como o PWR da muma) fica de fora (`BOARD_PWR_USABLE 0`).
 2. Confira os pinos no esquemático do fabricante, ou na definição pública da placa, e no firmware que veio nela.
 3. Antes de gravar, faça o backup completo da flash (`esptool read-flash 0 0x1000000 …`), guardado em `backups/`.
-4. Crie `main/boards/<placa>.h`, `boards/<placa>/sdkconfig.defaults` e a escolha em `main/Kconfig.projbuild`; inclua
-   o arquivo em `main/board.h`. Compile com `tools/build.sh <placa>`.
+4. Crie `boards/<placa>/board.h`, `boards/<placa>/sdkconfig.defaults` e a escolha em `main/Kconfig.projbuild`;
+   inclua o arquivo em `ports/esp32/board.h`. Compile com `tools/build.sh <placa>` e rode o gadget virtual e os
+   testes com o perfil dela (`sim/README.md`) antes de gravar.
 5. No aparelho: tela (o print do app, Ver tela), toque, falar, ouvir, bateria (o log mostra a tensão: um divisor errado
    aparece como "sem bateria") e o sono. Registre aqui o que foi testado.
 

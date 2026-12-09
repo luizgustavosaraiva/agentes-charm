@@ -483,6 +483,7 @@ static void open_next_reply(void) {
   int i = link_agent_index(reply_now.agent);
   reply_agent = i >= 0 ? agents[i] : PLACEHOLDER;
   reply_open = true;
+  LOGI(TAG, "resposta aberta (%s)", reply_agent.name);
   reply_page = 0;
   reply_follow = true;
   reply_since = now_ms();
@@ -1466,7 +1467,7 @@ void app_run(void) {
     static int64_t last_redraw_wait;
     int64_t waiting = link_waiting_ms();
     if (waiting > 45000 && wifi_status().state == WIFI_CONNECTED && server_paired()) {
-      LOGW(TAG, "sem servidor há %lld s: refazendo a conexão", waiting / 1000);
+      LOGW(TAG, "sem servidor há %lld s: refazendo a conexão", (long long)(waiting / 1000));
       link_stop();
       link_start();
     }

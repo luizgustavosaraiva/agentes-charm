@@ -8,3 +8,6 @@ firmware/managed_components/
 firmware/sdkconfig
 firmware/sdkconfig.old
 *.tgz
+
+# Saídas do simulador (telas, falas, estado do aparelho virtual).
+sim/out/
