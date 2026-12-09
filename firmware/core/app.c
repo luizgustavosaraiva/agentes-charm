@@ -1149,8 +1149,8 @@ static void handle_link(link_event_t *e) {
       // Diz uma vez por versão, só com o Charm parado: nunca no meio de uma conversa ou de uma decisão.
       if (fresh && mood == MOOD_IDLE && !reply_open && dec_open < 0) {
         char line[80];
-        snprintf(line, sizeof line, "%s %s · Ajustes > Atualizar", e->live ? "Atualização importante" : "Versão nova",
-                 e->text);
+        snprintf(line, sizeof line, "%s %.23s · Ajustes > Atualizar",
+                 e->live ? "Atualização importante" : "Versão nova", e->text);
         show_note(line, false, 4000);
       }
       break;
