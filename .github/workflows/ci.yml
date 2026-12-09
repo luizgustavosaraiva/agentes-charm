@@ -16,13 +16,13 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compilar todas as placas
         shell: bash
         run: |
           git config --global --add safe.directory '*'
           IDF_EXPORT="$IDF_PATH/export.sh" firmware/tools/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: firmware/build/*/agentes_charm.bin
@@ -31,7 +31,7 @@ jobs:
     name: Charm virtual
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - name: Dependências
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus-dev
@@ -44,7 +44,7 @@ jobs:
           for b in $(ls firmware/boards); do
             bun sim/test.ts --fake --board "$b" --out "sim/out/$b"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: telas
