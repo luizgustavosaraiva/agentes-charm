@@ -2,7 +2,7 @@
 a mesma fonte variável do agentes.chat (@fontsource-variable/onest).
 
 Uso: uvx --with pillow --with brotli --with fonttools python tools/gen_font.py \
-       tools/fonts/onest-latin-wght-normal.woff2 main/fonts.c tools/fonts/onest-latin-ext-wght-normal.woff2
+       tools/fonts/onest-latin-wght-normal.woff2 core/fonts.c tools/fonts/onest-latin-ext-wght-normal.woff2
 Cobre tudo o que a Onest tem do ASCII, do Latin-1 (acentos, ² ³ × ÷ ± ½ ° € …) e da pontuação tipográfica (– — “ ” •).
 O que ela não tem (≥, →, ✓…) o firmware troca por um equivalente em ASCII (font.c), nunca por "?".
 """

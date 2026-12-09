@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . "${IDF_EXPORT:-$HOME/esp/esp-idf-v6.1.1/export.sh}" >/dev/null 2>&1
+tools/check_core.sh
 boards=("$@")
 [ ${#boards[@]} -gt 0 ] || boards=($(ls boards))
 for b in "${boards[@]}"; do

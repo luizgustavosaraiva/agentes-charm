@@ -1,13 +1,13 @@
 #include "server.h"
 
 #include <string.h>
+#include <stdio.h>
 
 #include "cJSON.h"
 #include "config.h"
-#include "esp_crt_bundle.h"
-#include "esp_http_client.h"
-#include "esp_log.h"
-#include "nvs.h"
+#include "kv.h"
+#include "net.h"
+#include "os.h"
 
 static const char *TAG = "servidor";
 
@@ -15,11 +15,8 @@ static const char *TAG = "servidor";
 
 void server_pairing(server_pairing_t *out) {
   memset(out, 0, sizeof *out);
-  nvs_handle_t h;
-  if (nvs_open("pairing", NVS_READONLY, &h) != ESP_OK) return;
   size_t len = sizeof *out;
-  if (nvs_get_blob(h, "v1", out, &len) != ESP_OK || len != sizeof *out) memset(out, 0, sizeof *out);
-  nvs_close(h);
+  if (!kv_get_blob("pairing", "v1", out, &len) || len != sizeof *out) memset(out, 0, sizeof *out);
 }
 
 bool server_paired(void) {
@@ -29,19 +26,11 @@ bool server_paired(void) {
 }
 
 static void save_pairing(const server_pairing_t *p) {
-  nvs_handle_t h;
-  if (nvs_open("pairing", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_set_blob(h, "v1", p, sizeof *p);
-  nvs_commit(h);
-  nvs_close(h);
+  kv_set_blob("pairing", "v1", p, sizeof *p);
 }
 
 void server_forget_pairing(void) {
-  nvs_handle_t h;
-  if (nvs_open("pairing", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_erase_key(h, "v1");
-  nvs_commit(h);
-  nvs_close(h);
+  kv_erase("pairing", "v1");
 }
 
 // ---- HTTP ----------------------------------------------------------------
@@ -51,26 +40,17 @@ static int post_json(const char *path, const char *body, char *out, int out_size
   char url[192];
   config_server(url, sizeof url - 40);
   strlcat(url, path, sizeof url);
-  esp_http_client_config_t cfg = {
-      .url = url,
-      .method = HTTP_METHOD_POST,
-      .timeout_ms = 10000,
-      .crt_bundle_attach = esp_crt_bundle_attach,  // HTTPS com as CAs públicas (Cloud)
-  };
-  esp_http_client_handle_t c = esp_http_client_init(&cfg);
-  esp_http_client_set_header(c, "Content-Type", "application/json");
-  esp_http_client_set_header(c, "User-Agent", "agentes-gadget/" GADGET_FIRMWARE);
-  int status = -1;
-  if (esp_http_client_open(c, strlen(body)) == ESP_OK) {
-    esp_http_client_write(c, body, strlen(body));
-    esp_http_client_fetch_headers(c);
-    status = esp_http_client_get_status_code(c);
-    int n = esp_http_client_read_response(c, out, out_size - 1);
-    out[n > 0 ? n : 0] = 0;
-  } else {
-    ESP_LOGW(TAG, "sem resposta de %s", url);
+  static const char *const headers[] = {"Content-Type", "application/json", "User-Agent",
+                                        "agentes-gadget/" GADGET_FIRMWARE, NULL};
+  out[0] = 0;
+  http_t c = http_open(url, "POST", headers, body, strlen(body), 10000);
+  if (!c) {
+    LOGW(TAG, "sem resposta de %s", url);
+    return -1;
   }
-  esp_http_client_cleanup(c);
+  int status = http_status(c);
+  http_read_all(c, out, (size_t)out_size);
+  http_close(c);
   return status;
 }
 
@@ -83,10 +63,11 @@ static void copy_str(const cJSON *obj, const char *key, char *out, size_t size) 
 
 bool server_pair_start(pair_code_t *code) {
   char resp[512];
-  int status = post_json("/api/gadgets/pair", "{\"model\":\"" GADGET_MODEL "\",\"firmware\":\"" GADGET_FIRMWARE "\"}",
-                         resp, sizeof resp);
+  char body[160];
+  snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" GADGET_FIRMWARE "\"}", board()->title);
+  int status = post_json("/api/gadgets/pair", body, resp, sizeof resp);
   if (status != 200) {
-    ESP_LOGW(TAG, "pedido de código falhou (HTTP %d)", status);
+    LOGW(TAG, "pedido de código falhou (HTTP %d)", status);
     return false;
   }
   cJSON *j = cJSON_Parse(resp);
@@ -98,7 +79,7 @@ bool server_pair_start(pair_code_t *code) {
   code->interval_s = cJSON_IsNumber(iv) && iv->valueint > 0 ? iv->valueint : 3;
   cJSON_Delete(j);
   bool ok = code->user_code[0] && code->device_code[0];
-  if (ok) ESP_LOGI(TAG, "código de pareamento recebido");
+  if (ok) LOGI(TAG, "código de pareamento recebido");
   return ok;
 }
 
@@ -118,7 +99,7 @@ pair_state_t server_pair_poll(const pair_code_t *code) {
     copy_str(j, "person", p.person, sizeof p.person);
     if (p.token[0]) {
       save_pairing(&p);
-      ESP_LOGI(TAG, "pareado com o workspace %s", p.org);
+      LOGI(TAG, "pareado com o workspace %s", p.org);
       st = PAIR_DONE;
     }
   } else {

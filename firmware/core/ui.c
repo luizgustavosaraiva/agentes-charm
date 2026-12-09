@@ -1,17 +1,11 @@
 #include "ui.h"
-#include "board.h"
+#include "board_info.h"
 
 // Dicas que citam só o que a placa tem: onde o PWR não chega ao processador, sai-se pelo toque.
-#if BOARD_HAS_PWR
-#define HINT_CANCEL "PWR cancela"
-#define HINT_SETUP "Leia com a câmera  ·  PWR cancela"
-#define HINT_UPDATE "BOOT atualiza  ·  PWR cancela"
-#else
-#define HINT_CANCEL "Deslize para baixo para cancelar"
-#define HINT_SETUP "Leia com a câmera  ·  deslize p/ sair"
-#define HINT_UPDATE "Toque atualiza  ·  deslize p/ cancelar"
-#endif
-#define HINT_DECISION (BOARD_HAS_PLUS ? "BOOT sim · PLUS não · segure e fale" : "Toque sim ou não · segure e fale")
+#define HINT_CANCEL (board()->pwr ? "PWR cancela" : "Deslize para baixo para cancelar")
+#define HINT_SETUP (board()->pwr ? "Leia com a câmera  ·  PWR cancela" : "Leia com a câmera  ·  deslize p/ sair")
+#define HINT_UPDATE (board()->pwr ? "BOOT atualiza  ·  PWR cancela" : "Toque atualiza  ·  deslize p/ cancelar")
+#define HINT_DECISION (board()->plus ? "BOOT sim · PLUS não · segure e fale" : "Toque sim ou não · segure e fale")
 
 #include <stdio.h>
 #include <string.h>
@@ -111,34 +105,26 @@ void ui_draw_message(uint16_t *fb, const char *title, const char *detail) {
 
 #include <stdio.h>
 
-#include "qrcode.h"
+#include "qrcodegen.h"
 #include "wifi.h"
 
 #define WHITE rgb565(0xff, 0xff, 0xff)
 #define BLACK rgb565(0x00, 0x00, 0x00)
 
-typedef struct {
-  uint16_t *fb;
-  int y, max;  // topo e lado máximo do QR, em pixels
-} qr_place_t;
 
-static void draw_qr(esp_qrcode_handle_t qr, void *user) {
-  qr_place_t *at = user;
-  int n = esp_qrcode_get_size(qr);
-  int scale = at->max / (n + 4);  // 2 módulos de margem branca de cada lado
-  int side = scale * (n + 4), x0 = (240 - side) / 2;
-  fill_round(at->fb, x0, at->y, side, side, 6, WHITE);
-  for (int y = 0; y < n; y++)
-    for (int x = 0; x < n; x++)
-      if (esp_qrcode_get_module(qr, x, y))
-        fill_rect(at->fb, x0 + (x + 2) * scale, at->y + (y + 2) * scale, scale, scale, BLACK);
-}
-
+// O QR (qrcodegen, de Project Nayuki, MIT), centralizado com 2 módulos de margem branca de cada lado.
 static void qr(uint16_t *fb, const char *text, int y, int max) {
-  qr_place_t at = {fb, y, max};
-  esp_qrcode_config_t cfg = {.display_func_with_cb = draw_qr, .max_qrcode_version = 10,
-                             .qrcode_ecc_level = ESP_QRCODE_ECC_LOW, .user_data = &at};
-  esp_qrcode_generate(&cfg, text);
+  static uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], temp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+  if (!qrcodegen_encodeText(text, temp, code, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, 10, qrcodegen_Mask_AUTO,
+                            true))
+    return;
+  int n = qrcodegen_getSize(code);
+  int scale = max / (n + 4);
+  int side = scale * (n + 4), x0 = (SCREEN_W - side) / 2;
+  fill_round(fb, x0, y, side, side, 6, WHITE);
+  for (int qy = 0; qy < n; qy++)
+    for (int qx = 0; qx < n; qx++)
+      if (qrcodegen_getModule(code, qx, qy)) fill_rect(fb, x0 + (qx + 2) * scale, y + (qy + 2) * scale, scale, scale, BLACK);
 }
 
 void ui_draw_setup(uint16_t *fb) {

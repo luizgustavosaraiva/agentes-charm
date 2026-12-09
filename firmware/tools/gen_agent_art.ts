@@ -1,6 +1,6 @@
-// Gera main/agent_art.c a partir do motor de desenho dos agentes do agentes.chat
+// Gera core/agent_art.c a partir do motor de desenho dos agentes do agentes.chat
 // (packages/ui/src/agent/engine.js): cores, estilos de olho e acessórios em pixel art.
-// Uso: bun tools/gen_agent_art.ts <caminho do engine.js> main/agent_art.c
+// Uso: bun tools/gen_agent_art.ts <caminho do engine.js> core/agent_art.c
 const [enginePath, out] = process.argv.slice(2);
 const e = await import(enginePath);
 const hex = (h: string) => `0x${h.slice(1, 7)}`;

@@ -5,7 +5,7 @@ choice AG_BOARD
     default AG_BOARD_WAVESHARE_154
     help
         A placa para a qual este binário é compilado. Cada placa tem os seus pinos e chips
-        (main/boards/<placa>.h); o núcleo do firmware é o mesmo para todas.
+        (boards/<placa>/board.h); o núcleo do firmware (core/) é o mesmo para todas.
 
 config AG_BOARD_WAVESHARE_154
     bool "Waveshare ESP32-S3-LCD-1.54 (ST7789, CST816, ES8311 + ES7210, BOOT/PLUS/PWR)"

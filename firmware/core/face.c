@@ -1,10 +1,10 @@
 #include "face.h"
 
-#include "board.h"
+#include "board_info.h"
 #include "display.h"
 
-#define W BOARD_LCD_W
-#define H BOARD_LCD_H
+#define W SCREEN_W
+#define H SCREEN_H
 
 static const char *names[FACE_COUNT] = {"ocioso", "ouvindo", "pensando", "feliz"};
 const char *face_name(face_t f) { return f < FACE_COUNT ? names[f] : "?"; }

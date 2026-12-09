@@ -1,12 +1,11 @@
 #include "settings.h"
-#include "board.h"
+#include "board_info.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#include "esp_log.h"
-#include "nvs.h"
-#include "nvs_flash.h"
+#include "kv.h"
+#include "os.h"
 #include "server.h"
 #include "update.h"
 #include "wifi.h"
@@ -28,29 +27,18 @@ static const uint16_t POWER_OPTS[] = {5 * 60, 15 * 60, 30 * 60, 60 * 60, 0};
 #define N(a) (int)(sizeof(a) / sizeof((a)[0]))
 
 void settings_load(void) {
-  esp_err_t err = nvs_flash_init();
-  if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-    nvs_flash_erase();
-    err = nvs_flash_init();
-  }
-  ESP_ERROR_CHECK(err);
-  nvs_handle_t h;
-  if (nvs_open("ajustes", NVS_READONLY, &h) != ESP_OK) return;  // primeira vez: valores padrão
+  if (!kv_init()) LOGE(TAG, "armazenamento indisponível: valores padrão");
   settings_t s = settings;
   size_t len = sizeof s;
-  // Versões novas acrescentam campos no fim: um registro mais curto mantém o padrão dos que faltam.
-  if (nvs_get_blob(h, "v2", &s, &len) == ESP_OK && len <= sizeof s) memcpy(&settings, &s, len);
-  nvs_close(h);
-  ESP_LOGI(TAG, "volume %u%%, brilho %u%%, tela %us, desligar %us, economia %u", settings.volume,
+  // Versões novas acrescentam campos no fim: um registro mais curto mantém o padrão dos que faltam. Sem registro
+  // (primeira vez): os valores padrão.
+  if (kv_get_blob("ajustes", "v2", &s, &len) && len <= sizeof s) memcpy(&settings, &s, len);
+  LOGI(TAG, "volume %u%%, brilho %u%%, tela %us, desligar %us, economia %u", settings.volume,
            settings.brightness, settings.screen_s, settings.power_s, settings.power_save);
 }
 
 void settings_save(void) {
-  nvs_handle_t h;
-  if (nvs_open("ajustes", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_set_blob(h, "v2", &settings, sizeof settings);
-  nvs_commit(h);
-  nvs_close(h);
+  kv_set_blob("ajustes", "v2", &settings, sizeof settings);
 }
 
 const char *settings_label(setting_id_t id) {
@@ -84,7 +72,7 @@ void settings_value_text(setting_id_t id, char *out, int size) {
       if (update_pending()) snprintf(out, size, "%s nova", update_pending());
       else snprintf(out, size, "versão " GADGET_FIRMWARE);
       break;
-    case SET_SHUTDOWN: snprintf(out, size, "%s", BOARD_HAS_PWR ? "ou segure PWR" : ""); break;
+    case SET_SHUTDOWN: snprintf(out, size, "%s", board()->pwr ? "ou segure PWR" : ""); break;
     default: out[0] = 0;
   }
 }

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 #include "audio.h"
+#include "audio_bus.h"
 #include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"

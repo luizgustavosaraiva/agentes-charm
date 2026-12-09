@@ -17,12 +17,9 @@ void audio_volume(int percent);
 void audio_normalize(int16_t *pcm, size_t frames);
 void audio_speaker(int on);
 
-// O barramento I2C dos codecs, que outros chips da placa também usam (o toque).
-#include "driver/i2c_master.h"
-i2c_master_bus_handle_t audio_i2c_bus(void);
 
 #include <stdbool.h>
-// Toca em segundo plano e libera `pcm` (heap_caps_free) ao terminar. Substitui o que estiver tocando.
+// Toca em segundo plano e libera `pcm` (os_big_free) ao terminar. Substitui o que estiver tocando.
 void audio_play(int16_t *pcm, size_t frames);
 void audio_stop(void);
 bool audio_playing(void);

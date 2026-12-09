@@ -4,8 +4,7 @@
 // A ligação com o servidor agentes.chat. Fica separada do código da placa para,
 // no futuro, o firmware poder falar com outros servidores pela mesma interface.
 
-#include "board.h"
-#define GADGET_MODEL BOARD_TITLE
+#include "board_info.h"
 #define GADGET_FIRMWARE "0.17.2"
 
 typedef struct {

@@ -4,24 +4,18 @@
 #include "opus.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #include "cJSON.h"
 #include "config.h"
-#include "esp_crt_bundle.h"
-#include "esp_heap_caps.h"
-#include "esp_log.h"
-#include "esp_timer.h"
-#include "esp_websocket_client.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/idf_additions.h"
-#include "freertos/queue.h"
-#include "freertos/semphr.h"
-#include "nvs.h"
+#include "os.h"
 #include "server.h"
 #include "display.h"
-#include "board.h"
+#include "board_info.h"
+#include "kv.h"
+#include "net.h"
 
 static const char *TAG = "conversa";
 
@@ -30,14 +24,14 @@ static const char *TAG = "conversa";
 #define REPLY_MAX_BYTES (4 * 1024 * 1024)  // ~2 min de fala
 #define SEND_CHUNK 4096
 
-static esp_websocket_client_handle_t client;
-static SemaphoreHandle_t lock;
-static QueueHandle_t events;
+static bool started;  // a conexão foi aberta (ws_open) e ainda não fechada
+static os_lock_t lock;
+static os_queue_t events;
 static agent_t agents[LINK_MAX_AGENTS];
 static int agent_count, selected;
 static bool online;
 static bool server_opus;  // o servidor lê a fala em Opus ("listen" no ready)
-static SemaphoreHandle_t send_lock;  // binário de um envio por vez (fala gravada, print da tela)
+static os_lock_t send_lock;  // binário de um envio por vez (fala gravada, print da tela)
 static int64_t waiting_since;  // µs; 0: online ou parado
 static char last_error[64];
 
@@ -58,18 +52,18 @@ static int16_t opus_pcm[AUDIO_RATE * 120 / 1000];  // o maior quadro do Opus (12
 static bool opus_ready(void) {
   if (opus) return opus_decoder_ctl(opus, OPUS_RESET_STATE) == OPUS_OK;
   int size = opus_decoder_get_size(1);
-  opus = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  opus = os_big_alloc(size);
   if (opus && opus_decoder_init(opus, AUDIO_RATE, 1) == OPUS_OK) return true;
-  heap_caps_free(opus);
+  os_big_free(opus);
   opus = NULL;
-  ESP_LOGE(TAG, "sem decodificador Opus");
+  LOGE(TAG, "sem decodificador Opus");
   return false;
 }
 
 static void opus_feed(const uint8_t *packet, size_t len) {
   int n = opus_decode(opus, packet, (opus_int32)len, opus_pcm, sizeof opus_pcm / sizeof *opus_pcm, 0);
   if (n < 0) {
-    ESP_LOGW(TAG, "pacote Opus de %u bytes: %s", (unsigned)len, opus_strerror(n));
+    LOGW(TAG, "pacote Opus de %u bytes: %s", (unsigned)len, opus_strerror(n));
     return;
   }
   audio_stream_write(reply_stream, (const uint8_t *)opus_pcm, (size_t)n * 2);
@@ -92,15 +86,14 @@ static void post_from(link_event_type_t type, const cJSON *o, const char *text) 
       if (now > 1735689600) e.next_s = (int)(mktime(&tm) - now);
     }
   }
-  xQueueSend(events, &e, 0);
+  os_queue_send(events, &e, 0);
 }
 
 static void post(link_event_type_t type, const char *text) { post_from(type, NULL, text); }
 
 static void send_json(cJSON *obj) {
   char *s = cJSON_PrintUnformatted(obj);
-  if (s && client && esp_websocket_client_is_connected(client))
-    esp_websocket_client_send_text(client, s, (int)strlen(s), pdMS_TO_TICKS(5000));
+  if (s) ws_send_text(s, strlen(s), 5000);
   free(s);
   cJSON_Delete(obj);
 }
@@ -116,33 +109,26 @@ static uint32_t hex_rgb(const cJSON *v) {
 
 static void saved_agent(char *out, size_t size) {
   out[0] = 0;
-  nvs_handle_t h;
-  if (nvs_open("gadget", NVS_READONLY, &h) != ESP_OK) return;
-  nvs_get_str(h, "agent", out, &size);
-  nvs_close(h);
+  if (!kv_get_str("gadget", "agent", out, size)) out[0] = 0;
 }
 
 static void save_agent(const char *id) {
-  nvs_handle_t h;
-  if (nvs_open("gadget", NVS_READWRITE, &h) != ESP_OK) return;
-  nvs_set_str(h, "agent", id);
-  nvs_commit(h);
-  nvs_close(h);
+  kv_set_str("gadget", "agent", id);
 }
 
 static void send_select(void) {
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "select");
-  xSemaphoreTake(lock, portMAX_DELAY);
+  os_take(lock, OS_FOREVER);
   cJSON_AddStringToObject(o, "agentId", agent_count ? agents[selected].id : "");
-  xSemaphoreGive(lock);
+  os_give(lock);
   send_json(o);
 }
 
 // Lista nova: mantém o escolhido pelo id (ou o salvo, no primeiro "ready"); senão, o primeiro (o braço direito).
 static void take_agents(const cJSON *list, bool first) {
   char keep[40];
-  xSemaphoreTake(lock, portMAX_DELAY);
+  os_take(lock, OS_FOREVER);
   if (first || !agent_count) saved_agent(keep, sizeof keep);
   else strlcpy(keep, agents[selected].id, sizeof keep);
   agent_count = 0;
@@ -167,14 +153,14 @@ static void take_agents(const cJSON *list, bool first) {
     if (strcmp(t->id, keep) == 0) selected = agent_count;
     agent_count++;
   }
-  xSemaphoreGive(lock);
-  ESP_LOGI(TAG, "%d agentes; escolhido: %s", agent_count, agent_count ? agents[selected].name : "-");
+  os_give(lock);
+  LOGI(TAG, "%d agentes; escolhido: %s", agent_count, agent_count ? agents[selected].name : "-");
 }
 
 static void reply_reset(void) {
   audio_stream_end(reply_stream);  // caiu no meio: toca o que chegou
   reply_stream = NULL;
-  heap_caps_free(reply_pcm);
+  os_big_free(reply_pcm);
   free(reply_text);
   reply_pcm = NULL;
   reply_text = NULL;
@@ -236,10 +222,10 @@ static void on_text(const char *s) {
       e.reply.stream = st;
       reply_text = NULL;
       reply_stream = st;
-      if (xQueueSend(events, &e, pdMS_TO_TICKS(100)) != pdTRUE) link_event_free(&e);
+      if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
     } else if (bytes > 0) {
       reply_cap = bytes > REPLY_MAX_BYTES ? REPLY_MAX_BYTES : (size_t)bytes;
-      reply_pcm = heap_caps_malloc(reply_cap, MALLOC_CAP_SPIRAM);
+      reply_pcm = os_big_alloc(reply_cap);
       if (!reply_pcm) reply_cap = 0;
     }
   } else if (strcmp(type, "reply.end") == 0 && reply_stream) {
@@ -254,7 +240,7 @@ static void on_text(const char *s) {
     reply_text = NULL;
     reply_pcm = NULL;
     reply_len = reply_cap = 0;
-    if (xQueueSend(events, &e, pdMS_TO_TICKS(100)) != pdTRUE) link_event_free(&e);
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "failed") == 0) {
     // O agente não conseguiu responder: o servidor diz por quê, nas palavras do app (sem IA, computador fora…).
     link_event_t e = {.type = LINK_REPLY, .failed = true};
@@ -264,7 +250,7 @@ static void on_text(const char *s) {
     strlcpy(e.agent, agent ? agent : "", sizeof e.agent);
     strlcpy(e.text, title ? title : "Não respondeu", sizeof e.text);
     e.reply.text = strdup(text ? text : "");
-    if (xQueueSend(events, &e, pdMS_TO_TICKS(100)) != pdTRUE) link_event_free(&e);
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "last") == 0) {
     link_event_t e = {.type = LINK_LAST};
     const char *agent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "agentId"));
@@ -273,7 +259,7 @@ static void on_text(const char *s) {
     strlcpy(e.agent, agent ? agent : "", sizeof e.agent);
     strlcpy(e.text, heard ? heard : "", sizeof e.text);
     e.reply.text = strdup(reply ? reply : "");
-    if (xQueueSend(events, &e, pdMS_TO_TICKS(100)) != pdTRUE) link_event_free(&e);
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "decision") == 0) {
     link_event_t e = {.type = LINK_DECISION};
     const char *v;
@@ -288,7 +274,7 @@ static void on_text(const char *s) {
 #undef FIELD
     v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "detail"));
     e.reply.text = strdup(v ? v : "");
-    if (xQueueSend(events, &e, pdMS_TO_TICKS(100)) != pdTRUE) link_event_free(&e);
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "decided") == 0) {
     link_event_t e = {.type = LINK_DECIDED};
     const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "id"));
@@ -296,7 +282,7 @@ static void on_text(const char *s) {
     strlcpy(e.id, id ? id : "", sizeof e.id);
     strlcpy(e.text, text ? text : "", sizeof e.text);
     e.live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ok"));
-    if (xQueueSend(events, &e, pdMS_TO_TICKS(100)) != pdTRUE) link_event_free(&e);
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "screen") == 0) {
     screen_request();
   } else if (strcmp(type, "update") == 0) {
@@ -310,19 +296,18 @@ static void on_text(const char *s) {
   cJSON_Delete(o);
 }
 
-static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
-  esp_websocket_event_data_t *d = data;
-  switch (id) {
-    case WEBSOCKET_EVENT_CONNECTED: {
-      ESP_LOGI(TAG, "conectado; apresentando o gadget");
+static void on_event(const ws_event_t *d) {
+  switch (d->kind) {
+    case WS_OPEN: {
+      LOGI(TAG, "conectado; apresentando o gadget");
       server_pairing_t p;
       server_pairing(&p);
       cJSON *o = cJSON_CreateObject();
       cJSON_AddStringToObject(o, "type", "hello");
       cJSON_AddStringToObject(o, "token", p.token);
       cJSON_AddStringToObject(o, "firmware", GADGET_FIRMWARE);
-      cJSON_AddStringToObject(o, "model", GADGET_MODEL);
-      cJSON_AddStringToObject(o, "board", BOARD_NAME);  // o servidor só oferece o firmware desta placa
+      cJSON_AddStringToObject(o, "model", board()->title);
+      cJSON_AddStringToObject(o, "board", board()->name);  // o servidor só oferece o firmware desta placa
       cJSON_AddBoolToObject(o, "speak", speak_on);
       cJSON_AddBoolToObject(o, "stream", true);  // toca a fala enquanto chega
       cJSON *formats = cJSON_AddArrayToObject(o, "formats");  // a fala pode vir em Opus (um décimo do PCM)
@@ -331,47 +316,46 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
       send_json(o);
       break;
     }
-    case WEBSOCKET_EVENT_DISCONNECTED:
-    case WEBSOCKET_EVENT_CLOSED:
+    case WS_CLOSED:
       if (online) post(LINK_OFFLINE, NULL), ws_drops++;
-      if (online || !waiting_since) waiting_since = esp_timer_get_time();
+      if (online || !waiting_since) waiting_since = os_us();
       online = false;
       reply_reset();
       break;
-    case WEBSOCKET_EVENT_DATA:
-      if (d->op_code == 0x08 && d->data_len >= 2) {  // fechamento: 4401 = gadget removido
-        int code = ((uint8_t)d->data_ptr[0] << 8) | (uint8_t)d->data_ptr[1];
-        ESP_LOGW(TAG, "servidor fechou: %d", code);
+    case WS_DATA:
+      if (d->op == WS_OP_CLOSE && d->len >= 2) {  // fechamento: 4401 = gadget removido
+        int code = (d->data[0] << 8) | d->data[1];
+        LOGW(TAG, "servidor fechou: %d", code);
         if (code == 4401) post(LINK_UNAUTHORIZED, NULL);
-      } else if (d->op_code == 0x01 || (d->op_code == 0x00 && text_len)) {
-        if (d->payload_offset == 0) text_len = 0;
-        if (text_len + d->data_len < TEXT_MAX) {
-          memcpy(text_buf + text_len, d->data_ptr, d->data_len);
-          text_len += d->data_len;
+      } else if (d->op == WS_OP_TEXT || (d->op == WS_OP_CONT && text_len)) {
+        if (d->offset == 0) text_len = 0;
+        if (text_len + d->len < TEXT_MAX) {
+          memcpy(text_buf + text_len, d->data, d->len);
+          text_len += d->len;
         }
-        if (d->payload_offset + d->data_len >= d->payload_len) {
+        if (d->offset + d->len >= d->total) {
           text_buf[text_len] = 0;
           on_text(text_buf);
           text_len = 0;
         }
-      } else if (d->op_code == 0x02 && reply_stream) {  // a fala em fluxo
+      } else if (d->op == WS_OP_BINARY && reply_stream) {  // a fala em fluxo
         // Uma mensagem binária pequena chega inteira; um pacote Opus nunca passa de 1500 bytes.
         if (reply_opus) {
-          if (d->payload_offset == 0 && d->data_len == d->payload_len) opus_feed((const uint8_t *)d->data_ptr, d->data_len);
+          if (d->offset == 0 && d->len == d->total) opus_feed(d->data, d->len);
         } else {
-          audio_stream_write(reply_stream, (const uint8_t *)d->data_ptr, d->data_len);
+          audio_stream_write(reply_stream, d->data, d->len);
         }
-      } else if (d->op_code == 0x02 && reply_pcm) {  // áudio da resposta
-        size_t n = d->data_len;
+      } else if (d->op == WS_OP_BINARY && reply_pcm) {  // áudio da resposta
+        size_t n = d->len;
         if (reply_len + n > reply_cap) n = reply_cap - reply_len;
-        memcpy(reply_pcm + reply_len, d->data_ptr, n);
+        memcpy(reply_pcm + reply_len, d->data, n);
         reply_len += n;
       }
       break;
-    case WEBSOCKET_EVENT_ERROR:
-      ESP_LOGW(TAG, "erro na conexão");
-      if (d && d->error_handle.esp_ws_handshake_status_code)
-        snprintf(last_error, sizeof last_error, "O servidor recusou (%d)", d->error_handle.esp_ws_handshake_status_code);
+    case WS_ERROR:
+      LOGW(TAG, "erro na conexão");
+      if (d->status)
+        snprintf(last_error, sizeof last_error, "O servidor recusou (%d)", d->status);
       else
         strlcpy(last_error, "Servidor fora de alcance", sizeof last_error);
       break;
@@ -379,57 +363,53 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
 }
 
 void link_start(void) {
-  if (client) return;
+  if (started) return;
   if (!lock) {
-    lock = xSemaphoreCreateMutex();
-    send_lock = xSemaphoreCreateMutex();
-    events = xQueueCreate(16, sizeof(link_event_t));
-    text_buf = heap_caps_malloc(TEXT_MAX + 1, MALLOC_CAP_SPIRAM);
+    lock = os_mutex_new();
+    send_lock = os_mutex_new();
+    events = os_queue_new(16, sizeof(link_event_t));
+    text_buf = os_big_alloc(TEXT_MAX + 1);
   }
   char base[160], uri[200];
   config_server(base, sizeof base);
   // http → ws, https → wss
   snprintf(uri, sizeof uri, "ws%s%s", base + 4, PATH);
-  ESP_LOGI(TAG, "conectando em %s", uri);
-  esp_websocket_client_config_t c = {
-      .uri = uri,
-      .crt_bundle_attach = esp_crt_bundle_attach,
-      .buffer_size = SEND_CHUNK + 256,
+  LOGI(TAG, "conectando em %s", uri);
+  ws_config_t c = {
+      .url = uri,
+      .agent = "agentes-gadget/" GADGET_FIRMWARE,
+      .buffer = SEND_CHUNK + 256,
       .task_stack = 16384,  // o Opus decodifica nesta tarefa
-      .user_agent = "agentes-gadget/" GADGET_FIRMWARE,
-      .reconnect_timeout_ms = 5000,
-      .network_timeout_ms = 15000,
-      .ping_interval_sec = 20,
-      .pingpong_timeout_sec = 60,
+      .reconnect_ms = 5000,
+      .timeout_ms = 15000,
+      .ping_s = 20,
+      .pong_timeout_s = 60,
   };
-  client = esp_websocket_client_init(&c);
-  waiting_since = esp_timer_get_time();
-  esp_websocket_register_events(client, WEBSOCKET_EVENT_ANY, on_event, NULL);
-  esp_websocket_client_start(client);
+  waiting_since = os_us();
+  started = ws_open(&c, on_event);
 }
 
 void link_stop(void) {
-  if (!client) return;
-  esp_websocket_client_stop(client);
-  esp_websocket_client_destroy(client);
-  client = NULL;
+  if (!started) return;
+  ws_close();
+  started = false;
   online = false;
   waiting_since = 0;
 }
 
 bool link_online(void) { return online; }
 
-int64_t link_waiting_ms(void) { return waiting_since ? (esp_timer_get_time() - waiting_since) / 1000 : 0; }
+int64_t link_waiting_ms(void) { return waiting_since ? (os_us() - waiting_since) / 1000 : 0; }
 
 const char *link_last_error(void) { return last_error; }
 
 bool link_wait(link_event_t *out, int ms) {
-  return events && xQueueReceive(events, out, pdMS_TO_TICKS(ms)) == pdTRUE;
+  return events && os_queue_recv(events, out, ms);
 }
 
 void link_event_free(link_event_t *e) {
   free(e->reply.text);
-  heap_caps_free(e->reply.pcm);
+  os_big_free(e->reply.pcm);
   audio_stream_release(e->reply.stream);
   e->reply.stream = NULL;
   e->reply.text = NULL;
@@ -438,10 +418,10 @@ void link_event_free(link_event_t *e) {
 
 int link_agents(agent_t *out, int max) {
   if (!lock) return 0;
-  xSemaphoreTake(lock, portMAX_DELAY);
+  os_take(lock, OS_FOREVER);
   int n = agent_count < max ? agent_count : max;
   memcpy(out, agents, n * sizeof(agent_t));
-  xSemaphoreGive(lock);
+  os_give(lock);
   return n;
 }
 
@@ -450,24 +430,24 @@ int link_selected(void) { return selected; }
 int link_agent_index(const char *id) {
   if (!lock || !id || !id[0]) return -1;
   int found = -1;
-  xSemaphoreTake(lock, portMAX_DELAY);
+  os_take(lock, OS_FOREVER);
   for (int i = 0; i < agent_count; i++)
     if (strcmp(agents[i].id, id) == 0) found = i;
-  xSemaphoreGive(lock);
+  os_give(lock);
   return found;
 }
 
 void link_select(int index) {
   if (!lock) return;
-  xSemaphoreTake(lock, portMAX_DELAY);
+  os_take(lock, OS_FOREVER);
   if (index < 0 || index >= agent_count) {
-    xSemaphoreGive(lock);
+    os_give(lock);
     return;
   }
   selected = index;
   char id[40];
   strlcpy(id, agents[index].id, sizeof id);
-  xSemaphoreGive(lock);
+  os_give(lock);
   save_agent(id);
   send_select();
 }
@@ -475,8 +455,8 @@ void link_select(int index) {
 // Print da tela pedido pelo servidor: numa tarefa curta, para não prender a conexão; nada roda sem pedido.
 static volatile bool shooting;
 static void screen_task(void *arg) {
-  const size_t total = BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t);
-  uint16_t *shot = heap_caps_malloc(total, MALLOC_CAP_SPIRAM);
+  const size_t total = SCREEN_W * SCREEN_H * sizeof(uint16_t);
+  uint16_t *shot = os_big_alloc(total);
   bool asleep = false;
   bool ok = shot && display_snapshot(shot, &asleep);
   cJSON *o = cJSON_CreateObject();
@@ -485,29 +465,29 @@ static void screen_task(void *arg) {
     cJSON_AddStringToObject(o, "error", shot ? "no_frame" : "no_memory");
     send_json(o);
   } else {
-    cJSON_AddNumberToObject(o, "w", BOARD_LCD_W);
-    cJSON_AddNumberToObject(o, "h", BOARD_LCD_H);
+    cJSON_AddNumberToObject(o, "w", SCREEN_W);
+    cJSON_AddNumberToObject(o, "h", SCREEN_H);
     cJSON_AddStringToObject(o, "format", "rgb565be");
     cJSON_AddNumberToObject(o, "bytes", (double)total);
     cJSON_AddBoolToObject(o, "asleep", asleep);
-    xSemaphoreTake(send_lock, portMAX_DELAY);
+    os_take(send_lock, OS_FOREVER);
     send_json(o);
     const uint8_t *bytes = (const uint8_t *)shot;
     for (size_t at = 0; at < total && online; at += SEND_CHUNK) {
       size_t n = total - at < SEND_CHUNK ? total - at : SEND_CHUNK;
-      if (esp_websocket_client_send_bin(client, (const char *)bytes + at, (int)n, pdMS_TO_TICKS(5000)) < 0) break;
+      if (ws_send_bin(bytes + at, n, 5000) < 0) break;
     }
-    xSemaphoreGive(send_lock);
+    os_give(send_lock);
   }
-  heap_caps_free(shot);
+  os_big_free(shot);
   shooting = false;
-  vTaskDelete(NULL);
+  os_task_exit();
 }
 
 static void screen_request(void) {
   if (shooting || !send_lock) return;
   shooting = true;
-  if (xTaskCreate(screen_task, "print", 4096, NULL, 3, NULL) != pdPASS) shooting = false;
+  if (!os_task_start(screen_task, "print", 4096, 3, NULL, 0)) shooting = false;
 }
 
 // A fala em Opus: pacotes de 40 ms a 24 kbps, um décimo do PCM (256 kbps). O codificador usa bastante pilha
@@ -519,19 +499,19 @@ static struct {
   const int16_t *pcm;
   size_t frames;
   bool ok;
-  SemaphoreHandle_t done;
+  os_lock_t done;
 } talk_job;
 
 static bool talk_encoder_ready(void) {
   if (talk_enc) return opus_encoder_ctl(talk_enc, OPUS_RESET_STATE) == OPUS_OK;
-  talk_enc = heap_caps_malloc(opus_encoder_get_size(1), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  talk_enc = os_big_alloc(opus_encoder_get_size(1));
   if (talk_enc && opus_encoder_init(talk_enc, AUDIO_RATE, 1, OPUS_APPLICATION_VOIP) == OPUS_OK) {
     opus_encoder_ctl(talk_enc, OPUS_SET_BITRATE(24000));
     opus_encoder_ctl(talk_enc, OPUS_SET_COMPLEXITY(3));
     opus_encoder_ctl(talk_enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
     return true;
   }
-  heap_caps_free(talk_enc);
+  os_big_free(talk_enc);
   talk_enc = NULL;
   return false;
 }
@@ -539,7 +519,7 @@ static bool talk_encoder_ready(void) {
 static void talk_opus_task(void *arg) {
   static int16_t frame[TALK_FRAME];
   static uint8_t packet[400];
-  int64_t t0 = esp_timer_get_time();
+  int64_t t0 = os_us();
   size_t sent = 0;
   talk_job.ok = true;
   for (size_t at = 0; at < talk_job.frames && talk_job.ok; at += TALK_FRAME) {
@@ -547,32 +527,31 @@ static void talk_opus_task(void *arg) {
     memset(frame, 0, sizeof frame);
     memcpy(frame, talk_job.pcm + at, n * 2);
     int len = opus_encode(talk_enc, frame, TALK_FRAME, packet, sizeof packet);
-    if (len <= 0 || esp_websocket_client_send_bin(client, (const char *)packet, len, pdMS_TO_TICKS(5000)) < 0)
+    if (len <= 0 || ws_send_bin(packet, (size_t)len, 5000) < 0)
       talk_job.ok = false;
     else
       sent += (size_t)len;
   }
-  ESP_LOGI(TAG, "fala em Opus: %u bytes em vez de %u, %lld ms", (unsigned)sent, (unsigned)(talk_job.frames * 2),
-           (long long)((esp_timer_get_time() - t0) / 1000));
-  xSemaphoreGive(talk_job.done);
-  vTaskDeleteWithCaps(NULL);
+  LOGI(TAG, "fala em Opus: %u bytes em vez de %u, %lld ms", (unsigned)sent, (unsigned)(talk_job.frames * 2),
+           (long long)((os_us() - t0) / 1000));
+  os_give(talk_job.done);
+  os_task_exit();
 }
 
 static bool talk_opus(const int16_t *pcm, size_t frames) {
-  if (!talk_job.done) talk_job.done = xSemaphoreCreateBinary();
+  if (!talk_job.done) talk_job.done = os_signal_new();
   talk_job.pcm = pcm;
   talk_job.frames = frames;
   talk_job.ok = false;
-  if (xTaskCreatePinnedToCoreWithCaps(talk_opus_task, "fala", TALK_STACK, NULL, 5, NULL, 1,
-                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+  if (!os_task_start(talk_opus_task, "fala", TALK_STACK, 5, NULL, OS_TASK_BIG_STACK | OS_TASK_CORE1))
     return false;
-  xSemaphoreTake(talk_job.done, portMAX_DELAY);
+  os_take(talk_job.done, OS_FOREVER);
   return talk_job.ok;
 }
 
 bool link_talk(const int16_t *pcm, size_t frames) {
   if (!online) return false;
-  xSemaphoreTake(send_lock, portMAX_DELAY);
+  os_take(send_lock, OS_FOREVER);
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "talk.start");
   bool opus_up = server_opus && talk_encoder_ready();
@@ -583,25 +562,25 @@ bool link_talk(const int16_t *pcm, size_t frames) {
     o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "type", ok ? "talk.end" : "talk.cancel");
     send_json(o);
-    xSemaphoreGive(send_lock);
+    os_give(send_lock);
     return ok;
   }
   const uint8_t *bytes = (const uint8_t *)pcm;
   size_t total = frames * 2;
   for (size_t at = 0; at < total; at += SEND_CHUNK) {
     size_t n = total - at < SEND_CHUNK ? total - at : SEND_CHUNK;
-    if (esp_websocket_client_send_bin(client, (const char *)bytes + at, (int)n, pdMS_TO_TICKS(5000)) < 0) {
+    if (ws_send_bin(bytes + at, n, 5000) < 0) {
       o = cJSON_CreateObject();
       cJSON_AddStringToObject(o, "type", "talk.cancel");
       send_json(o);
-      xSemaphoreGive(send_lock);
+      os_give(send_lock);
       return false;
     }
   }
   o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "talk.end");
   send_json(o);
-  xSemaphoreGive(send_lock);
+  os_give(send_lock);
   return true;
 }
 

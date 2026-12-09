@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "audio_bus.h"
 
 #include <math.h>
 #include <string.h>

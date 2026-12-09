@@ -8,8 +8,8 @@
 #include <string.h>
 
 #include "agent_art.h"
-#include "esp_heap_caps.h"
-#include "board.h"
+#include "os.h"
+#include "board_info.h"
 #include "display.h"
 #include "face.h"
 
@@ -79,7 +79,7 @@ static int tone_at(int x, int y, int n, float tx, float ty) {
 }
 
 static void put(uint16_t *fb, int x, int y, uint16_t c) {
-  if (x >= 0 && y >= 0 && x < BOARD_LCD_W && y < BOARD_LCD_H) fb[y * BOARD_LCD_W + x] = c;
+  if (x >= 0 && y >= 0 && x < SCREEN_W && y < SCREEN_H) fb[y * SCREEN_W + x] = c;
 }
 
 // Contorno de elipse (ou só a metade de cima/baixo), com espessura `lw`.
@@ -236,7 +236,7 @@ static int shape_next;
 
 static const shape_t *shape_of(int w, int h, int n) {
   if (w > SHAPE_MAX || h > SHAPE_MAX) return NULL;
-  if (!shapes) shapes = heap_caps_calloc(SHAPES, sizeof(shape_t), MALLOC_CAP_SPIRAM);
+  if (!shapes) shapes = os_big_calloc(SHAPES, sizeof(shape_t));
   if (!shapes) return NULL;
   for (int i = 0; i < SHAPES; i++)
     if (shapes[i].w == w && shapes[i].h == h && shapes[i].n == n) return &shapes[i];
@@ -268,19 +268,19 @@ static bool draw_body_fast(uint16_t *fb, const uint16_t *tones, int bx, int by, 
     for (int cx = 0; cx < n; cx++) cell[cy * n + cx] = tones[tone_at(cx, cy, n, tx, ty)];
   for (int py = 0; py < h; py++) {
     int y = by + py;
-    if (y < 0 || y >= BOARD_LCD_H || sh->last[py] < 0) continue;
+    if (y < 0 || y >= SCREEN_H || sh->last[py] < 0) continue;
     float v = (py + 0.5f) / h;
     const uint16_t *row_cells = &cell[(int)(v * n) * n];
-    uint16_t *row = fb + y * BOARD_LCD_W;
+    uint16_t *row = fb + y * SCREEN_W;
     if (sh->first[py] == -2) {  // linha com buraco: pixel a pixel, como antes
       for (int px = 0; px < w; px++)
-        if (in_body((px + 0.5f) / w, v) && bx + px >= 0 && bx + px < BOARD_LCD_W)
+        if (in_body((px + 0.5f) / w, v) && bx + px >= 0 && bx + px < SCREEN_W)
           row[bx + px] = row_cells[sh->cell_x[px]];
       continue;
     }
     for (int px = sh->first[py]; px <= sh->last[py]; px++) {
       int x = bx + px;
-      if (x >= 0 && x < BOARD_LCD_W) row[x] = row_cells[sh->cell_x[px]];
+      if (x >= 0 && x < SCREEN_W) row[x] = row_cells[sh->cell_x[px]];
     }
   }
   return true;

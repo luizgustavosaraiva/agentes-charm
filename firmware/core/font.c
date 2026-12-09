@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 
-#include "board.h"
+#include "board_info.h"
 #include "display.h"
 
 // O próximo código UTF-8 de `s`. Uma sequência cortada no fim do texto vira U+FFFD, sem ler além do \0.
@@ -128,14 +128,14 @@ int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16
     x = (pen16 + 8) >> 4;
     for (int row = 0; row < g->h; row++) {
       int py = y + g->y + row;
-      if (py < 0 || py >= BOARD_LCD_H) continue;
+      if (py < 0 || py >= SCREEN_H) continue;
       for (int col = 0; col < g->w; col++) {
         int px = x + g->x + col;
-        if (px < 0 || px >= BOARD_LCD_W) continue;
+        if (px < 0 || px >= SCREEN_W) continue;
         int i = row * g->w + col;
         uint8_t byte = f->bits[g->offset + i / 2];
         int a = (i & 1) ? (byte & 15) : (byte >> 4);
-        if (a) fb[py * BOARD_LCD_W + px] = a == 15 ? color : blend(fb[py * BOARD_LCD_W + px], fg, a);
+        if (a) fb[py * SCREEN_W + px] = a == 15 ? color : blend(fb[py * SCREEN_W + px], fg, a);
       }
     }
     pen16 += g->advance;

@@ -13,28 +13,21 @@
 //          Dentro do item: PLUS aumenta, BOOT diminui, PWR confirma.
 #include <math.h>
 #include <stdio.h>
+#include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "agent.h"
+#include "app.h"
 #include "audio.h"
-#include "board.h"
+#include "board_info.h"
+#include "ota.h"
+#include "sys.h"
 #include "buttons.h"
 #include "display.h"
-#include "driver/gpio.h"
-#include "esp_heap_caps.h"
-#include "esp_log.h"
-#include "esp_netif_sntp.h"
+#include "os.h"
 #include <time.h>
-#include "driver/rtc_io.h"
-#include "esp_app_desc.h"
-#include "esp_ota_ops.h"
-#include "esp_pm.h"
-#include "esp_sleep.h"
-#include "esp_sleep.h"
-#include "esp_timer.h"
 #include "face.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "link.h"
 #include "portal.h"
 #include "server.h"
@@ -99,14 +92,11 @@ static int reply_queued;
 // Antes de conhecer os agentes: o braço direito com a cara padrão dele.
 static const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .eyes = "round", .accessory = "headset"};
 
-static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+static int64_t now_ms(void) { return os_us() / 1000; }
 
 static void power_latch(bool on) {
   // A trava (GPIO2 na Waveshare, GPIO3 na muma) segura o caminho da bateria: sem ela a placa desliga fora do USB.
-  gpio_hold_dis(BOARD_PWR_LATCH);  // preso durante o sono no USB (power_off)
-  gpio_config_t c = {.pin_bit_mask = 1ULL << BOARD_PWR_LATCH, .mode = GPIO_MODE_OUTPUT};
-  gpio_config(&c);
-  gpio_set_level(BOARD_PWR_LATCH, on);
+  sys_power_latch(on);
 }
 
 static bool anyone_busy(void) {
@@ -175,7 +165,7 @@ static const char *caption(char *buf, size_t size, bool *warn) {
   }
   if (mood == MOOD_LISTEN)
     return listen_touch    ? "Ouvindo · solte envia · deslize p/ baixo cancela"
-           : BOARD_HAS_PLUS ? "Ouvindo · solte envia · PLUS cancela"
+           : board()->plus ? "Ouvindo · solte envia · PLUS cancela"
                             : "Ouvindo · solte envia · toque cancela";
   if (mood == MOOD_SENDING) return "Enviando…";
   if (!agent_count) return "";
@@ -255,7 +245,7 @@ static void show_reply(void) {
                     : reply_now.ask     ? "Precisa de você"
                                         : "Respondeu";
   bool app = reply_now.ask || reply_now.failed;  // o que resolve está no app
-  const char *hint = BOARD_HAS_PWR ? (app ? "Resolva no app · PWR sai" : "Toque avança · PWR sai")
+  const char *hint = board()->pwr ? (app ? "Resolva no app · PWR sai" : "Toque avança · PWR sai")
                                    : (app ? "Resolva no app · deslize p/ baixo sai" : "Toque avança · deslize p/ baixo sai");
   reply_pages = ui_draw_reply(fb, &reply_agent, sub, app, reply_now.reply.text, reply_page, hint);
   display_flush(fb);
@@ -283,8 +273,8 @@ static void show_note(const char *text, bool warn, int ms);
 static void trial_confirm(void) {
   if (!on_trial) return;
   on_trial = false;
-  esp_ota_mark_app_valid_cancel_rollback();
-  ESP_LOGI(TAG, "firmware novo confirmado: falou com o servidor");
+  ota_mark_good();
+  LOGI(TAG, "firmware novo confirmado: falou com o servidor");
   char line[64];
   snprintf(line, sizeof line, "Atualizado para a %s", GADGET_FIRMWARE);
   show_note(line, false, 3000);
@@ -293,10 +283,10 @@ static void trial_confirm(void) {
 static void trial_tick(void) {
   if (!on_trial || now_ms() < TRIAL_MS) return;
   // Não falou com o servidor: pode ser o firmware. Volta ao que funcionava (a tela do próximo boot diz qual).
-  ESP_LOGW(TAG, "firmware novo não conectou ao servidor em %d min: voltando ao anterior", TRIAL_MS / 60000);
+  LOGW(TAG, "firmware novo não conectou ao servidor em %d min: voltando ao anterior", TRIAL_MS / 60000);
   show_note("Esta versão não conectou ao servidor · voltando à anterior", true, 3000);
-  vTaskDelay(pdMS_TO_TICKS(3000));
-  esp_ota_mark_app_invalid_rollback_and_reboot();
+  os_delay_ms(3000);
+  ota_mark_bad_and_reboot();
   on_trial = false;  // sem versão anterior para voltar: fica nesta
 }
 
@@ -326,38 +316,11 @@ static void refresh_agents(void) {
 // O processador fica entre 80 e 240 MHz (sobe só para desenhar, gravar ou tocar). Na bateria, com a tela apagada e
 // sem conversa, o chip cochila (light sleep): o Wi-Fi acorda a cada poucos beacons para receber o servidor, e
 // qualquer botão acorda na hora. Os pinos da trava de energia, da tela, do amplificador e do I2C ficam presos.
-static esp_pm_lock_handle_t awake_lock, fast_lock;
-static bool dozing, talking_now;
+static bool pm_ok, dozing, talking_now;
 
-static void pm_init(void) {
-  esp_pm_config_t pm = {.max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true};
-  if (esp_pm_configure(&pm) != ESP_OK) {
-    ESP_LOGW(TAG, "sem gerenciamento de energia: o processador fica a 240 MHz");
-    return;
-  }
-  esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "acordado", &awake_lock);
-  esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "rapido", &fast_lock);
-  esp_pm_lock_acquire(awake_lock);  // só solta ao cochilar
-  // -1 = a placa não tem o pino.
-  static const int keep[] = {BOARD_PWR_LATCH, BOARD_LCD_CS,   BOARD_LCD_DC,    BOARD_LCD_RST,   BOARD_LCD_BL,
-                             BOARD_PA_EN,     BOARD_I2C_SDA,  BOARD_I2C_SCL,   BOARD_TOUCH_RST, BOARD_TOUCH_SDA,
-                             BOARD_TOUCH_SCL, BOARD_TOUCH_INT,
-                             // Os botões e o carregador mantêm o pull-up no sono: é por eles que o chip acorda.
-                             BOARD_BTN_BOOT,  BOARD_BTN_PLUS, BOARD_HAS_PWR ? BOARD_BTN_PWR : -1, BOARD_CHG_STAT};
-  for (int i = 0; i < (int)(sizeof keep / sizeof *keep); i++)
-    if (keep[i] >= 0) gpio_sleep_sel_dis(keep[i]);
-  static const int keys[] = {BOARD_BTN_BOOT, BOARD_BTN_PLUS, BOARD_HAS_PWR ? BOARD_BTN_PWR : -1};
-  for (int i = 0; i < 3; i++)
-    if (keys[i] >= 0) gpio_wakeup_enable(keys[i], GPIO_INTR_LOW_LEVEL);
-  esp_sleep_enable_gpio_wakeup();
-  ESP_LOGI(TAG, "energia: 80–240 MHz, cochilo na bateria com a tela apagada");
-}
+static void pm_init(void) { pm_ok = sys_pm_init(); }
 
-static void fast(bool on) {
-  if (!fast_lock) return;
-  if (on) esp_pm_lock_acquire(fast_lock);
-  else esp_pm_lock_release(fast_lock);
-}
+static void fast(bool on) { sys_fast(on); }
 
 // Rádio: nenhuma economia durante a conversa (gravar, enviar, tocar a resposta); a escolhida nos Ajustes com a tela
 // acesa; a máxima (acorda a cada ~300 ms) cochilando.
@@ -383,18 +346,18 @@ static int64_t doze_taken_ms(void) {
 }
 
 static void set_doze(bool on) {
-  if (on == dozing || !awake_lock) return;
+  if (on == dozing || !pm_ok) return;
   dozing = on;
   if (on) doze_since = now_ms();
   else doze_total += now_ms() - doze_since;
   buttons_slow(on);
   apply_radio_sleep();
   if (on) {
-    ESP_LOGI(TAG, "cochilando");
-    esp_pm_lock_release(awake_lock);
+    LOGI(TAG, "cochilando");
+    sys_doze(true);
   } else {
-    esp_pm_lock_acquire(awake_lock);
-    ESP_LOGI(TAG, "acordado");
+    sys_doze(false);
+    LOGI(TAG, "acordado");
   }
 }
 
@@ -418,20 +381,20 @@ static void set_screen(bool on) {
 static void beep(int hz, int ms) {
   if (audio_playing()) return;
   int frames = AUDIO_RATE * ms / 1000;
-  int16_t *tone = heap_caps_malloc(frames * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  int16_t *tone = os_big_alloc(frames * sizeof(int16_t));
   for (int i = 0; i < frames; i++) {
     float fade = i < 160 ? i / 160.0f : (frames - i < 160 ? (frames - i) / 160.0f : 1.0f);
     tone[i] = (int16_t)(16000 * fade * sinf(2 * (float)M_PI * hz * i / AUDIO_RATE));
   }
   audio_write(tone, frames);
-  heap_caps_free(tone);
+  os_big_free(tone);
 }
 
 static void choose(int index) {
   if (!agent_count) return;
   current = (index + agent_count) % agent_count;
   link_select(current);
-  ESP_LOGI(TAG, "falando com %s", agents[current].name);
+  LOGI(TAG, "falando com %s", agents[current].name);
   set_mood(MOOD_IDLE);
 }
 
@@ -487,10 +450,10 @@ static void talk_by(bool by_touch) {
   if (cancelled) {
     apply_radio_sleep();
     listen_level = 0;
-    ESP_LOGI(TAG, "fala cancelada");
+    LOGI(TAG, "fala cancelada");
     show_note("Cancelado · nada foi enviado", false, 2000);
     if (by_touch)
-      while (touch_down_now()) vTaskDelay(pdMS_TO_TICKS(30));  // o dedo sai sem virar outro gesto
+      while (touch_down_now()) os_delay_ms(30);  // o dedo sai sem virar outro gesto
     return;
   }
   int cut = AUDIO_RATE * CLICK_MS / 1000;
@@ -503,7 +466,7 @@ static void talk_by(bool by_touch) {
   listen_level = 0;
   audio_normalize(voice, n);
   set_mood(MOOD_SENDING);
-  ESP_LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
+  LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
   if (!link_talk(voice, n)) show_note("Não deu para enviar", true, 2500);
 }
 
@@ -525,7 +488,7 @@ static void open_next_reply(void) {
   reply_since = now_ms();
   last_activity = reply_since;
   if (!screen_on) set_screen(true);
-  ESP_LOGI(TAG, "%s %s: %s", reply_agent.name,
+  LOGI(TAG, "%s %s: %s", reply_agent.name,
            reply_now.failed ? "não respondeu" : reply_now.ask ? "pede" : "respondeu", reply_now.reply.text);
   show_reply();
   if (reply_now.ask) {
@@ -703,7 +666,7 @@ static settings_exit_t settings_screen(void) {
   }
   settings_save();
   touch_set_hold_ms(home_hold_ms());
-  ESP_LOGI(TAG, "ajustes salvos");
+  LOGI(TAG, "ajustes salvos");
   if (open == OPEN_NOTHING) show_home();
   return open;
 }
@@ -789,7 +752,7 @@ static void wifi_menu(void) {
           }
           if (o < 2) {
             display_flush(fb);
-            vTaskDelay(pdMS_TO_TICKS(1500));
+            os_delay_ms(1500);
           }
           break;
         }
@@ -817,17 +780,17 @@ static void wifi_setup_mode(void) {
   if (finished) {
     ui_draw_message(fb, "Conectando…", "Saindo da rede de configuração");
     display_flush(fb);
-    vTaskDelay(pdMS_TO_TICKS(3000));  // tempo para a página receber a resposta
+    os_delay_ms(3000);  // tempo para a página receber a resposta
   }
   portal_stop();
   wifi_setup_stop();
   if (finished) {
-    for (int i = 0; i < 40 && wifi_status().state != WIFI_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(500));
+    for (int i = 0; i < 40 && wifi_status().state != WIFI_CONNECTED; i++) os_delay_ms(500);
     wifi_status_t w = wifi_status();
     ui_draw_message(fb, w.state == WIFI_CONNECTED ? "Conectado" : "Sem conexão",
                     w.state == WIFI_CONNECTED ? w.ssid : "Confira a senha nos Ajustes > Wi-Fi");
     display_flush(fb);
-    vTaskDelay(pdMS_TO_TICKS(2000));
+    os_delay_ms(2000);
   }
   last_activity = now_ms();
   show_home();
@@ -838,7 +801,7 @@ static void pairing_mode(void) {
   if (wifi_status().state != WIFI_CONNECTED) {
     ui_draw_message(fb, "Sem Wi-Fi", "Conecte o Wi-Fi antes de parear");
     display_flush(fb);
-    vTaskDelay(pdMS_TO_TICKS(2500));
+    os_delay_ms(2500);
     show_home();
     return;
   }
@@ -850,7 +813,7 @@ static void pairing_mode(void) {
     if (!server_pair_start(&code)) {
       ui_draw_message(fb, "Servidor fora do ar", "Confira o endereço nos Ajustes > Wi-Fi");
       display_flush(fb);
-      vTaskDelay(pdMS_TO_TICKS(3000));
+      os_delay_ms(3000);
       break;
     }
     ui_draw_pairing(fb, code.user_code, code.url);
@@ -874,11 +837,11 @@ static void pairing_mode(void) {
       display_flush(fb);
       beep(988, 90);
       beep(1480, 140);
-      vTaskDelay(pdMS_TO_TICKS(2500));
+      os_delay_ms(2500);
     } else {  // recusado
       ui_draw_message(fb, "Não conectado", "Recusado no agentes.chat");
       display_flush(fb);
-      vTaskDelay(pdMS_TO_TICKS(2500));
+      os_delay_ms(2500);
     }
     break;
   }
@@ -890,27 +853,22 @@ static void pairing_mode(void) {
 // fundo (tela, Wi-Fi e áudio desligados) até um botão ser apertado (PWR, ou BOOT onde o PWR não chega ao
 // processador), o que reinicia o gadget.
 static void power_off(const char *why) {
-  ESP_LOGI(TAG, "desligando: %s", why);
+  LOGI(TAG, "desligando: %s", why);
   audio_stop();
   link_stop();
   ui_draw_message(fb, "Desligando", why);
   display_flush(fb);
   set_screen(true);
-  vTaskDelay(pdMS_TO_TICKS(1200));
+  os_delay_ms(1200);
   power_latch(false);
-  vTaskDelay(pdMS_TO_TICKS(600));
+  os_delay_ms(600);
   // Ainda aqui: está no USB.
   power_latch(true);
-  const int wake = BOARD_HAS_PWR ? BOARD_BTN_PWR : BOARD_BTN_BOOT;
-  ui_draw_message(fb, "Desligado", BOARD_HAS_PWR ? "Ligado no USB · aperte PWR para ligar" : "Ligado no USB · aperte BOOT para ligar");
+  ui_draw_message(fb, "Desligado", board()->pwr ? "Ligado no USB · aperte PWR para ligar" : "Ligado no USB · aperte BOOT para ligar");
   display_flush(fb);
-  vTaskDelay(pdMS_TO_TICKS(1800));
-  while (gpio_get_level(wake) == 0) vTaskDelay(pdMS_TO_TICKS(20));  // solto, senão acorda na hora
+  os_delay_ms(1800);
   set_screen(false);
-  gpio_hold_en(BOARD_PWR_LATCH);  // a trava fica alta durante o sono
-  rtc_gpio_pullup_en(wake);
-  esp_sleep_enable_ext0_wakeup(wake, 0);
-  esp_deep_sleep_start();
+  sys_power_off();  // espera soltar o botão e dorme até ele
 }
 
 static void pairing_then_connect(void) {
@@ -923,7 +881,7 @@ static void handle_link(link_event_t *e) {
   agent_state_t *st = i >= 0 ? &states[i] : NULL;
   switch (e->type) {
     case LINK_ONLINE:
-      ESP_LOGI(TAG, "conversa pronta no workspace %s", e->text);
+      LOGI(TAG, "conversa pronta no workspace %s", e->text);
       trial_confirm();
       if (update_failed[0]) {
         link_update_status("failed", update_failed);
@@ -949,7 +907,7 @@ static void handle_link(link_event_t *e) {
     case LINK_HEARD:
       if (!e->text[0]) show_note("Não entendi. Tente de novo.", true, 2500);
       else {
-        ESP_LOGI(TAG, "ouvido: %s", e->text);
+        LOGI(TAG, "ouvido: %s", e->text);
         char said[220];
         snprintf(said, sizeof said, "Você: %s", e->text);
         if (i == current) show_note(said, false, 3000);
@@ -1040,7 +998,7 @@ static void handle_link(link_event_t *e) {
         d->detail = e->reply.text;
         e->reply.text = NULL;
       }
-      ESP_LOGI(TAG, "pedido: %s", decisions[at].title);
+      LOGI(TAG, "pedido: %s", decisions[at].title);
       beep(1175, 90);
       beep(1175, 90);
       if (!reply_open && dec_open < 0) open_decision(at);
@@ -1048,7 +1006,7 @@ static void handle_link(link_event_t *e) {
       break;
     }
     case LINK_UPDATE:
-      ESP_LOGI(TAG, "o app pediu a atualização para %s", e->text);
+      LOGI(TAG, "o app pediu a atualização para %s", e->text);
       update_flow(true);
       show_home();
       break;
@@ -1072,18 +1030,18 @@ static void handle_link(link_event_t *e) {
       }
       break;
     case LINK_ERROR:
-      ESP_LOGW(TAG, "servidor: %s", e->text);
+      LOGW(TAG, "servidor: %s", e->text);
       show_note(e->text[0] ? e->text : "Erro no servidor", true, 3000);
       break;
     case LINK_UNAUTHORIZED:
-      ESP_LOGW(TAG, "o gadget foi removido no agentes.chat");
+      LOGW(TAG, "o gadget foi removido no agentes.chat");
       link_stop();
       server_forget_pairing();
       agent_count = 0;
       ui_draw_message(fb, "Gadget removido", "Conecte de novo nos Ajustes");
       display_flush(fb);
       set_screen(true);
-      vTaskDelay(pdMS_TO_TICKS(3000));
+      os_delay_ms(3000);
       show_home();
       break;
   }
@@ -1095,7 +1053,7 @@ static void reply_input(const button_event_t *e, touch_gesture_t g) {
   bool back = g == TOUCH_RIGHT;
   if (g == TOUCH_DOWN) {
     // Deslizar para baixo sai, em qualquer página: é a saída das placas sem PWR (a dica na tela diz isso).
-    ESP_LOGI(TAG, "resposta fechada pelo toque (deslizou para baixo)");
+    LOGI(TAG, "resposta fechada pelo toque (deslizou para baixo)");
     close_reply();
   } else if (next || back) {
     int page = reply_page + (next ? 1 : -1);
@@ -1131,7 +1089,7 @@ static void play_tones(const tone_t *tones, int count) {
   if (!settings.volume || audio_playing()) return;
   size_t frames = 0;
   for (int i = 0; i < count; i++) frames += (tones[i].ms + tones[i].gap) * AUDIO_RATE / 1000;
-  int16_t *pcm = heap_caps_calloc(frames, sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  int16_t *pcm = os_big_calloc(frames, sizeof(int16_t));
   if (!pcm) return;
   size_t at = 0;
   for (int i = 0; i < count; i++) {
@@ -1279,7 +1237,7 @@ static void update_flow(bool from_app) {
     ui_draw_message(fb, r == UPDATE_NONE ? "Está em dia" : "Não deu para procurar",
                     r == UPDATE_NONE ? "Versão " GADGET_FIRMWARE " é a mais nova" : why);
     display_flush(fb);
-    vTaskDelay(pdMS_TO_TICKS(2500));
+    os_delay_ms(2500);
     return;
   }
   power_t p = power_get();
@@ -1287,7 +1245,7 @@ static void update_flow(bool from_app) {
     if (from_app) link_update_status("failed", "Bateria abaixo de 30% · ligue no USB e tente de novo");
     ui_draw_message(fb, "Bateria baixa para atualizar", "Ligue no USB e tente de novo");
     display_flush(fb);
-    vTaskDelay(pdMS_TO_TICKS(3000));
+    os_delay_ms(3000);
     return;
   }
   char title[48], detail[200];
@@ -1296,11 +1254,11 @@ static void update_flow(bool from_app) {
     ui_draw_message(fb, title, "Pedido pelo app · não desligue");
     display_flush(fb);
     link_update_status("installing", info.version);
-    vTaskDelay(pdMS_TO_TICKS(1500));
+    os_delay_ms(1500);
   }
   snprintf(title, sizeof title, "Atualizar para %s?", info.version);
   snprintf(detail, sizeof detail, "%s",
-           info.notes[0] ? info.notes : BOARD_HAS_PWR ? "BOOT atualiza · PWR cancela" : "Toque atualiza · deslize p/ cancelar");
+           info.notes[0] ? info.notes : board()->pwr ? "BOOT atualiza · PWR cancela" : "Toque atualiza · deslize p/ cancelar");
   if (!from_app) {
     ui_draw_update_offer(fb, title, detail, GADGET_FIRMWARE);
     display_flush(fb);
@@ -1321,11 +1279,11 @@ static void update_flow(bool from_app) {
   audio_stop();
   update_progress(0);
   if (!update_apply(&info, update_progress, why, sizeof why)) {
-    ESP_LOGW(TAG, "atualização falhou: %s", why);
+    LOGW(TAG, "atualização falhou: %s", why);
     if (from_app) strlcpy(update_failed, why, sizeof update_failed);  // vai ao app quando reconectar
     ui_draw_message(fb, "A atualização não foi", why);
     display_flush(fb);
-    vTaskDelay(pdMS_TO_TICKS(4000));
+    os_delay_ms(4000);
     link_start();
   }
 }
@@ -1342,69 +1300,56 @@ static int stat_sent;  // quadros que foram de fato para o painel (os iguais ao 
 static void flush_changed(int y0, int y1) {
   static uint16_t *shown;
   static uint32_t shown_gen = UINT32_MAX;
-  if (!shown) shown = heap_caps_malloc(BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
-  const size_t row = BOARD_LCD_W * sizeof(uint16_t);
+  if (!shown) shown = os_big_alloc(SCREEN_W * SCREEN_H * sizeof(uint16_t));
+  const size_t row = SCREEN_W * sizeof(uint16_t);
   if (!shown || shown_gen != display_generation()) {
     display_flush_rows(fb, y0, y1);
     stat_sent++;
     if (shown) {
-      memcpy(shown + y0 * BOARD_LCD_W, fb + y0 * BOARD_LCD_W, (y1 - y0) * row);
+      memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, (y1 - y0) * row);
       shown_gen = display_generation();
     }
     return;
   }
   int a = y0, b = y1 - 1;
-  while (a <= b && !memcmp(fb + a * BOARD_LCD_W, shown + a * BOARD_LCD_W, row)) a++;
+  while (a <= b && !memcmp(fb + a * SCREEN_W, shown + a * SCREEN_W, row)) a++;
   if (a > b) return;  // igual ao que já está na tela
-  while (b > a && !memcmp(fb + b * BOARD_LCD_W, shown + b * BOARD_LCD_W, row)) b--;
+  while (b > a && !memcmp(fb + b * SCREEN_W, shown + b * SCREEN_W, row)) b--;
   display_flush_rows(fb, a, b + 1);
-  memcpy(shown + a * BOARD_LCD_W, fb + a * BOARD_LCD_W, (b + 1 - a) * row);
+  memcpy(shown + a * SCREEN_W, fb + a * SCREEN_W, (b + 1 - a) * row);
   stat_sent++;
 }
 
 static void stats_tick(void) {
   static int64_t last, screen_ms, last_check;
-  static uint32_t idle_was, total_was;
   int64_t t = now_ms();
   if (screen_on) screen_ms += t - (last_check ? last_check : t);
   last_check = t;
   if (t - last < 60000) return;
   int64_t span = last ? t - last : 60000;
   last = t;
-  // CPU: o tempo das tarefas ociosas (uma por núcleo) contra o total.
-  static TaskStatus_t tasks[40];
-  uint32_t total = 0;
-  UBaseType_t n = uxTaskGetSystemState(tasks, 40, &total);
-  uint32_t idle = 0;
-  for (UBaseType_t i = 0; i < n; i++)
-    if (strncmp(tasks[i].pcTaskName, "IDLE", 4) == 0) idle += tasks[i].ulRunTimeCounter;
-  int cpu = -1;
-  if (total_was && total > total_was) {
-    uint32_t dt = total - total_was, di = idle - idle_was;
-    cpu = 100 - (int)(di * 100ULL / (2ULL * dt));  // dois núcleos
-  }
-  idle_was = idle, total_was = total;
+  int cpu = os_cpu_percent();
   power_t p = power_get();
   int values[] = {p.mv, p.percent, p.charging, p.usb, wifi_rssi(), cpu,
                   (int)(stat_frames * 1000LL / span), stat_frames ? (int)(stat_frame_us / stat_frames / 1000) : 0,
-                  screen_on, (int)(screen_ms / 1000), (int)(esp_timer_get_time() / 1000000),
-                  (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), wifi_drops(), wifi_last_reason(),
+                  screen_on, (int)(screen_ms / 1000), (int)(os_us() / 1000000),
+                  (int)os_free_internal_kb(), wifi_drops(), wifi_last_reason(),
                   link_drops(), (int)(doze_taken_ms() / 1000), (int)(stat_sent * 1000LL / span),
                   stat_frames ? (int)(stat_frame_us / stat_frames) : 0};
   static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
                                      "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
                                      "sentFps", "frameUs"};
   link_stats(values, keys, 18);
-  ESP_LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
+  LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
            cpu, values[6], values[7], values[9]);
   stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
 }
 
-void app_main(void) {
+void app_run(void) {
   power_latch(true);
   anim_start = now_ms();
-  ESP_LOGI(TAG, "agentes-gadget " GADGET_FIRMWARE " na placa %s (%s); PSRAM livre: %u KB", board_tag + 8, BOARD_TITLE,
-           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  LOGI(TAG, "agentes-gadget " GADGET_FIRMWARE " na placa %s (%s); PSRAM livre: %u KB", board()->name, board()->title,
+       (unsigned)os_free_big_kb());
 
   settings_load();
   display_init();
@@ -1421,8 +1366,8 @@ void app_main(void) {
   touch_set_hold_ms(home_hold_ms());
   wifi_init();
 
-  fb = heap_caps_malloc(BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
-  rec = heap_caps_malloc(AUDIO_RATE * MAX_SECONDS * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  fb = os_big_alloc(SCREEN_W * SCREEN_H * sizeof(uint16_t));
+  rec = os_big_alloc(AUDIO_RATE * MAX_SECONDS * sizeof(int16_t));
   assert(fb && rec);
 
   // Sem bipe ao ligar: a tela diz o que acontece.
@@ -1431,21 +1376,16 @@ void app_main(void) {
 
   // Um firmware novo (OTA) só fica depois de falar com o servidor (LINK_ONLINE); veja trial_tick. Se ele travar antes
   // disso, o bootloader volta sozinho ao anterior no próximo boot.
-  const esp_partition_t *running = esp_ota_get_running_partition();
-  esp_ota_img_states_t state;
-  if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+  if (ota_pending_verify()) {
     on_trial = true;
-    ESP_LOGI(TAG, "firmware novo em teste: fica se conectar ao servidor em %d min", TRIAL_MS / 60000);
+    LOGI(TAG, "firmware novo em teste: fica se conectar ao servidor em %d min", TRIAL_MS / 60000);
   }
-  ESP_LOGI(TAG, "rodando de %s", running->label);
   // Voltou de um firmware que não deu certo: a tela diz qual e por quê.
-  const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
-  esp_app_desc_t bad_desc;
-  if (bad && esp_ota_get_partition_description(bad, &bad_desc) == ESP_OK &&
-      strcmp(bad_desc.version, esp_app_get_description()->version) != 0) {
+  char bad[24];
+  if (ota_failed_version(bad, sizeof bad)) {
     char line[96];
-    snprintf(line, sizeof line, "A %s não deu certo · voltei para a %s", bad_desc.version, GADGET_FIRMWARE);
-    ESP_LOGW(TAG, "%s", line);
+    snprintf(line, sizeof line, "A %s não deu certo · voltei para a %s", bad, GADGET_FIRMWARE);
+    LOGW(TAG, "%s", line);
     show_note(line, true, 6000);
   }
 
@@ -1482,7 +1422,7 @@ void app_main(void) {
     if (screen_on && pwr_shown < 0 && now_ms() - last_frame >= frame_ms) {
       last_frame = now_ms();
       fast(true);
-      int64_t frame_t0 = esp_timer_get_time();
+      int64_t frame_t0 = os_us();
       if (now_ms() < charging_until) {
         power_t p = power_get();
         ui_draw_charging(fb, &p, anim_t(), charging_line);
@@ -1519,14 +1459,14 @@ void app_main(void) {
         display_flush(fb);
       }
       stat_frames++;
-      stat_frame_us += esp_timer_get_time() - frame_t0;
+      stat_frame_us += os_us() - frame_t0;
       fast(false);
     }
     // A conexão presa (sem resposta do servidor) é refeita do zero, sem esperar ninguém.
     static int64_t last_redraw_wait;
     int64_t waiting = link_waiting_ms();
     if (waiting > 45000 && wifi_status().state == WIFI_CONNECTED && server_paired()) {
-      ESP_LOGW(TAG, "sem servidor há %lld s: refazendo a conexão", waiting / 1000);
+      LOGW(TAG, "sem servidor há %lld s: refazendo a conexão", waiting / 1000);
       link_stop();
       link_start();
     }
@@ -1570,12 +1510,7 @@ void app_main(void) {
     if (ws != shown_wifi) {  // o indicador acompanha o estado do Wi-Fi
       if (ws == WIFI_CONNECTED) {
         apply_radio_sleep();
-        static bool sntp;  // relógio certo: para contar até o próximo update de um trabalho
-        if (!sntp) {
-          esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-          esp_netif_sntp_init(&c);
-          sntp = true;
-        }
+        sys_clock_sync();  // relógio certo: para contar até o próximo update de um trabalho
         if (server_paired()) link_start();
       }
       static bool asked_pairing;  // sem pareamento: oferece uma vez por boot, ao conectar
@@ -1588,15 +1523,13 @@ void app_main(void) {
     }
 
     touch_gesture_t g = TOUCH_NONE;
-#if !BOARD_HAS_PWR
     // Placas só de toque: um toque na tela apagada a acende (na Waveshare isso é dos botões).
-    if (has_touch && !screen_on && touch_down_now()) {
+    if (!board()->pwr && has_touch && !screen_on && touch_down_now()) {
       set_screen(true);
       last_activity = t;
-      while (touch_down_now()) vTaskDelay(pdMS_TO_TICKS(30));  // o mesmo dedo não vira um toque na tela
+      while (touch_down_now()) os_delay_ms(30);  // o mesmo dedo não vira um toque na tela
       continue;
     }
-#endif
     if (has_touch && screen_on) {
       g = touch_poll();
       if (g != TOUCH_NONE) last_activity = t;
@@ -1617,7 +1550,7 @@ void app_main(void) {
       if (!reply_open && g == TOUCH_HOLD && tx < 110 && ty < 44) {
         // O relógio: segurar até CLOCK_HOLD_MS abre os Ajustes (soltar antes não faz nada).
         int64_t from = t - home_hold_ms();
-        while (touch_down_now() && now_ms() - from < CLOCK_HOLD_MS) vTaskDelay(pdMS_TO_TICKS(30));
+        while (touch_down_now() && now_ms() - from < CLOCK_HOLD_MS) os_delay_ms(30);
         if (now_ms() - from >= CLOCK_HOLD_MS) plus_down = t - LONG_PRESS_MS;  // o caminho do PLUS segurado
         continue;
       }
@@ -1659,7 +1592,7 @@ void app_main(void) {
     }
 
     last_activity = t;
-    ESP_LOGI(TAG, "botão %s %s", button_name(e.button), e.pressed ? "apertado" : "solto");
+    LOGI(TAG, "botão %s %s", button_name(e.button), e.pressed ? "apertado" : "solto");
     if (!screen_on) {  // com a tela apagada, o primeiro aperto só acende
       if (e.pressed) set_screen(true);
       plus_down = -1;
