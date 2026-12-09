@@ -9,8 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . "${IDF_EXPORT:-$HOME/esp/esp-idf-v6.1.1/export.sh}" >/dev/null 2>&1
-out="${1:-build/release}"
-mkdir -p "$out"
+mkdir -p "${1:-build/release}"
+out="$(cd "${1:-build/release}" && pwd)"  # absoluto: o merge-bin roda dentro da pasta de cada placa
 version="$(sed -n 's/^#define CHARM_FIRMWARE "\(.*\)"/\1/p' core/server.h)"
 boards_json=""
 list_json=""
@@ -19,7 +19,7 @@ for b in $(ls boards); do
   [ -f "$dir/agentes_charm.bin" ] || { echo "compile antes: tools/build.sh $b" >&2; exit 1; }
   full="charm-$version-$b-completo.bin"
   app="charm-$version-$b.bin"
-  (cd "$dir" && python -m esptool --chip esp32s3 merge-bin -o "$OLDPWD/$out/$full" @flash_args >/dev/null)
+  (cd "$dir" && python -m esptool --chip esp32s3 merge-bin -o "$out/$full" @flash_args >/dev/null)
   cp "$dir/agentes_charm.bin" "$out/$app"
   title="$(sed -n 's/^#define BOARD_TITLE "\(.*\)"/\1/p' "boards/$b/board.h")"
   cat > "$out/install-$b.json" <<JSON
