@@ -1,0 +1,40 @@
+# Caminho da voz (auditoria de 2026-12-08)
+
+Regra: **o agentes.chat processa tudo; o gadget só grava, mostra e toca.**
+
+## O que cada lado faz
+
+| Etapa | Onde | Como |
+|---|---|---|
+| Gravar enquanto segura | gadget | PCM 16 kHz mono, 16 bits, na memória |
+| Enviar a fala | gadget → servidor | WebSocket: `talk.start`, blocos binários, `talk.end` |
+| Guardar e transcrever | servidor | `acceptVoiceClip` → WAV no armazenamento → job `voice.transcribe` na fila do Postgres → cadeia de motores do workspace (`speech-settings.ts`) |
+| Postar e decidir quem responde | servidor | `postPersonMessage` com `meta.voice` e `via: Gadget`; execução normal do agente |
+| Falar a resposta | servidor | `voiceOut.speak` (provedor dos Ajustes), em pedaços, codificados em Opus a 16 kHz |
+| Tocar | gadget | decodifica Opus e toca; o texto chega antes, na tela |
+| Avisos (sem IA, plano só do dono, falha) | servidor | frases do próprio agentes.chat (`chat.body.no_ai_*`, `audience.plan.*`, `routines.code.*`); o gadget só mostra |
+
+O gadget não transcreve, não escolhe agente, não guarda chave de provedor nem sintetiza voz. Nenhuma chave sai do
+servidor.
+
+## Tempos medidos no lab (Wi-Fi de casa, transcrição local)
+
+- Transcrição: 0,7 a 0,9 s para falas de 1,4 a 3 s (9 falas).
+- Agente: 2,5 s (Claude Code, resposta curta) a 8 s (Lodi, modelo).
+- Voz: primeira sílaba pronta 0,8 s depois da resposta escrita; 3,9 s de áudio em 11 KB (23 kbps).
+
+## Achados
+
+1. **A subida da fala não era comprimida** (resolvido na 0.17.2). Antes, PCM cru: 256 kbps, cerca de 96 KB numa
+   fala de 3 s. Agora o gadget codifica em Opus (40 ms, 24 kbps) e o servidor decodifica para WAV antes de transcrever:
+   cerca de 9 KB na mesma fala. Um servidor sem libopus não anuncia `listen:["opus"]` e continua recebendo PCM.
+   Medido no aparelho: 4 a 10 KB por fala de 1,3 a 3,6 s, transcrição em 0,7 a 1,0 s (igual ao PCM), inclusive com
+   sussurro. Se a transcrição piorar, subir a fala para 32 kbps (`OPUS_SET_BITRATE` em `link.c`).
+2. **A fila de transcrição** passa pelo job do Postgres. No lab o atraso é pequeno; na VPS, medir o tempo entre o
+   `talk.end` e o início do job.
+3. **Recusa antes da fila:** uma fala para um agente que não vai responder (plano só do dono) agora é recusada no
+   servidor antes de virar mensagem, com o motivo na tela. Sem IA ou com falha, o aviso vem do `run.finished`.
+
+## Próximo passo
+
+Medir as mesmas etapas na VPS de teste (tópico 0), no Wi-Fi e no 5G, e decidir o achado 1 com esses números.

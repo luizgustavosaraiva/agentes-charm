@@ -1,0 +1,10 @@
+backup/
+lab-tts/
+# Cópias da flash (Wi-Fi e chave do aparelho): privadas, nunca no git.
+backups/
+# Gerados pela compilação.
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+*.tgz

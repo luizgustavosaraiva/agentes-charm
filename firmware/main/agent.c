@@ -1,0 +1,315 @@
+// O desenho dos agentes, portado de packages/ui/src/agent/engine.js (drawAgent, eyeShapes, drawAccessory):
+// corpo com degradê pontilhado (Bayer 4x4), cantos arredondados com o de baixo à esquerda cortado, olhos brancos e
+// acessório em pixel art numa grade de 16 por lado. As tabelas vêm de agent_art.c, gerado do mesmo arquivo.
+#include "agent.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "agent_art.h"
+#include "esp_heap_caps.h"
+#include "board.h"
+#include "display.h"
+#include "face.h"
+
+#define BODY_RADIUS 0.29f
+#define BODY_CUT 0.054f
+
+static const float BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+
+typedef struct {
+  uint8_t r, g, b;
+} rgb_t;
+
+static rgb_t rgb_of(uint32_t v) { return (rgb_t){(v >> 16) & 255, (v >> 8) & 255, v & 255}; }
+static rgb_t mix(rgb_t a, rgb_t b, float k) {
+  return (rgb_t){(uint8_t)lroundf(a.r + (b.r - a.r) * k), (uint8_t)lroundf(a.g + (b.g - a.g) * k),
+                 (uint8_t)lroundf(a.b + (b.b - a.b) * k)};
+}
+static uint16_t to565(rgb_t c) { return rgb565(c.r, c.g, c.b); }
+
+static void gradient_of(const agent_t *a, rgb_t *top, rgb_t *bottom) {
+  const char *color = a->color;
+  if (a->top || a->bottom) {  // o servidor manda o degradê já resolvido, com o destaque do workspace
+    *top = rgb_of(a->top);
+    *bottom = rgb_of(a->bottom);
+    return;
+  }
+  if (color && color[0] == '#' && strlen(color) == 7) {
+    // Cor própria: o motor do app clareia e escurece a partir dela.
+    rgb_t c = rgb_of((uint32_t)strtoul(color + 1, NULL, 16));
+    *top = mix(c, (rgb_t){255, 255, 255}, 0.35f);
+    *bottom = c;
+    return;
+  }
+  const agent_color_t *found = &AGENT_COLORS[0];  // sky
+  for (int i = 0; i < AGENT_COLOR_COUNT; i++)
+    if (color && strcmp(color, AGENT_COLORS[i].name) == 0) found = &AGENT_COLORS[i];
+  *top = rgb_of(found->top);
+  *bottom = rgb_of(found->bottom);
+}
+
+uint16_t agent_accent(const agent_t *a) {
+  rgb_t top, bottom;
+  gradient_of(a, &top, &bottom);
+  return to565(mix(bottom, top, 0.5f));
+}
+
+// Se o ponto (u, v), em frações do lado, está dentro do corpo.
+static bool in_body(float u, float v) {
+  float r = BODY_RADIUS, c = BODY_CUT;
+  float cx, cy, rr;
+  if (u < r && v < r) cx = r, cy = r, rr = r;                    // em cima, à esquerda
+  else if (u > 1 - r && v < r) cx = 1 - r, cy = r, rr = r;       // em cima, à direita
+  else if (u > 1 - r && v > 1 - r) cx = 1 - r, cy = 1 - r, rr = r;  // embaixo, à direita
+  else if (u < c && v > 1 - c) cx = c, cy = 1 - c, rr = c;       // o canto cortado
+  else return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  return (u - cx) * (u - cx) + (v - cy) * (v - cy) <= rr * rr;
+}
+
+static int tone_at(int x, int y, int n, float tx, float ty) {
+  float u = (x + 0.5f) / n, v = (y + 0.5f) / n;
+  float f = 0.92f - 0.75f * v - 0.12f * u - 0.16f * tx * (u - 0.5f) - 0.12f * ty * (v - 0.5f);
+  float k = fmaxf(0, fminf(4, f * 4));
+  int lo = (int)floorf(k);
+  float t = (BAYER[(x & 3) + (y & 3) * 4] + 0.5f) / 16;
+  int idx = k - lo > t ? lo + 1 : lo;
+  return idx > 4 ? 4 : idx;
+}
+
+static void put(uint16_t *fb, int x, int y, uint16_t c) {
+  if (x >= 0 && y >= 0 && x < BOARD_LCD_W && y < BOARD_LCD_H) fb[y * BOARD_LCD_W + x] = c;
+}
+
+// Contorno de elipse (ou só a metade de cima/baixo), com espessura `lw`.
+static void stroke_ellipse(uint16_t *fb, float cx, float cy, float rx, float ry, float lw, int half, uint16_t c) {
+  int x0 = (int)floorf(cx - rx - lw), x1 = (int)ceilf(cx + rx + lw);
+  int y0 = (int)floorf(cy - ry - lw), y1 = (int)ceilf(cy + ry + lw);
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+      if (half < 0 && dy > 0) continue;  // só em cima (∩)
+      if (half > 0 && dy < 0) continue;  // só embaixo (∪)
+      float d = sqrtf((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry));
+      if (fabsf(d - 1) * fminf(rx, ry) <= lw / 2) put(fb, x, y, c);
+    }
+}
+
+static void fill_ellipse(uint16_t *fb, float cx, float cy, float rx, float ry, int half, uint16_t c) {
+  for (int y = (int)floorf(cy - ry); y <= (int)ceilf(cy + ry); y++)
+    for (int x = (int)floorf(cx - rx); x <= (int)ceilf(cx + rx); x++) {
+      float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+      if (half > 0 && dy < 0) continue;
+      if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1) put(fb, x, y, c);
+    }
+}
+
+// As expressões do app (EXPRESSIONS) que o gadget desenha.
+static const eye_style_t EXPRESSION_LIST[] = {
+    {"closed", 0.17f, 0.08f, 0.5f, EYE_CUP},
+    {"happy", 0.17f, 0.1f, 0.45f, EYE_ARC},
+    {"surprised", 0.17f, 0.23f, 0.46f, EYE_RING},
+    {"wink", 0.093f, 0.27f, 0.465f, EYE_PILL},  // o direito fecha (abaixo)
+};
+
+static void draw_eyes(uint16_t *fb, int bx, int by, int s, const char *style, const agent_pose_t *p) {
+  static const float EYE_X[2] = {0.375f, 0.625f};
+  eye_style_t e = EYE_STYLE_LIST[0];
+  for (int i = 0; i < EYE_STYLE_COUNT; i++)
+    if (style && strcmp(style, EYE_STYLE_LIST[i].name) == 0) e = EYE_STYLE_LIST[i];
+  bool wink = false;
+  if (p && p->expression && !p->writing)
+    for (int i = 0; i < (int)(sizeof EXPRESSION_LIST / sizeof *EXPRESSION_LIST); i++)
+      if (strcmp(p->expression, EXPRESSION_LIST[i].name) == 0) {
+        e = EXPRESSION_LIST[i];
+        wink = strcmp(e.name, "wink") == 0;
+      }
+  if (p && p->writing) e = (eye_style_t){"writing", 0.15f, 0.065f, 0.52f, EYE_PILL};
+  if (p && p->blink && (e.kind == EYE_PILL || e.kind == EYE_RING)) e.h = fmaxf(0.03f, e.h * 0.12f), e.kind = EYE_PILL;
+  uint16_t white = rgb565(255, 255, 255);
+  float lw = fmaxf(1.4f, s * 0.055f);
+  float tx = p ? p->turn_x : 0, ty = p ? p->turn_y : 0;
+  float dx = (p ? p->look_x : 0) + 0.025f * tx, dy = (p ? p->look_y : 0) + 0.02f * ty;
+  eye_style_t base = e;
+  for (int side = 0; side < 2; side++) {
+    e = base;
+    if (wink && side == 1) e = (eye_style_t){"wink", 0.17f, 0.08f, 0.5f, EYE_CUP};
+    // O olho do lado para onde a cabeça vira fica mais longe: mais estreito.
+    float far = (side == 1 && tx > 0) || (side == 0 && tx < 0) ? fabsf(tx) : 0;
+    e.w *= 1 - 0.12f * far;
+    float w = e.w * s, h = e.h * s;
+    float cx = bx + (EYE_X[side] + dx) * s, cy = by + (e.cy + dy) * s;
+    float ex = cx - w / 2, ey = cy - h / 2;
+    switch (e.kind) {
+      case EYE_ARC:  // feliz: ∩
+        stroke_ellipse(fb, cx, ey + h, fmaxf(0.5f, w / 2 - lw / 2), h, lw, -1, white);
+        break;
+      case EYE_CUP:  // fechado: ∪
+        stroke_ellipse(fb, cx, ey, fmaxf(0.5f, w / 2 - lw / 2), h, lw, 1, white);
+        break;
+      case EYE_LID:  // sonolento: meia pílula
+        fill_ellipse(fb, cx, ey, w / 2, h, 1, white);
+        break;
+      case EYE_RING:
+        stroke_ellipse(fb, cx, cy, w / 2 - lw / 2, h / 2 - lw / 2, lw, 0, white);
+        break;
+      default: {  // pílula
+        int r = (int)fminf(w, h) / 2;
+        fill_round(fb, (int)lroundf(ex), (int)lroundf(ey), (int)lroundf(w), (int)lroundf(h), r, white);
+      }
+    }
+  }
+}
+
+static uint32_t accessory_rgb(char ch) {
+  for (int i = 0; i < ACCESSORY_COLOR_COUNT; i++)
+    if (ACCESSORY_COLORS[i].ch == ch) return ACCESSORY_COLORS[i].rgb;
+  return 0;
+}
+
+static void draw_accessory(uint16_t *fb, int bx, int by, int s, const char *name, const agent_pose_t *p) {
+  // Letras que viram xadrez de duas cores (ACCESSORY_CHECK do motor).
+  static const char CHECK[][3] = {{'c', 'K', 'k'}, {'h', 'Y', 'y'}, {'s', 'R', 'r'}, {'m', 'N', 'n'}};
+  const accessory_t *a = NULL;
+  for (int i = 0; i < ACCESSORY_COUNT; i++)
+    if (name && strcmp(name, ACCESSORY_LIST[i].name) == 0) a = &ACCESSORY_LIST[i];
+  if (!a) return;
+  float u = s / 16.0f;
+  for (int j = 0; j < a->count; j++) {
+    const char *row = a->rows[j];
+    for (int i = 0; row[i]; i++) {
+      char ch = row[i];
+      if (ch == ' ') continue;
+      int gx = a->ox + i, gy = a->oy + j;
+      for (int k = 0; k < 4; k++)
+        if (CHECK[k][0] == ch) ch = CHECK[k][1 + ((gx + gy) & 1)];
+      // A luz da antena pisca enquanto o agente trabalha.
+      rgb_t c = rgb_of(ch == 'A' && p && p->active && ((int)(p->t * 3)) % 2 ? 0xffd0c9 : accessory_rgb(ch));
+      int x0 = bx + (int)lroundf(gx * u), y0 = by + (int)lroundf(gy * u);
+      int x1 = bx + (int)lroundf((gx + 1) * u), y1 = by + (int)lroundf((gy + 1) * u);
+      fill_rect(fb, x0, y0, x1 - x0, y1 - y0, to565(c));
+    }
+  }
+}
+
+static float hash2(float a, float b) {
+  float v = sinf(a * 127.1f + b * 311.7f) * 43758.5453f;
+  return v - floorf(v);
+}
+
+static float ease(float k) { return k < 0.5f ? 2 * k * k : 1 - powf(-2 * k + 2, 2) / 2; }
+
+void agent_idle_pose(float t, float seed, bool active, agent_pose_t *out) {
+  static const char *EXPRESSIONS[] = {"happy", "closed", "wink", "surprised"};
+  float period = active ? 1.2f : 2.6f;
+  float at = t / period + seed * 3.1f;
+  float i = floorf(at);
+  float ax = (hash2(i, seed) * 2 - 1) * 0.85f, ay = (hash2(i + 0.5f, seed + 1) * 2 - 1) * 0.5f;
+  float bx = (hash2(i + 1, seed) * 2 - 1) * 0.85f, by = (hash2(i + 1.5f, seed + 1) * 2 - 1) * 0.5f;
+  float k = ease(fminf(1, (at - i) * 2.4f));
+  out->turn_x = ax + (bx - ax) * k;
+  out->turn_y = ay + (by - ay) * k;
+  out->blink = fmodf(t + seed * 1.7f, 3.9f) < 0.12f;
+  out->squash = sinf(t * (active ? 4 : 2.1f) + seed) * (active ? 0.7f : 0.35f);
+  out->active = active;
+  out->t = t;
+  out->expression = NULL;
+  if (!active) {
+    float every = 6.5f, phase = fmodf(t + seed * 5, every);
+    if (phase > every - 1.7f) out->expression = EXPRESSIONS[(int)(hash2(floorf((t + seed * 5) / every), seed + 2) * 4) % 4];
+  }
+}
+
+
+// O contorno do corpo para um tamanho: em cada linha, a primeira e a última coluna dentro (in_body), e a célula de
+// cada coluna. Muda só com a respiração (poucos tamanhos), então fica guardado.
+#define SHAPES 8
+#define SHAPE_MAX 160
+typedef struct {
+  int16_t w, h, n;
+  int16_t first[SHAPE_MAX], last[SHAPE_MAX];  // -1: linha vazia; first = -2: linha com buraco (pixel a pixel)
+  uint8_t cell_x[SHAPE_MAX];
+} shape_t;
+static shape_t *shapes;
+static int shape_next;
+
+static const shape_t *shape_of(int w, int h, int n) {
+  if (w > SHAPE_MAX || h > SHAPE_MAX) return NULL;
+  if (!shapes) shapes = heap_caps_calloc(SHAPES, sizeof(shape_t), MALLOC_CAP_SPIRAM);
+  if (!shapes) return NULL;
+  for (int i = 0; i < SHAPES; i++)
+    if (shapes[i].w == w && shapes[i].h == h && shapes[i].n == n) return &shapes[i];
+  shape_t *sh = &shapes[shape_next];
+  shape_next = (shape_next + 1) % SHAPES;
+  sh->w = w, sh->h = h, sh->n = n;
+  for (int px = 0; px < w; px++) sh->cell_x[px] = (uint8_t)(((px + 0.5f) / w) * n);
+  for (int py = 0; py < h; py++) {
+    float v = (py + 0.5f) / h;
+    int first = -1, last = -1, count = 0;
+    for (int px = 0; px < w; px++)
+      if (in_body((px + 0.5f) / w, v)) {
+        if (first < 0) first = px;
+        last = px, count++;
+      }
+    sh->first[py] = first >= 0 && count != last - first + 1 ? -2 : first;
+    sh->last[py] = last;
+  }
+  return sh;
+}
+
+// O mesmo corpo de agent_draw: o tom de cada célula uma vez (n×n), depois linhas inteiras sem conta nenhuma.
+static bool draw_body_fast(uint16_t *fb, const uint16_t *tones, int bx, int by, int w, int h, int n, float tx,
+                           float ty) {
+  const shape_t *sh = shape_of(w, h, n);
+  if (!sh || n > 32) return false;
+  uint16_t cell[32 * 32];
+  for (int cy = 0; cy < n; cy++)
+    for (int cx = 0; cx < n; cx++) cell[cy * n + cx] = tones[tone_at(cx, cy, n, tx, ty)];
+  for (int py = 0; py < h; py++) {
+    int y = by + py;
+    if (y < 0 || y >= BOARD_LCD_H || sh->last[py] < 0) continue;
+    float v = (py + 0.5f) / h;
+    const uint16_t *row_cells = &cell[(int)(v * n) * n];
+    uint16_t *row = fb + y * BOARD_LCD_W;
+    if (sh->first[py] == -2) {  // linha com buraco: pixel a pixel, como antes
+      for (int px = 0; px < w; px++)
+        if (in_body((px + 0.5f) / w, v) && bx + px >= 0 && bx + px < BOARD_LCD_W)
+          row[bx + px] = row_cells[sh->cell_x[px]];
+      continue;
+    }
+    for (int px = sh->first[py]; px <= sh->last[py]; px++) {
+      int x = bx + px;
+      if (x >= 0 && x < BOARD_LCD_W) row[x] = row_cells[sh->cell_x[px]];
+    }
+  }
+  return true;
+}
+
+void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent_pose_t *pose) {
+  rgb_t top, bottom;
+  gradient_of(a, &top, &bottom);
+  rgb_t black = {0, 0, 0}, white = {255, 255, 255};
+  uint16_t tones[5] = {to565(mix(bottom, black, 0.38f)), to565(bottom), to565(mix(bottom, top, 0.5f)), to565(top),
+                       to565(mix(top, white, 0.5f))};
+  int n = s <= 64 ? 18 : s <= 160 ? 22 : 26;  // células do pontilhado (ditherCells)
+  float tx = pose ? pose->turn_x : 0, ty = pose ? pose->turn_y : 0, sq = pose ? pose->squash : 0;
+  // A respiração (bodyFrame): o corpo alarga e achata em volta do meio de baixo.
+  int w = (int)lroundf(s * (1 + 0.035f * sq)), h = (int)lroundf(s * (1 - 0.045f * sq));
+  int bx = x + (s - w) / 2, by = y + (s - h);
+  // Pixel a pixel só se faltar memória para o contorno guardado (o mesmo desenho, mais lento).
+  if (!draw_body_fast(fb, tones, bx, by, w, h, n, tx, ty))
+  for (int py = 0; py < h; py++) {
+    float v = (py + 0.5f) / h;
+    int cy = (int)(v * n);
+    for (int px = 0; px < w; px++) {
+      float u = (px + 0.5f) / w;
+      if (!in_body(u, v)) continue;
+      put(fb, bx + px, by + py, tones[tone_at((int)(u * n), cy, n, tx, ty)]);
+    }
+  }
+  draw_eyes(fb, bx, by, w < h ? w : h, pose && pose->eyes ? pose->eyes : a->eyes, pose);
+  // Os acessórios acompanham a cabeça, um pouco menos que os olhos.
+  int hx = (int)lroundf((0.02f * tx) * s), hy = (int)lroundf((0.015f * ty - 0.03f * sq) * s);
+  draw_accessory(fb, x + hx, by + hy, s, a->accessory, pose);
+}

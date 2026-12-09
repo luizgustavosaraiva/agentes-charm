@@ -1,0 +1,1723 @@
+// agentes-gadget, etapa 5: a conversa. A tela mostra um agente de cada vez; a fala vai direto para a DM da pessoa
+// com o agente escolhido, e a resposta volta falada, numa tela só dela: o rosto e o nome de quem respondeu, o texto
+// em páginas e a fala. Cada agente tem o seu estado (trabalhando, a frase do que faz, trabalho em segundo plano),
+// e uma resposta de um agente que ficou para trás nunca aparece no rosto de outro.
+//
+// Rosto: segure BOOT para falar (até 30 s) e solte para enviar.
+//        PLUS (toque) ou passar o dedo para o lado troca de agente; PLUS segurado abre os Ajustes.
+//        PWR (toque) apaga ou acende a tela; PWR segurado por 3 s desliga (também em Ajustes > Desligar agora).
+// Resposta: fica na tela até PWR; tocar, PLUS ou passar o dedo para a esquerda avança a página, para a direita
+//           volta; BOOT responde a quem falou.
+// Ajustes: PLUS vai para o próximo item, BOOT entra no item, PWR salva e sai.
+//          Em "Wi-Fi", BOOT abre o modo de configuração (rede própria + QR code).
+//          Dentro do item: PLUS aumenta, BOOT diminui, PWR confirma.
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "agent.h"
+#include "audio.h"
+#include "board.h"
+#include "buttons.h"
+#include "display.h"
+#include "driver/gpio.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_netif_sntp.h"
+#include <time.h>
+#include "driver/rtc_io.h"
+#include "esp_app_desc.h"
+#include "esp_ota_ops.h"
+#include "esp_pm.h"
+#include "esp_sleep.h"
+#include "esp_sleep.h"
+#include "esp_timer.h"
+#include "face.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "link.h"
+#include "portal.h"
+#include "server.h"
+#include "power.h"
+#include "settings.h"
+#include "touch.h"
+#include "update.h"
+#include "ui.h"
+#include "wifi.h"
+
+static const char *TAG = "gadget";
+
+#define MAX_SECONDS 30
+#define CHUNK (AUDIO_RATE / 50)  // 20 ms
+#define LONG_PRESS_MS 800
+#define CLICK_MS 80  // corta o clique do botão no começo e no fim da gravação
+#define MIN_TALK_MS 400
+#define PWR_HOLD_MS 3000  // segurar PWR por 3 s desliga
+#define REPLY_QUEUE 4
+
+// O que o gadget faz agora (o que cada agente faz fica em `states`).
+typedef enum { MOOD_IDLE, MOOD_LISTEN, MOOD_SENDING, MOOD_NOTE } mood_t;
+static bool listen_touch;  // a fala de agora é pelo dedo na tela
+
+// O que se sabe de cada agente da lista, pela posição.
+typedef struct {
+  bool busy;        // pensando ou escrevendo agora
+  bool typing;
+  char line[160];   // a frase do que faz ("Navegando na web", "Vou abrir o Mercado Livre…")
+  bool work_live;   // trabalho em segundo plano (ADR 0121 do agentes.chat)
+  char work[96];
+  int64_t work_next;  // quando vem o próximo update (ms do relógio interno), 0: sem data
+  bool done;          // terminou um trabalho que a pessoa ainda não leu (ponto verde)
+} agent_state_t;
+
+static uint16_t *fb;
+static int16_t *rec;
+static bool screen_on = true;
+static int64_t last_activity;
+static agent_t agents[LINK_MAX_AGENTS];
+static agent_state_t states[LINK_MAX_AGENTS];
+static int agent_count, current;
+static mood_t mood = MOOD_IDLE;
+static char note[220];  // legenda passageira (MOOD_NOTE)
+static bool note_warn;
+static int64_t note_until;
+
+// A tela de resposta aberta e as que esperam a vez.
+static bool reply_open;
+static link_event_t reply_now;
+static agent_t reply_agent;
+static bool has_touch;
+#define CLOCK_HOLD_MS 1500  // segurar o dedo no relógio abre os Ajustes
+#define TALK_HOLD_MS 450    // segurar o dedo no agente fala (se ligado nos Ajustes)
+static int home_hold_ms(void);
+static int reply_page, reply_pages;
+static bool reply_follow;  // as páginas acompanham a fala até a pessoa navegar
+static int64_t reply_since;
+static link_event_t reply_queue[REPLY_QUEUE];
+static int reply_queued;
+
+// Antes de conhecer os agentes: o braço direito com a cara padrão dele.
+static const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .eyes = "round", .accessory = "headset"};
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+
+static void power_latch(bool on) {
+  // A trava (GPIO2 na Waveshare, GPIO3 na muma) segura o caminho da bateria: sem ela a placa desliga fora do USB.
+  gpio_hold_dis(BOARD_PWR_LATCH);  // preso durante o sono no USB (power_off)
+  gpio_config_t c = {.pin_bit_mask = 1ULL << BOARD_PWR_LATCH, .mode = GPIO_MODE_OUTPUT};
+  gpio_config(&c);
+  gpio_set_level(BOARD_PWR_LATCH, on);
+}
+
+static bool anyone_busy(void) {
+  for (int i = 0; i < agent_count; i++)
+    if (states[i].busy) return true;
+  return false;
+}
+
+// ---- Pedidos que esperam a pessoa (aprovar uma ação, criar um agente ou uma equipe) ----
+// Chegam do servidor (LINK_DECISION) e ficam numa lista até serem decididos aqui ou no app. A tela abre por cima da
+// principal; PWR fecha sem decidir (o pedido segue esperando, e tocar no agente abre de novo).
+#define DECISIONS 4
+typedef struct {
+  char id[40], agent[40], title[200], yes[24], no[24];
+  char *detail;
+} decision_t;
+static decision_t decisions[DECISIONS];
+static int decision_count;
+static int dec_open = -1;  // qual está na tela
+static char dec_status[96];
+static bool dec_warn;
+static int64_t dec_sent_at;  // esperando o servidor confirmar
+
+static int decision_of_agent(int agent) {
+  if (agent < 0 || agent >= agent_count) return -1;
+  for (int i = 0; i < decision_count; i++)
+    if (strcmp(decisions[i].agent, agents[agent].id) == 0) return i;
+  return -1;
+}
+
+static void decision_remove(int i) {
+  free(decisions[i].detail);
+  memmove(decisions + i, decisions + i + 1, (decision_count - i - 1) * sizeof(decision_t));
+  decision_count--;
+  if (dec_open == i) dec_open = -1;
+  else if (dec_open > i) dec_open--;
+}
+
+static const char *caption(char *buf, size_t size, bool *warn) {
+  *warn = false;
+  if (mood == MOOD_NOTE) {
+    *warn = note_warn;
+    return note;
+  }
+  if (!server_paired()) return "Conecte ao agentes.chat nos Ajustes";
+  wifi_status_t w = wifi_status();
+  if (w.state == WIFI_NO_NETWORKS) {
+    *warn = true;
+    return "Sem rede salva · Ajustes > Wi-Fi";
+  }
+  if (w.state != WIFI_CONNECTED) {
+    *warn = true;
+    if (w.why[0]) snprintf(buf, size, "%s · reconectando", w.why);
+    else snprintf(buf, size, "Procurando Wi-Fi…");
+    return buf;
+  }
+  if (!link_online()) {
+    // Nunca só "Conectando…" para sempre: depois de alguns segundos, diz o que houve (e segue tentando).
+    const char *why = link_last_error();
+    if (link_waiting_ms() > 8000 && why[0]) {
+      *warn = true;
+      snprintf(buf, size, "%s · tentando de novo", why);
+      return buf;
+    }
+    return "Conectando…";
+  }
+  if (mood == MOOD_LISTEN)
+    return listen_touch    ? "Ouvindo · solte envia · deslize p/ baixo cancela"
+           : BOARD_HAS_PLUS ? "Ouvindo · solte envia · PLUS cancela"
+                            : "Ouvindo · solte envia · toque cancela";
+  if (mood == MOOD_SENDING) return "Enviando…";
+  if (!agent_count) return "";
+  if (decision_of_agent(current) >= 0) {
+    *warn = true;
+    return "Precisa de você · toque para ver";
+  }
+  const agent_state_t *st = &states[current];
+  if (st->done) return "Respondeu · toque para ler";
+  if (agent_count && agents[current].no_ai[0] && !st->busy) {
+    *warn = true;  // falar com ele não daria em nada: diz por quê antes
+    return agents[current].no_ai;
+  }
+  if (st->line[0]) return st->line;
+  if (st->busy) return st->typing ? "Escrevendo…" : "Pensando…";
+  if (st->work_live) {
+    int64_t left = st->work_next ? (st->work_next - now_ms()) / 60000 : -1;
+    if (left > 0) snprintf(buf, size, "Em segundo plano · update em ~%d min", (int)left);
+    else snprintf(buf, size, "Em segundo plano: %s", st->work);
+    return buf;
+  }
+  return "Segure BOOT para falar";
+}
+
+static int64_t anim_start;  // o relógio das animações
+static float listen_level;  // 0..1, a voz enquanto grava
+
+static float anim_t(void) { return (now_ms() - anim_start) / 1000.0f; }
+static void update_status(void);
+
+static void home_pose(agent_pose_t *out) {
+  const agent_state_t *st = agent_count ? &states[current] : NULL;
+  bool working = mood == MOOD_SENDING || (st && st->busy);
+  agent_pose_t pose = {0};
+  agent_idle_pose(anim_t(), (float)current, working, &pose);
+  if (mood == MOOD_LISTEN) {  // ouvindo: olhos bem abertos, o corpo pulsa com a voz
+    pose.eyes = "wide";
+    pose.expression = NULL;
+    pose.blink = false;
+    pose.turn_x = pose.turn_y = 0;
+    pose.squash = -listen_level * 1.2f;
+    pose.active = false;
+  } else if (working) {
+    pose.look_x = 0.04f, pose.look_y = -0.05f;  // olhando para cima, pensando
+    if (st && st->typing) pose.writing = true;
+  }
+  *out = pose;
+}
+
+static void show_decision(void) {
+  const decision_t *d = &decisions[dec_open];
+  int i = link_agent_index(d->agent);
+  update_status();
+  ui_draw_decision(fb, i >= 0 ? &agents[i] : &PLACEHOLDER, d->title, d->detail, d->yes, d->no, dec_status, dec_warn);
+  display_flush(fb);
+}
+
+static void show_home(void) {
+  if (dec_open >= 0) return show_decision();  // o pedido fica por cima da tela principal até ser fechado
+  agent_pose_t pose;
+  home_pose(&pose);
+  const agent_t *a = agent_count ? &agents[current] : &PLACEHOLDER;
+  uint8_t marks[LINK_MAX_AGENTS] = {0};
+  for (int i = 0; i < agent_count; i++)
+    marks[i] = states[i].busy || states[i].work_live ? 1 : states[i].done ? 2 : 0;
+  char buf[160];
+  bool warn;
+  const char *text = caption(buf, sizeof buf, &warn);
+  update_status();
+  ui_draw_home(fb, a, current, agent_count, marks, &pose, text, warn);
+  display_flush(fb);
+}
+
+static void show_reply(void) {
+  const char *sub = reply_now.failed    ? reply_now.text
+                    : reply_now.history ? "Última conversa"
+                    : reply_now.ask     ? "Precisa de você"
+                                        : "Respondeu";
+  bool app = reply_now.ask || reply_now.failed;  // o que resolve está no app
+  const char *hint = BOARD_HAS_PWR ? (app ? "Resolva no app · PWR sai" : "Toque avança · PWR sai")
+                                   : (app ? "Resolva no app · deslize p/ baixo sai" : "Toque avança · deslize p/ baixo sai");
+  reply_pages = ui_draw_reply(fb, &reply_agent, sub, app, reply_now.reply.text, reply_page, hint);
+  display_flush(fb);
+}
+
+static void redraw(void) {
+  if (reply_open) show_reply();
+  else show_home();
+}
+
+static void set_mood(mood_t m) {
+  mood = m;
+  if (!reply_open) show_home();
+}
+
+static void update_flow(bool from_app);
+static char update_failed[96];  // o motivo de uma atualização pedida pelo app, enviado ao reconectar
+
+// Firmware novo em teste: confirmado ao conectar ao servidor; sem conexão em TRIAL_MS, volta ao anterior.
+#define TRIAL_MS (3 * 60 * 1000)
+static bool on_trial;
+
+static void show_note(const char *text, bool warn, int ms);
+
+static void trial_confirm(void) {
+  if (!on_trial) return;
+  on_trial = false;
+  esp_ota_mark_app_valid_cancel_rollback();
+  ESP_LOGI(TAG, "firmware novo confirmado: falou com o servidor");
+  char line[64];
+  snprintf(line, sizeof line, "Atualizado para a %s", GADGET_FIRMWARE);
+  show_note(line, false, 3000);
+}
+
+static void trial_tick(void) {
+  if (!on_trial || now_ms() < TRIAL_MS) return;
+  // Não falou com o servidor: pode ser o firmware. Volta ao que funcionava (a tela do próximo boot diz qual).
+  ESP_LOGW(TAG, "firmware novo não conectou ao servidor em %d min: voltando ao anterior", TRIAL_MS / 60000);
+  show_note("Esta versão não conectou ao servidor · voltando à anterior", true, 3000);
+  vTaskDelay(pdMS_TO_TICKS(3000));
+  esp_ota_mark_app_invalid_rollback_and_reboot();
+  on_trial = false;  // sem versão anterior para voltar: fica nesta
+}
+
+static void show_note(const char *text, bool warn, int ms) {
+  strlcpy(note, text, sizeof note);
+  note_warn = warn;
+  note_until = now_ms() + ms;
+  set_mood(MOOD_NOTE);
+}
+
+// A lista mudou: o estado de cada agente acompanha o id dele.
+static void refresh_agents(void) {
+  static agent_t old[LINK_MAX_AGENTS];  // fora da pilha: são alguns KB
+  static agent_state_t was[LINK_MAX_AGENTS];
+  int n = agent_count;
+  memcpy(old, agents, sizeof old);
+  memcpy(was, states, sizeof was);
+  agent_count = link_agents(agents, LINK_MAX_AGENTS);
+  memset(states, 0, sizeof states);
+  for (int i = 0; i < agent_count; i++)
+    for (int j = 0; j < n; j++)
+      if (strcmp(agents[i].id, old[j].id) == 0) states[i] = was[j];
+  current = agent_count ? link_selected() : 0;
+}
+
+// ---- Energia do chip (como no Hermes Gadget SDK) ----
+// O processador fica entre 80 e 240 MHz (sobe só para desenhar, gravar ou tocar). Na bateria, com a tela apagada e
+// sem conversa, o chip cochila (light sleep): o Wi-Fi acorda a cada poucos beacons para receber o servidor, e
+// qualquer botão acorda na hora. Os pinos da trava de energia, da tela, do amplificador e do I2C ficam presos.
+static esp_pm_lock_handle_t awake_lock, fast_lock;
+static bool dozing, talking_now;
+
+static void pm_init(void) {
+  esp_pm_config_t pm = {.max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true};
+  if (esp_pm_configure(&pm) != ESP_OK) {
+    ESP_LOGW(TAG, "sem gerenciamento de energia: o processador fica a 240 MHz");
+    return;
+  }
+  esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "acordado", &awake_lock);
+  esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "rapido", &fast_lock);
+  esp_pm_lock_acquire(awake_lock);  // só solta ao cochilar
+  // -1 = a placa não tem o pino.
+  static const int keep[] = {BOARD_PWR_LATCH, BOARD_LCD_CS,   BOARD_LCD_DC,    BOARD_LCD_RST,   BOARD_LCD_BL,
+                             BOARD_PA_EN,     BOARD_I2C_SDA,  BOARD_I2C_SCL,   BOARD_TOUCH_RST, BOARD_TOUCH_SDA,
+                             BOARD_TOUCH_SCL, BOARD_TOUCH_INT,
+                             // Os botões e o carregador mantêm o pull-up no sono: é por eles que o chip acorda.
+                             BOARD_BTN_BOOT,  BOARD_BTN_PLUS, BOARD_HAS_PWR ? BOARD_BTN_PWR : -1, BOARD_CHG_STAT};
+  for (int i = 0; i < (int)(sizeof keep / sizeof *keep); i++)
+    if (keep[i] >= 0) gpio_sleep_sel_dis(keep[i]);
+  static const int keys[] = {BOARD_BTN_BOOT, BOARD_BTN_PLUS, BOARD_HAS_PWR ? BOARD_BTN_PWR : -1};
+  for (int i = 0; i < 3; i++)
+    if (keys[i] >= 0) gpio_wakeup_enable(keys[i], GPIO_INTR_LOW_LEVEL);
+  esp_sleep_enable_gpio_wakeup();
+  ESP_LOGI(TAG, "energia: 80–240 MHz, cochilo na bateria com a tela apagada");
+}
+
+static void fast(bool on) {
+  if (!fast_lock) return;
+  if (on) esp_pm_lock_acquire(fast_lock);
+  else esp_pm_lock_release(fast_lock);
+}
+
+// Rádio: nenhuma economia durante a conversa (gravar, enviar, tocar a resposta); a escolhida nos Ajustes com a tela
+// acesa; a máxima (acorda a cada ~300 ms) cochilando.
+static void apply_radio_sleep(void) {
+  static int applied = -1;
+  int want = !settings.power_save ? WIFI_SLEEP_NONE
+             : talking_now || audio_playing() || mood == MOOD_SENDING ? WIFI_SLEEP_NONE
+             : dozing ? WIFI_SLEEP_MAX
+                      : WIFI_SLEEP_MIN;
+  if (want == applied) return;
+  applied = want;
+  wifi_set_sleep(want);
+}
+
+static int64_t doze_since, doze_total;  // tempo cochilando, para o diagnóstico
+
+// Quanto cochilou desde a última pergunta.
+static int64_t doze_taken_ms(void) {
+  int64_t total = doze_total + (dozing ? now_ms() - doze_since : 0);
+  doze_total = 0;
+  if (dozing) doze_since = now_ms();
+  return total;
+}
+
+static void set_doze(bool on) {
+  if (on == dozing || !awake_lock) return;
+  dozing = on;
+  if (on) doze_since = now_ms();
+  else doze_total += now_ms() - doze_since;
+  buttons_slow(on);
+  apply_radio_sleep();
+  if (on) {
+    ESP_LOGI(TAG, "cochilando");
+    esp_pm_lock_release(awake_lock);
+  } else {
+    esp_pm_lock_acquire(awake_lock);
+    ESP_LOGI(TAG, "acordado");
+  }
+}
+
+static void set_screen(bool on) {
+  if (on == screen_on) {
+    if (on) display_backlight(settings.brightness);
+    return;
+  }
+  screen_on = on;
+  if (on) {
+    set_doze(false);
+    display_sleep(false);
+    display_flush(fb);  // o que foi desenhado com o painel dormindo
+    display_backlight(settings.brightness);
+  } else {
+    display_backlight(0);
+    display_sleep(true);
+  }
+}
+
+static void beep(int hz, int ms) {
+  if (audio_playing()) return;
+  int frames = AUDIO_RATE * ms / 1000;
+  int16_t *tone = heap_caps_malloc(frames * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  for (int i = 0; i < frames; i++) {
+    float fade = i < 160 ? i / 160.0f : (frames - i < 160 ? (frames - i) / 160.0f : 1.0f);
+    tone[i] = (int16_t)(16000 * fade * sinf(2 * (float)M_PI * hz * i / AUDIO_RATE));
+  }
+  audio_write(tone, frames);
+  heap_caps_free(tone);
+}
+
+static void choose(int index) {
+  if (!agent_count) return;
+  current = (index + agent_count) % agent_count;
+  link_select(current);
+  ESP_LOGI(TAG, "falando com %s", agents[current].name);
+  set_mood(MOOD_IDLE);
+}
+
+// Grava enquanto BOOT estiver apertado e manda ao agente escolhido.
+static void talk_by(bool by_touch) {
+  if (!link_online()) {
+    if (!server_paired()) show_note("Conecte ao agentes.chat nos Ajustes", true, 2500);
+    else if (wifi_status().state != WIFI_CONNECTED) show_note("Sem Wi-Fi", true, 2500);
+    else show_note(link_last_error()[0] ? link_last_error() : "Ainda conectando ao servidor…", true, 2500);
+    return;
+  }
+  audio_stop();
+  talking_now = true;
+  apply_radio_sleep();
+  fast(true);
+  listen_touch = by_touch;
+  set_mood(MOOD_LISTEN);
+  int frames = 0;
+  bool held = true, cancelled = false;
+  int start_x = 0, start_y = 0;
+  if (by_touch) touch_where(&start_x, &start_y);
+  int64_t drawn = now_ms();
+  while (held && frames + CHUNK <= AUDIO_RATE * MAX_SECONDS) {
+    audio_read(rec + frames, CHUNK);
+    frames += CHUNK;
+    // O corpo acompanha a voz (a 8 quadros por segundo; o I2S guarda o áudio enquanto a tela desenha).
+    double sum = 0;
+    for (int i = frames - CHUNK; i < frames; i++) sum += (double)rec[i] * rec[i];
+    float level = fminf(1.0f, sqrtf(sum / CHUNK) / 3000.0f);
+    listen_level = level > listen_level ? level : listen_level * 0.85f;
+    if (now_ms() - drawn > 120) {
+      drawn = now_ms();
+      show_home();
+    }
+    // Cancelar: PLUS durante a fala; pelo toque, deslizar o dedo para baixo (ou, falando pelo BOOT, tocar ou
+    // deslizar na tela). Nada é enviado.
+    button_event_t up;
+    while (buttons_wait(&up, 0)) {
+      if (up.button == BTN_BOOT && !up.pressed) held = false;
+      if (up.button == BTN_PLUS && up.pressed) cancelled = true, held = false;
+    }
+    if (by_touch) {
+      int x, y;
+      if (!touch_position_now(&x, &y)) held = false;
+      else if (y - start_y > 50) cancelled = true, held = false;
+    } else if (has_touch && (frames / CHUNK) % 3 == 0) {
+      touch_gesture_t g = touch_poll();
+      if (g == TOUCH_TAP || g == TOUCH_DOWN || g == TOUCH_LEFT || g == TOUCH_RIGHT) cancelled = true, held = false;
+    }
+  }
+  fast(false);
+  talking_now = false;
+  if (cancelled) {
+    apply_radio_sleep();
+    listen_level = 0;
+    ESP_LOGI(TAG, "fala cancelada");
+    show_note("Cancelado · nada foi enviado", false, 2000);
+    if (by_touch)
+      while (touch_down_now()) vTaskDelay(pdMS_TO_TICKS(30));  // o dedo sai sem virar outro gesto
+    return;
+  }
+  int cut = AUDIO_RATE * CLICK_MS / 1000;
+  int16_t *voice = rec + cut;
+  int n = frames > 2 * cut ? frames - 2 * cut : 0;
+  if (n < AUDIO_RATE * MIN_TALK_MS / 1000) {
+    show_note(by_touch ? "Segure o dedo na tela enquanto fala" : "Segure BOOT enquanto fala", true, 2000);
+    return;
+  }
+  listen_level = 0;
+  audio_normalize(voice, n);
+  set_mood(MOOD_SENDING);
+  ESP_LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
+  if (!link_talk(voice, n)) show_note("Não deu para enviar", true, 2500);
+}
+
+static void talk(void) { talk_by(false); }
+
+static int home_hold_ms(void) { return settings.touch_talk ? TALK_HOLD_MS : CLOCK_HOLD_MS; }
+
+// Abre a próxima resposta da fila, se houver.
+static void open_next_reply(void) {
+  if (reply_open || !reply_queued) return;
+  reply_now = reply_queue[0];
+  memmove(reply_queue, reply_queue + 1, (reply_queued - 1) * sizeof(link_event_t));
+  reply_queued--;
+  int i = link_agent_index(reply_now.agent);
+  reply_agent = i >= 0 ? agents[i] : PLACEHOLDER;
+  reply_open = true;
+  reply_page = 0;
+  reply_follow = true;
+  reply_since = now_ms();
+  last_activity = reply_since;
+  if (!screen_on) set_screen(true);
+  ESP_LOGI(TAG, "%s %s: %s", reply_agent.name,
+           reply_now.failed ? "não respondeu" : reply_now.ask ? "pede" : "respondeu", reply_now.reply.text);
+  show_reply();
+  if (reply_now.ask) {
+    beep(1175, 90);
+    beep(1175, 90);
+  } else if (reply_now.failed) {
+    beep(660, 110);  // desce: não deu (os bipes de pedido sobem)
+    beep(440, 160);
+  }
+  if (reply_now.reply.stream) {
+    audio_play_stream(reply_now.reply.stream);  // toca enquanto chega; o tocador solta a fala
+    reply_now.reply.stream = NULL;
+  } else if (reply_now.reply.pcm && reply_now.reply.frames) {
+    audio_play(reply_now.reply.pcm, reply_now.reply.frames);  // o tocador libera o áudio
+    reply_now.reply.pcm = NULL;
+  }
+}
+
+static void close_reply(void) {
+  if (!reply_open) return;
+  audio_stop();
+  int read = link_agent_index(reply_now.agent);  // quem respondeu foi lido: sai o "terminou"
+  if (read >= 0 && read < agent_count) states[read].done = false;
+  link_event_free(&reply_now);
+  reply_open = false;
+  last_activity = now_ms();
+  if (!reply_queued && dec_open < 0 && decision_count) dec_open = decision_count - 1;  // o pedido que esperava
+  if (reply_queued) open_next_reply();
+  else show_home();
+}
+
+
+static void open_decision(int i) {
+  dec_open = i;
+  dec_status[0] = 0;
+  dec_warn = false;
+  dec_sent_at = 0;
+  last_activity = now_ms();
+  if (!screen_on) set_screen(true);
+  show_decision();
+}
+
+static void close_decision(void) {
+  dec_open = -1;
+  dec_sent_at = 0;
+  show_home();
+}
+
+static void decision_answer(bool yes) {
+  if (dec_open < 0 || dec_sent_at) return;
+  if (!link_online()) {
+    strlcpy(dec_status, "Sem conexão · tente de novo", sizeof dec_status);
+    dec_warn = true;
+  } else {
+    link_decide(decisions[dec_open].id, yes);
+    strlcpy(dec_status, yes ? "Enviando: sim…" : "Enviando: não…", sizeof dec_status);
+    dec_warn = false;
+    dec_sent_at = now_ms();
+  }
+  show_decision();
+}
+
+// Responder com a voz em vez de sim ou não: a fala vai para a conversa com o agente que pediu.
+static void decision_talk(bool by_touch) {
+  int i = link_agent_index(decisions[dec_open].agent);
+  dec_open = -1;
+  if (i >= 0 && i != current) choose(i);
+  talk_by(by_touch);
+}
+
+typedef enum { OPEN_NOTHING, OPEN_WIFI, OPEN_PAIRING, OPEN_UPDATE, OPEN_SHUTDOWN } settings_exit_t;
+
+static void settings_changed(int sel) {
+  if (sel == SET_VOLUME) {
+    audio_volume(settings.volume);
+    if (settings.volume) beep(988, 90);
+  } else if (sel == SET_BRIGHTNESS) {
+    display_backlight(settings.brightness);
+  } else if (sel == SET_POWER_SAVE) {
+    apply_radio_sleep();
+  } else if (sel == SET_SPEAK) {
+    link_set_speak(settings.speak);
+  } else if (sel == SET_TOUCH_TALK) {
+    touch_set_hold_ms(700);  // dentro dos Ajustes; na tela principal vale home_hold_ms()
+  }
+}
+
+// Espera um botão ou um gesto (até `ms`). Devolve false se nada aconteceu.
+static bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
+  *g = TOUCH_NONE;
+  int64_t until = now_ms() + ms;
+  while (now_ms() < until) {
+    if (buttons_wait(e, has_touch ? 30 : ms)) {
+      last_activity = now_ms();
+      return true;
+    }
+    if (has_touch && (*g = touch_poll()) != TOUCH_NONE) {
+      e->pressed = false;
+      last_activity = now_ms();
+      return true;
+    }
+  }
+  return false;
+}
+
+// Espera até `ms` por um pedido de voltar: PWR (onde chega ao processador) ou deslizar para baixo ou para a
+// direita na tela. Usado nas telas de espera (Wi-Fi, pareamento), que não têm lista para o dedo percorrer.
+static bool wants_back(int ms) {
+  button_event_t e;
+  touch_gesture_t g;
+  if (!input_wait(&e, &g, ms)) return false;
+  if (g == TOUCH_DOWN || g == TOUCH_RIGHT) return true;
+  return g == TOUCH_NONE && e.pressed && e.button == BTN_PWR;
+}
+
+static bool is_action(int sel) { return sel == SET_WIFI || sel == SET_SERVER || sel == SET_UPDATE || sel == SET_SHUTDOWN; }
+
+// Ajustes. Botões: PLUS desce, BOOT entra, PWR sai. Toque: deslizar para baixo desce e para cima sobe, tocar entra,
+// deslizar para a direita sai; editando, direita aumenta e esquerda diminui, dois toques ou segurar salva.
+static settings_exit_t settings_screen(void) {
+  settings_exit_t open = OPEN_NOTHING;
+  int sel = 0;
+  bool editing = false;
+  touch_set_hold_ms(700);
+  ui_draw_settings(fb, sel, editing, has_touch);
+  display_flush(fb);
+  for (;;) {
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL) break;
+      continue;
+    }
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    bool enter = (pressed && e.button == BTN_BOOT) || g == TOUCH_TAP;
+    bool leave = (pressed && e.button == BTN_PWR) || g == TOUCH_RIGHT;
+    if (!editing) {
+      if ((pressed && e.button == BTN_PLUS)) sel = (sel + 1) % SET_COUNT;
+      else if (g == TOUCH_DOWN) sel = sel + 1 < SET_COUNT ? sel + 1 : sel;
+      else if (g == TOUCH_UP) sel = sel > 0 ? sel - 1 : 0;
+      else if (enter && is_action(sel)) {
+        if (sel == SET_SHUTDOWN && g != TOUCH_NONE) {  // pelo toque, desligar pede confirmação
+          ui_draw_message(fb, "Desligar?", "Dois toques desliga · deslize cancela");
+          display_flush(fb);
+          button_event_t e2;
+          touch_gesture_t g2 = TOUCH_NONE;
+          bool got2;
+          do got2 = input_wait(&e2, &g2, 6000);  // o primeiro toque do par chega como TAP: espera o segundo
+          while (got2 && (g2 == TOUCH_TAP || (g2 == TOUCH_NONE && !e2.pressed)));
+          bool confirm = got2 && (g2 == TOUCH_DOUBLE || (g2 == TOUCH_NONE && e2.button == BTN_BOOT));
+          if (!confirm) {
+            ui_draw_settings(fb, sel, editing, has_touch);
+            display_flush(fb);
+            continue;
+          }
+        }
+        open = sel == SET_WIFI ? OPEN_WIFI : sel == SET_SERVER ? OPEN_PAIRING : sel == SET_UPDATE ? OPEN_UPDATE : OPEN_SHUTDOWN;
+        break;
+      } else if (enter) editing = true;
+      else if (leave) break;
+    } else {
+      if ((pressed && e.button == BTN_PWR) || g == TOUCH_DOUBLE || g == TOUCH_HOLD) {
+        editing = false;
+        settings_save();
+      } else if (g == TOUCH_RIGHT || g == TOUCH_LEFT) {
+        settings_step(sel, g == TOUCH_RIGHT ? 1 : -1);
+        settings_changed(sel);
+      } else if (pressed && (e.button == BTN_PLUS || e.button == BTN_BOOT)) {
+        settings_step(sel, e.button == BTN_PLUS ? 1 : -1);
+        settings_changed(sel);
+      }
+    }
+    ui_draw_settings(fb, sel, editing, has_touch);
+    display_flush(fb);
+  }
+  settings_save();
+  touch_set_hold_ms(home_hold_ms());
+  ESP_LOGI(TAG, "ajustes salvos");
+  if (open == OPEN_NOTHING) show_home();
+  return open;
+}
+
+static void wifi_setup_mode(void);
+
+// Ajustes > Wi-Fi: as redes salvas (a conectada com o sinal), "Adicionar rede" enquanto houver menos de 5. Numa rede:
+// "Conectar agora" ou "Esquecer". Sem nenhuma salva, vai direto para adicionar.
+static void wifi_menu(void) {
+  touch_set_hold_ms(700);
+  int sel = 0;
+  for (;;) {
+    wifi_network_t nets[WIFI_MAX_NETWORKS];
+    int n = wifi_networks(nets);
+    if (n == 0) {
+      wifi_setup_mode();
+      break;
+    }
+    wifi_status_t w = wifi_status();
+    static char values[WIFI_MAX_NETWORKS + 1][24];
+    const char *labels[WIFI_MAX_NETWORKS + 1], *vals[WIFI_MAX_NETWORKS + 1];
+    for (int i = 0; i < n; i++) {
+      labels[i] = nets[i].ssid;
+      bool here = w.state == WIFI_CONNECTED && strcmp(w.ssid, nets[i].ssid) == 0;
+      int r = here ? wifi_rssi() : 0;
+      snprintf(values[i], sizeof values[i], "%s", !here ? "" : r >= -65 ? "conectada" : r >= -75 ? "sinal médio" : "sinal fraco");
+      vals[i] = values[i];
+    }
+    int count = n;
+    if (n < WIFI_MAX_NETWORKS) {
+      labels[count] = "Adicionar rede";
+      snprintf(values[count], sizeof values[count], "%d de %d", n, WIFI_MAX_NETWORKS);
+      vals[count] = values[count];
+      count++;
+    }
+    if (sel >= count) sel = count - 1;
+    ui_draw_menu(fb, "Wi-Fi", labels, vals, count, sel,
+                 has_touch ? "Deslize · toque escolhe · direita volta" : "PLUS próximo · BOOT escolhe · PWR volta");
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 5000)) {
+      if (settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL) break;
+      continue;  // redesenha: o sinal e a rede atual mudam
+    }
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if ((pressed && e.button == BTN_PWR) || g == TOUCH_RIGHT) break;
+    if (pressed && e.button == BTN_PLUS) sel = (sel + 1) % count;
+    else if (g == TOUCH_DOWN) sel = sel + 1 < count ? sel + 1 : sel;
+    else if (g == TOUCH_UP) sel = sel > 0 ? sel - 1 : 0;
+    else if ((pressed && e.button == BTN_BOOT) || g == TOUCH_TAP) {
+      if (sel == n) {  // Adicionar rede
+        wifi_setup_mode();
+        touch_set_hold_ms(700);
+        continue;
+      }
+      // Uma rede: conectar agora ou esquecer.
+      char ssid[33];
+      strlcpy(ssid, nets[sel].ssid, sizeof ssid);
+      const char *opts[] = {"Conectar agora", "Esquecer esta rede", "Voltar"};
+      int o = 0;
+      for (;;) {
+        ui_draw_menu(fb, ssid, opts, NULL, 3, o,
+                     has_touch ? "Deslize · toque escolhe · direita volta" : "PLUS próximo · BOOT escolhe · PWR volta");
+        display_flush(fb);
+        if (!input_wait(&e, &g, 30000)) break;
+        pressed = g == TOUCH_NONE && e.pressed;
+        if ((pressed && e.button == BTN_PWR) || g == TOUCH_RIGHT) break;
+        if (pressed && e.button == BTN_PLUS) o = (o + 1) % 3;
+        else if (g == TOUCH_DOWN) o = o < 2 ? o + 1 : o;
+        else if (g == TOUCH_UP) o = o > 0 ? o - 1 : 0;
+        else if ((pressed && e.button == BTN_BOOT) || g == TOUCH_TAP) {
+          char line[80];
+          if (o == 0) {
+            wifi_connect_to(ssid);
+            snprintf(line, sizeof line, "Entrando em %s", ssid);
+            ui_draw_message(fb, "Conectando", line);
+          } else if (o == 1) {
+            wifi_forget_network(ssid);
+            if (w.state == WIFI_CONNECTED && strcmp(w.ssid, ssid) == 0) wifi_reconnect();
+            snprintf(line, sizeof line, "%s foi esquecida", ssid);
+            ui_draw_message(fb, "Rede esquecida", line);
+          }
+          if (o < 2) {
+            display_flush(fb);
+            vTaskDelay(pdMS_TO_TICKS(1500));
+          }
+          break;
+        }
+      }
+    }
+  }
+  touch_set_hold_ms(home_hold_ms());
+}
+
+// Modo de configuração: rede própria com QR code; o celular abre o assistente.
+static void wifi_setup_mode(void) {
+  wifi_setup_start();
+  portal_start();
+  ui_draw_setup(fb);
+  display_flush(fb);
+  set_screen(true);
+  bool finished = false;
+  for (;;) {
+    if (wants_back(200)) break;  // cancelar
+    if (portal_done()) {
+      finished = true;
+      break;
+    }
+  }
+  if (finished) {
+    ui_draw_message(fb, "Conectando…", "Saindo da rede de configuração");
+    display_flush(fb);
+    vTaskDelay(pdMS_TO_TICKS(3000));  // tempo para a página receber a resposta
+  }
+  portal_stop();
+  wifi_setup_stop();
+  if (finished) {
+    for (int i = 0; i < 40 && wifi_status().state != WIFI_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(500));
+    wifi_status_t w = wifi_status();
+    ui_draw_message(fb, w.state == WIFI_CONNECTED ? "Conectado" : "Sem conexão",
+                    w.state == WIFI_CONNECTED ? w.ssid : "Confira a senha nos Ajustes > Wi-Fi");
+    display_flush(fb);
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
+  last_activity = now_ms();
+  show_home();
+}
+
+// Pareamento: código e QR code na tela até a pessoa aceitar no celular.
+static void pairing_mode(void) {
+  if (wifi_status().state != WIFI_CONNECTED) {
+    ui_draw_message(fb, "Sem Wi-Fi", "Conecte o Wi-Fi antes de parear");
+    display_flush(fb);
+    vTaskDelay(pdMS_TO_TICKS(2500));
+    show_home();
+    return;
+  }
+  set_screen(true);
+  for (;;) {  // um código novo a cada volta (o anterior venceu)
+    ui_draw_message(fb, "Conectando…", "Pedindo um código ao servidor");
+    display_flush(fb);
+    pair_code_t code;
+    if (!server_pair_start(&code)) {
+      ui_draw_message(fb, "Servidor fora do ar", "Confira o endereço nos Ajustes > Wi-Fi");
+      display_flush(fb);
+      vTaskDelay(pdMS_TO_TICKS(3000));
+      break;
+    }
+    ui_draw_pairing(fb, code.user_code, code.url);
+    display_flush(fb);
+    pair_state_t st = PAIR_WAITING;
+    bool cancel = false;
+    while (st == PAIR_WAITING && !cancel) {
+      int64_t until = now_ms() + code.interval_s * 1000LL;
+      while (now_ms() < until && !cancel) cancel = wants_back(100);
+      if (cancel) break;
+      st = server_pair_poll(&code);
+      if (st == PAIR_ERROR) st = PAIR_WAITING;  // uma falha de rede: tenta de novo
+      last_activity = now_ms();  // a tela fica acesa enquanto espera
+    }
+    if (cancel) break;
+    if (st == PAIR_EXPIRED) continue;
+    if (st == PAIR_DONE) {
+      server_pairing_t p;
+      server_pairing(&p);
+      ui_draw_message(fb, "Conectado", p.org);
+      display_flush(fb);
+      beep(988, 90);
+      beep(1480, 140);
+      vTaskDelay(pdMS_TO_TICKS(2500));
+    } else {  // recusado
+      ui_draw_message(fb, "Não conectado", "Recusado no agentes.chat");
+      display_flush(fb);
+      vTaskDelay(pdMS_TO_TICKS(2500));
+    }
+    break;
+  }
+  last_activity = now_ms();
+  show_home();
+}
+
+// Desliga: na bateria, solta a trava de energia e a placa apaga. No USB a placa continua alimentada: então dorme
+// fundo (tela, Wi-Fi e áudio desligados) até um botão ser apertado (PWR, ou BOOT onde o PWR não chega ao
+// processador), o que reinicia o gadget.
+static void power_off(const char *why) {
+  ESP_LOGI(TAG, "desligando: %s", why);
+  audio_stop();
+  link_stop();
+  ui_draw_message(fb, "Desligando", why);
+  display_flush(fb);
+  set_screen(true);
+  vTaskDelay(pdMS_TO_TICKS(1200));
+  power_latch(false);
+  vTaskDelay(pdMS_TO_TICKS(600));
+  // Ainda aqui: está no USB.
+  power_latch(true);
+  const int wake = BOARD_HAS_PWR ? BOARD_BTN_PWR : BOARD_BTN_BOOT;
+  ui_draw_message(fb, "Desligado", BOARD_HAS_PWR ? "Ligado no USB · aperte PWR para ligar" : "Ligado no USB · aperte BOOT para ligar");
+  display_flush(fb);
+  vTaskDelay(pdMS_TO_TICKS(1800));
+  while (gpio_get_level(wake) == 0) vTaskDelay(pdMS_TO_TICKS(20));  // solto, senão acorda na hora
+  set_screen(false);
+  gpio_hold_en(BOARD_PWR_LATCH);  // a trava fica alta durante o sono
+  rtc_gpio_pullup_en(wake);
+  esp_sleep_enable_ext0_wakeup(wake, 0);
+  esp_deep_sleep_start();
+}
+
+static void pairing_then_connect(void) {
+  pairing_mode();
+  if (server_paired()) link_start();
+}
+
+static void handle_link(link_event_t *e) {
+  int i = link_agent_index(e->agent);
+  agent_state_t *st = i >= 0 ? &states[i] : NULL;
+  switch (e->type) {
+    case LINK_ONLINE:
+      ESP_LOGI(TAG, "conversa pronta no workspace %s", e->text);
+      trial_confirm();
+      if (update_failed[0]) {
+        link_update_status("failed", update_failed);
+        update_failed[0] = 0;
+      }
+      // O servidor manda de novo o que ainda espera; o que foi decidido no app enquanto estava fora some daqui.
+      while (decision_count) decision_remove(0);
+      refresh_agents();
+      set_mood(MOOD_IDLE);
+      break;
+    case LINK_AGENTS:
+      refresh_agents();
+      redraw();
+      break;
+    case LINK_OFFLINE:
+      memset(states, 0, sizeof states);
+      redraw();
+      break;
+    case LINK_SENT:
+      if (st) st->busy = true, st->typing = false;
+      set_mood(MOOD_IDLE);
+      break;
+    case LINK_HEARD:
+      if (!e->text[0]) show_note("Não entendi. Tente de novo.", true, 2500);
+      else {
+        ESP_LOGI(TAG, "ouvido: %s", e->text);
+        char said[220];
+        snprintf(said, sizeof said, "Você: %s", e->text);
+        if (i == current) show_note(said, false, 3000);
+      }
+      break;
+    case LINK_THINKING:
+    case LINK_TYPING:
+      if (st) st->busy = true, st->typing = e->type == LINK_TYPING, st->done = false;
+      if (i == current && !reply_open) show_home();
+      break;
+    case LINK_IDLE:
+      // Terminou: fica verde até a pessoa abrir a conversa (se não estava olhando para ele agora).
+      // A resposta dele aberta na tela já é a leitura: não marca.
+      if (st && st->busy && (i != current || !screen_on || (reply_open && link_agent_index(reply_now.agent) != i)))
+        st->done = true;
+      if (st) st->busy = st->typing = false, st->line[0] = 0;
+      if (!reply_open) show_home();
+      break;
+    case LINK_STATUS:
+      if (st) strlcpy(st->line, e->text, sizeof st->line);
+      if (i == current && !reply_open) show_home();
+      break;
+    case LINK_WORK:
+      if (st) {
+        if (st->work_live && !e->live) st->done = true;  // o trabalho em segundo plano acabou
+        st->work_live = e->live;
+        strlcpy(st->work, e->text, sizeof st->work);
+        st->work_next = e->next_s > 0 ? now_ms() + e->next_s * 1000LL : 0;
+      }
+      if (!reply_open) show_home();
+      break;
+    case LINK_REPLY:
+      if (reply_queued == REPLY_QUEUE) {  // fila cheia: a mais antiga sai
+        link_event_free(&reply_queue[0]);
+        memmove(reply_queue, reply_queue + 1, (REPLY_QUEUE - 1) * sizeof(link_event_t));
+        reply_queued--;
+      }
+      reply_queue[reply_queued++] = *e;
+      e->reply.text = NULL;  // a fila ficou com o texto e o áudio
+      e->reply.pcm = NULL;
+      e->reply.stream = NULL;  // e com a fala em fluxo (liberar aqui apagava a fala enquanto tocava)
+      open_next_reply();
+      break;
+    case LINK_LAST: {
+      // A última conversa com um agente, aberta na tela de resposta (sem fala), para ler de novo.
+      const char *reply = e->reply.text ? e->reply.text : "";
+      if (!e->text[0] && !reply[0]) {
+        char line[96];
+        snprintf(line, sizeof line, "Ainda sem conversa com %s", i >= 0 ? agents[i].name : "este agente");
+        show_note(line, false, 2500);
+        break;
+      }
+      if (st) st->done = false;
+      size_t size = strlen(e->text) + strlen(reply) + 16;
+      char *text = malloc(size);
+      if (!text) break;
+      if (e->text[0] && reply[0]) snprintf(text, size, "Você: %s\n\n%s", e->text, reply);
+      else if (e->text[0]) snprintf(text, size, "Você: %s", e->text);
+      else snprintf(text, size, "%s", reply);
+      link_event_t r = {.type = LINK_REPLY, .history = true};
+      strlcpy(r.agent, e->agent, sizeof r.agent);
+      r.reply.text = text;
+      if (reply_queued == REPLY_QUEUE) {
+        link_event_free(&reply_queue[REPLY_QUEUE - 1]);
+        reply_queued--;
+      }
+      memmove(reply_queue + 1, reply_queue, reply_queued * sizeof(link_event_t));  // vai na frente
+      reply_queue[0] = r;
+      reply_queued++;
+      if (mood == MOOD_NOTE) set_mood(MOOD_IDLE);
+      open_next_reply();
+      break;
+    }
+    case LINK_DECISION: {
+      int at = -1;
+      for (int k = 0; k < decision_count; k++)
+        if (strcmp(decisions[k].id, e->id) == 0) at = k;
+      if (at >= 0) break;  // já na lista (o servidor manda de novo ao reconectar)
+      {
+        if (decision_count == DECISIONS) decision_remove(0);  // a mais antiga sai (segue no app)
+        at = decision_count++;
+        decision_t *d = &decisions[at];
+        strlcpy(d->id, e->id, sizeof d->id);
+        strlcpy(d->agent, e->agent, sizeof d->agent);
+        strlcpy(d->title, e->text, sizeof d->title);
+        strlcpy(d->yes, e->yes[0] ? e->yes : "Sim", sizeof d->yes);
+        strlcpy(d->no, e->no[0] ? e->no : "Não", sizeof d->no);
+        d->detail = e->reply.text;
+        e->reply.text = NULL;
+      }
+      ESP_LOGI(TAG, "pedido: %s", decisions[at].title);
+      beep(1175, 90);
+      beep(1175, 90);
+      if (!reply_open && dec_open < 0) open_decision(at);
+      else if (!screen_on) set_screen(true);
+      break;
+    }
+    case LINK_UPDATE:
+      ESP_LOGI(TAG, "o app pediu a atualização para %s", e->text);
+      update_flow(true);
+      show_home();
+      break;
+    case LINK_DECIDED:
+      for (int k = 0; k < decision_count; k++) {
+        if (strcmp(decisions[k].id, e->id) != 0) continue;
+        bool shown = dec_open == k;
+        if (e->live) {
+          decision_remove(k);
+          if (shown) {
+            dec_sent_at = 0;
+            show_note(e->text[0] ? e->text : "Decidido", false, 2500);
+          } else if (!reply_open) show_home();
+        } else if (shown) {
+          strlcpy(dec_status, e->text, sizeof dec_status);
+          dec_warn = true;
+          dec_sent_at = 0;
+          show_decision();
+        }
+        break;
+      }
+      break;
+    case LINK_ERROR:
+      ESP_LOGW(TAG, "servidor: %s", e->text);
+      show_note(e->text[0] ? e->text : "Erro no servidor", true, 3000);
+      break;
+    case LINK_UNAUTHORIZED:
+      ESP_LOGW(TAG, "o gadget foi removido no agentes.chat");
+      link_stop();
+      server_forget_pairing();
+      agent_count = 0;
+      ui_draw_message(fb, "Gadget removido", "Conecte de novo nos Ajustes");
+      display_flush(fb);
+      set_screen(true);
+      vTaskDelay(pdMS_TO_TICKS(3000));
+      show_home();
+      break;
+  }
+}
+
+// Botões e toque com uma resposta aberta.
+static void reply_input(const button_event_t *e, touch_gesture_t g) {
+  bool next = g == TOUCH_TAP || g == TOUCH_LEFT || g == TOUCH_UP || (e && e->pressed && e->button == BTN_PLUS);
+  bool back = g == TOUCH_RIGHT;
+  if (g == TOUCH_DOWN) {
+    // Deslizar para baixo sai, em qualquer página: é a saída das placas sem PWR (a dica na tela diz isso).
+    ESP_LOGI(TAG, "resposta fechada pelo toque (deslizou para baixo)");
+    close_reply();
+  } else if (next || back) {
+    int page = reply_page + (next ? 1 : -1);
+    reply_follow = false;  // navegou: a fala segue tocando, as páginas ficam com a pessoa
+    if (page >= 0 && page < reply_pages) {
+      reply_page = page;
+      show_reply();
+    }
+  } else if (e && e->pressed && e->button == BTN_PWR) {
+    close_reply();
+  } else if (e && e->pressed && e->button == BTN_BOOT) {
+    // Responder a quem falou: ele vira o escolhido.
+    int i = link_agent_index(reply_now.agent);
+    bool ask = reply_now.ask;
+    close_reply();
+    if (ask) return;
+    if (i >= 0 && i != current) {
+      current = i;
+      link_select(i);
+    }
+    if (!reply_open) talk();
+  }
+}
+
+// Sons de energia, tocados em segundo plano e nunca por cima de uma fala. Cada um tem um desenho próprio para
+// não ser confundido com os bipes de conversa: bateria fraca desce (880 → 660 Hz), ligar no USB sobe
+// (660 → 990 Hz), bateria cheia é um acorde suave (784 → 1046 Hz), como no Hermes Gadget SDK.
+typedef struct {
+  int hz, ms, gap;
+} tone_t;
+
+static void play_tones(const tone_t *tones, int count) {
+  if (!settings.volume || audio_playing()) return;
+  size_t frames = 0;
+  for (int i = 0; i < count; i++) frames += (tones[i].ms + tones[i].gap) * AUDIO_RATE / 1000;
+  int16_t *pcm = heap_caps_calloc(frames, sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  if (!pcm) return;
+  size_t at = 0;
+  for (int i = 0; i < count; i++) {
+    int n = tones[i].ms * AUDIO_RATE / 1000, edge = AUDIO_RATE / 200;  // 5 ms de rampa: sem estalo
+    for (int k = 0; k < n; k++) {
+      float env = k < edge ? (float)k / edge : k > n - edge ? (float)(n - k) / edge : 1;
+      pcm[at + k] = (int16_t)(12000 * env * sinf(2 * (float)M_PI * tones[i].hz * k / AUDIO_RATE));
+    }
+    at += n + tones[i].gap * AUDIO_RATE / 1000;
+  }
+  audio_play(pcm, frames);
+}
+
+static const tone_t TONES_LOW[] = {{880, 120, 80}, {660, 180, 0}};
+static const tone_t TONES_PLUG[] = {{660, 80, 20}, {990, 140, 0}};
+static const tone_t TONES_FULL[] = {{784, 140, 40}, {1046, 260, 0}};
+
+#define POWER_EVERY_MS 5000
+#define CHARGING_SCREEN_MS 4000
+static int64_t charging_until;  // a tela cheia de carregamento, ao ligar no USB
+static char charging_line[64];
+
+// Lê a energia e reage às mudanças: ligou ou tirou do USB, encheu, ficou fraca, acabou.
+static void power_tick(void) {
+  static int64_t last;
+  static power_t was;
+  static bool first = true, full_told;
+  static int low_spent = 101;  // o nível de aviso mais baixo já dado nesta descarga
+  static int empty_reads, idle_reads;
+  if (now_ms() - last < POWER_EVERY_MS) return;
+  last = now_ms();
+  power_update();
+  power_t p = power_get();
+  if (first) {
+    first = false;
+    was = p;
+    return;
+  }
+  if (p.usb && !was.usb) {  // ligou no USB
+    full_told = false;
+    idle_reads = 0;
+    snprintf(charging_line, sizeof charging_line, p.battery ? "Carregando" : "Ligado no USB, sem bateria");
+    charging_until = now_ms() + CHARGING_SCREEN_MS;
+    set_screen(true);
+    last_activity = now_ms();
+    play_tones(TONES_PLUG, 2);
+  } else if (!p.usb && was.usb && p.battery) {  // tirou do USB
+    char line[64];
+    snprintf(line, sizeof line, "Na bateria · %u%%", p.percent);
+    if (!reply_open) show_note(line, false, 3000);
+  }
+  // Cheia: o carregador parou de carregar por 3 leituras seguidas com o USB ainda ligado.
+  bool stopped = p.usb && !p.charging && (was.charging || idle_reads > 0);
+  idle_reads = stopped ? idle_reads + 1 : 0;
+  if (p.battery && p.usb && !full_told && idle_reads >= 3) {
+    full_told = true;
+    if (!reply_open) show_note("Bateria cheia · pode tirar do USB", false, 5000);
+    play_tones(TONES_FULL, 2);
+  }
+  if (p.battery && !p.usb) {
+    // Bateria fraca: avisa em 20% e em 10%, uma vez cada, com a tela acesa e um som próprio.
+    static const int LEVELS[] = {20, 10};
+    for (int i = 0; i < 2; i++)
+      if (p.percent <= LEVELS[i] && low_spent > LEVELS[i]) {
+        low_spent = LEVELS[i];
+        char line[80];
+        snprintf(line, sizeof line, "Bateria fraca · %u%% · ligue no USB", p.percent);
+        set_screen(true);
+        if (!reply_open) show_note(line, true, 8000);
+        play_tones(TONES_LOW, 2);
+      }
+    // Acabando: abaixo de 3,35 V por três leituras seguidas, desliga antes de a placa apagar sozinha.
+    empty_reads = p.mv < 3350 ? empty_reads + 1 : 0;
+    if (empty_reads >= 3) power_off("Bateria acabou · ligue no USB");
+  } else {
+    empty_reads = 0;
+    if (p.percent >= low_spent + 5) low_spent = 101;  // carregou: os avisos valem de novo
+  }
+  was = p;
+}
+
+// O que a barra de status mostra agora.
+static void update_status(void) {
+  ui_status_t st = {0};
+  time_t now = time(NULL);
+  struct tm tm;
+  localtime_r(&now, &tm);
+  if (tm.tm_year + 1900 >= 2025) strftime(st.clock, sizeof st.clock, "%H:%M", &tm);
+  wifi_status_t w = wifi_status();
+  if (w.state != WIFI_CONNECTED) st.wifi_bars = -1;
+  else {
+    int r = wifi_rssi();
+    st.wifi_bars = r >= -55 ? 4 : r >= -65 ? 3 : r >= -75 ? 2 : 1;
+  }
+  st.server = link_online();
+  st.muted = settings.volume == 0;
+  st.update = update_pending() != NULL;
+  st.power = power_get();
+  st.t = anim_t();
+  ui_set_status(&st);
+}
+
+// Enquanto fala, a página acompanha a fala (a parte do texto já dita). A tela não fecha sozinha: no fim fica na
+// última página, e a pessoa volta e avança quanto quiser; PWR fecha.
+static void reply_follow_tick(void) {
+  if (!reply_open || !reply_follow || reply_pages <= 1) return;
+  if (!audio_playing()) {
+    reply_follow = false;
+    return;
+  }
+  int page = (int)(audio_play_progress() * reply_pages);
+  if (page >= reply_pages) page = reply_pages - 1;
+  if (page > reply_page) {
+    reply_page = page;
+    show_reply();
+  }
+}
+
+// ---- Atualização (Ajustes > Atualizar) ----
+
+static void update_progress(int pct) {
+  char line[48];
+  snprintf(line, sizeof line, "Baixando · %d%% · não desligue", pct);
+  ui_draw_message(fb, "Atualizando", line);
+  fill_round_bar(fb, pct);
+  display_flush(fb);
+}
+
+// Pela tela de Ajustes (`from_app` false) o gadget pergunta e espera o BOOT. Pelo botão Atualizar do app a pessoa já
+// confirmou lá: o gadget mostra o que faz e diz ao app como foi (link_update_status).
+static void update_flow(bool from_app) {
+  char why[96] = "";
+  update_info_t info;
+  if (from_app && (talking_now || mood == MOOD_SENDING || audio_playing())) {
+    link_update_status("busy", "O gadget está numa conversa · tente quando ela acabar");
+    return;
+  }
+  if (from_app && !screen_on) set_screen(true);
+  ui_draw_message(fb, "Procurando atualização", "Perguntando ao agentes.chat");
+  display_flush(fb);
+  update_check_t r = wifi_status().state == WIFI_CONNECTED ? update_check(&info, why, sizeof why) : UPDATE_ERROR;
+  if (wifi_status().state != WIFI_CONNECTED) snprintf(why, sizeof why, "Sem Wi-Fi");
+  if (r != UPDATE_AVAILABLE) {
+    if (from_app) link_update_status("failed", r == UPDATE_NONE ? "Já está na versão mais nova" : why);
+    ui_draw_message(fb, r == UPDATE_NONE ? "Está em dia" : "Não deu para procurar",
+                    r == UPDATE_NONE ? "Versão " GADGET_FIRMWARE " é a mais nova" : why);
+    display_flush(fb);
+    vTaskDelay(pdMS_TO_TICKS(2500));
+    return;
+  }
+  power_t p = power_get();
+  if (p.battery && !p.usb && p.percent < 30) {
+    if (from_app) link_update_status("failed", "Bateria abaixo de 30% · ligue no USB e tente de novo");
+    ui_draw_message(fb, "Bateria baixa para atualizar", "Ligue no USB e tente de novo");
+    display_flush(fb);
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    return;
+  }
+  char title[48], detail[200];
+  if (from_app) {
+    snprintf(title, sizeof title, "Atualizando para %s", info.version);
+    ui_draw_message(fb, title, "Pedido pelo app · não desligue");
+    display_flush(fb);
+    link_update_status("installing", info.version);
+    vTaskDelay(pdMS_TO_TICKS(1500));
+  }
+  snprintf(title, sizeof title, "Atualizar para %s?", info.version);
+  snprintf(detail, sizeof detail, "%s",
+           info.notes[0] ? info.notes : BOARD_HAS_PWR ? "BOOT atualiza · PWR cancela" : "Toque atualiza · deslize p/ cancelar");
+  if (!from_app) {
+    ui_draw_update_offer(fb, title, detail, GADGET_FIRMWARE);
+    display_flush(fb);
+  }
+  // Atualiza com BOOT ou um toque; cancela com PWR, PLUS ou deslizando. Sem resposta em 30 s, não atualiza.
+  for (int64_t until = now_ms() + 30000; !from_app;) {
+    if (now_ms() >= until) return;
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 500)) continue;
+    if (g == TOUCH_TAP) break;
+    if (g == TOUCH_DOWN || g == TOUCH_RIGHT || g == TOUCH_LEFT || g == TOUCH_UP) return;
+    if (g != TOUCH_NONE || !e.pressed) continue;
+    if (e.button == BTN_PWR || e.button == BTN_PLUS) return;
+    if (e.button == BTN_BOOT) break;
+  }
+  link_stop();
+  audio_stop();
+  update_progress(0);
+  if (!update_apply(&info, update_progress, why, sizeof why)) {
+    ESP_LOGW(TAG, "atualização falhou: %s", why);
+    if (from_app) strlcpy(update_failed, why, sizeof update_failed);  // vai ao app quando reconectar
+    ui_draw_message(fb, "A atualização não foi", why);
+    display_flush(fb);
+    vTaskDelay(pdMS_TO_TICKS(4000));
+    link_start();
+  }
+}
+
+// ---- Diagnóstico de energia ----
+// A cada minuto o gadget manda ao servidor (só números): bateria, sinal, CPU, quadros desenhados e quanto tempo a
+// tela ficou acesa. Com isso dá para ver o que gasta bateria sem cabo.
+static int stat_frames;
+static int64_t stat_frame_us;
+static int stat_sent;  // quadros que foram de fato para o painel (os iguais ao anterior não vão)
+
+// A animação nova envia só as linhas que mudaram desde o último quadro (piscar: só os olhos; nada mudou: nada).
+// A cópia do que o painel mostra perde a validade quando a tela inteira é enviada de novo.
+static void flush_changed(int y0, int y1) {
+  static uint16_t *shown;
+  static uint32_t shown_gen = UINT32_MAX;
+  if (!shown) shown = heap_caps_malloc(BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+  const size_t row = BOARD_LCD_W * sizeof(uint16_t);
+  if (!shown || shown_gen != display_generation()) {
+    display_flush_rows(fb, y0, y1);
+    stat_sent++;
+    if (shown) {
+      memcpy(shown + y0 * BOARD_LCD_W, fb + y0 * BOARD_LCD_W, (y1 - y0) * row);
+      shown_gen = display_generation();
+    }
+    return;
+  }
+  int a = y0, b = y1 - 1;
+  while (a <= b && !memcmp(fb + a * BOARD_LCD_W, shown + a * BOARD_LCD_W, row)) a++;
+  if (a > b) return;  // igual ao que já está na tela
+  while (b > a && !memcmp(fb + b * BOARD_LCD_W, shown + b * BOARD_LCD_W, row)) b--;
+  display_flush_rows(fb, a, b + 1);
+  memcpy(shown + a * BOARD_LCD_W, fb + a * BOARD_LCD_W, (b + 1 - a) * row);
+  stat_sent++;
+}
+
+static void stats_tick(void) {
+  static int64_t last, screen_ms, last_check;
+  static uint32_t idle_was, total_was;
+  int64_t t = now_ms();
+  if (screen_on) screen_ms += t - (last_check ? last_check : t);
+  last_check = t;
+  if (t - last < 60000) return;
+  int64_t span = last ? t - last : 60000;
+  last = t;
+  // CPU: o tempo das tarefas ociosas (uma por núcleo) contra o total.
+  static TaskStatus_t tasks[40];
+  uint32_t total = 0;
+  UBaseType_t n = uxTaskGetSystemState(tasks, 40, &total);
+  uint32_t idle = 0;
+  for (UBaseType_t i = 0; i < n; i++)
+    if (strncmp(tasks[i].pcTaskName, "IDLE", 4) == 0) idle += tasks[i].ulRunTimeCounter;
+  int cpu = -1;
+  if (total_was && total > total_was) {
+    uint32_t dt = total - total_was, di = idle - idle_was;
+    cpu = 100 - (int)(di * 100ULL / (2ULL * dt));  // dois núcleos
+  }
+  idle_was = idle, total_was = total;
+  power_t p = power_get();
+  int values[] = {p.mv, p.percent, p.charging, p.usb, wifi_rssi(), cpu,
+                  (int)(stat_frames * 1000LL / span), stat_frames ? (int)(stat_frame_us / stat_frames / 1000) : 0,
+                  screen_on, (int)(screen_ms / 1000), (int)(esp_timer_get_time() / 1000000),
+                  (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), wifi_drops(), wifi_last_reason(),
+                  link_drops(), (int)(doze_taken_ms() / 1000), (int)(stat_sent * 1000LL / span),
+                  stat_frames ? (int)(stat_frame_us / stat_frames) : 0};
+  static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
+                                     "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
+                                     "sentFps", "frameUs"};
+  link_stats(values, keys, 18);
+  ESP_LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
+           cpu, values[6], values[7], values[9]);
+  stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
+}
+
+void app_main(void) {
+  power_latch(true);
+  anim_start = now_ms();
+  ESP_LOGI(TAG, "agentes-gadget " GADGET_FIRMWARE " na placa %s (%s); PSRAM livre: %u KB", board_tag + 8, BOARD_TITLE,
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+
+  settings_load();
+  display_init();
+  buttons_init();
+  audio_init();
+  audio_volume(settings.volume);
+  power_init();
+  setenv("TZ", "<-03>3", 1);  // horário de Brasília; depois virá do fuso do workspace
+  tzset();
+  has_touch = touch_init();
+  pm_init();
+  link_set_speak(settings.speak);
+  update_watch(link_online);
+  touch_set_hold_ms(home_hold_ms());
+  wifi_init();
+
+  fb = heap_caps_malloc(BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+  rec = heap_caps_malloc(AUDIO_RATE * MAX_SECONDS * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+  assert(fb && rec);
+
+  // Sem bipe ao ligar: a tela diz o que acontece.
+  show_home();
+  set_screen(true);
+
+  // Um firmware novo (OTA) só fica depois de falar com o servidor (LINK_ONLINE); veja trial_tick. Se ele travar antes
+  // disso, o bootloader volta sozinho ao anterior no próximo boot.
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+    on_trial = true;
+    ESP_LOGI(TAG, "firmware novo em teste: fica se conectar ao servidor em %d min", TRIAL_MS / 60000);
+  }
+  ESP_LOGI(TAG, "rodando de %s", running->label);
+  // Voltou de um firmware que não deu certo: a tela diz qual e por quê.
+  const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+  esp_app_desc_t bad_desc;
+  if (bad && esp_ota_get_partition_description(bad, &bad_desc) == ESP_OK &&
+      strcmp(bad_desc.version, esp_app_get_description()->version) != 0) {
+    char line[96];
+    snprintf(line, sizeof line, "A %s não deu certo · voltei para a %s", bad_desc.version, GADGET_FIRMWARE);
+    ESP_LOGW(TAG, "%s", line);
+    show_note(line, true, 6000);
+  }
+
+  if (wifi_status().state == WIFI_NO_NETWORKS) wifi_setup_mode();  // primeira vez
+
+  last_activity = now_ms();
+  wifi_state_t shown_wifi = wifi_status().state;
+  int64_t plus_down = -1;  // quando PLUS foi apertado; -1 = solto ou já usado
+  int64_t pwr_down = -1;   // o mesmo para PWR: toque curto apaga a tela (ou fecha a resposta), segurado desliga
+  int pwr_shown = -1;
+  int64_t last_minute = 0;
+  for (;;) {
+    link_event_t le;
+    while (link_wait(&le, 0)) {
+      if (le.type == LINK_REPLY || le.type == LINK_SENT) last_activity = now_ms();
+      handle_link(&le);
+      link_event_free(&le);
+    }
+    if (mood == MOOD_NOTE && now_ms() > note_until) set_mood(MOOD_IDLE);
+    power_tick();
+    reply_follow_tick();
+    stats_tick();
+    trial_tick();
+    // Animação: ~12 quadros por segundo com a tela acesa. Na resposta, só o rosto pequeno (falando).
+    // Animação: ~10 quadros por segundo quando algo acontece, ~7 parado. Na tela principal só a área do agente é
+    // redesenhada e enviada; a tela inteira a cada 10 s (relógio, bateria) ou 1 s carregando.
+    static int64_t last_frame, last_full;
+    bool lively = mood == MOOD_LISTEN || mood == MOOD_SENDING || audio_playing() ||
+                  (agent_count && (states[current].busy || states[current].work_live));
+    int frame_ms = lively ? 100 : 140;
+    audio_idle_tick();
+    apply_radio_sleep();
+    set_doze(!screen_on && !power_get().usb && !audio_playing() && !talking_now && mood != MOOD_SENDING);
+    if (screen_on && pwr_shown < 0 && now_ms() - last_frame >= frame_ms) {
+      last_frame = now_ms();
+      fast(true);
+      int64_t frame_t0 = esp_timer_get_time();
+      if (now_ms() < charging_until) {
+        power_t p = power_get();
+        ui_draw_charging(fb, &p, anim_t(), charging_line);
+        display_flush(fb);
+      } else if (dec_open >= 0 && !reply_open) {
+        // o pedido é uma tela parada; só a espera do servidor tem prazo
+        if (dec_sent_at && now_ms() - dec_sent_at > 10000) {
+          strlcpy(dec_status, "Sem resposta do servidor · tente de novo", sizeof dec_status);
+          dec_warn = true;
+          dec_sent_at = 0;
+          show_decision();
+        }
+      } else if (!reply_open) {
+        bool charging = power_get().charging;
+        if (mood == MOOD_NOTE || now_ms() - last_full >= (charging ? 1000 : 10000)) {
+          last_full = now_ms();
+          show_home();
+        } else {
+          agent_pose_t pose;
+          home_pose(&pose);
+          int y0, y1;
+          bool done = agent_count && states[current].done;
+          ui_draw_home_agent(fb, agent_count ? &agents[current] : &PLACEHOLDER, done, &pose, &y0, &y1);
+          flush_changed(y0, y1);
+        }
+      } else {
+        agent_pose_t pose = {0};
+        agent_idle_pose(anim_t(), 1, false, &pose);
+        if (audio_playing()) {  // falando: o rosto alterna feliz e aberto no ritmo das sílabas
+          pose.expression = ((int)(anim_t() * 5)) % 2 ? "happy" : NULL;
+          pose.squash = sinf(anim_t() * 9) * 0.5f;
+        }
+        ui_draw_reply_face(fb, &reply_agent, &pose);
+        display_flush(fb);
+      }
+      stat_frames++;
+      stat_frame_us += esp_timer_get_time() - frame_t0;
+      fast(false);
+    }
+    // A conexão presa (sem resposta do servidor) é refeita do zero, sem esperar ninguém.
+    static int64_t last_redraw_wait;
+    int64_t waiting = link_waiting_ms();
+    if (waiting > 45000 && wifi_status().state == WIFI_CONNECTED && server_paired()) {
+      ESP_LOGW(TAG, "sem servidor há %lld s: refazendo a conexão", waiting / 1000);
+      link_stop();
+      link_start();
+    }
+    if (waiting > 8000 && now_ms() - last_redraw_wait > 5000 && !reply_open && screen_on) {
+      last_redraw_wait = now_ms();  // a legenda passa de "Conectando…" ao motivo
+      show_home();
+    }
+
+    button_event_t e;
+    // Com a tela apagada não há toque nem animação: espera mais (o botão chega na hora pela fila).
+    bool got = buttons_wait(&e, !screen_on ? 400 : has_touch ? 30 : 50);
+    int64_t t = now_ms();
+    if (!reply_open && t - last_minute > 60000) {  // o "update em ~N min" anda sozinho
+      last_minute = t;
+      if (screen_on && agent_count && states[current].work_live) show_home();
+    }
+
+    if (plus_down >= 0 && t - plus_down >= LONG_PRESS_MS) {
+      plus_down = -1;
+      if (reply_open) close_reply();
+      settings_exit_t open = settings_screen();
+      if (open == OPEN_WIFI) wifi_menu();
+      if (open == OPEN_PAIRING) pairing_then_connect();
+      if (open == OPEN_UPDATE) update_flow(false);
+      if (open == OPEN_SHUTDOWN) power_off("Pelos Ajustes");
+      last_activity = now_ms();
+      continue;
+    }
+    if (pwr_down >= 0 && t - pwr_down >= 800) {  // segurando PWR: a tela conta até desligar
+      int left = (int)((PWR_HOLD_MS - (t - pwr_down) + 999) / 1000);
+      if (left <= 0) power_off("PWR segurado");
+      if (left != pwr_shown) {
+        pwr_shown = left;
+        char line[64];
+        snprintf(line, sizeof line, "Desligando em %d… solte para cancelar", left);
+        ui_draw_message(fb, "Desligar?", line);
+        display_flush(fb);
+      }
+    }
+    wifi_state_t ws = wifi_status().state;
+    if (ws != shown_wifi) {  // o indicador acompanha o estado do Wi-Fi
+      if (ws == WIFI_CONNECTED) {
+        apply_radio_sleep();
+        static bool sntp;  // relógio certo: para contar até o próximo update de um trabalho
+        if (!sntp) {
+          esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+          esp_netif_sntp_init(&c);
+          sntp = true;
+        }
+        if (server_paired()) link_start();
+      }
+      static bool asked_pairing;  // sem pareamento: oferece uma vez por boot, ao conectar
+      if (ws == WIFI_CONNECTED && !asked_pairing && !server_paired()) {
+        asked_pairing = true;
+        pairing_then_connect();
+      }
+      shown_wifi = ws;
+      redraw();
+    }
+
+    touch_gesture_t g = TOUCH_NONE;
+#if !BOARD_HAS_PWR
+    // Placas só de toque: um toque na tela apagada a acende (na Waveshare isso é dos botões).
+    if (has_touch && !screen_on && touch_down_now()) {
+      set_screen(true);
+      last_activity = t;
+      while (touch_down_now()) vTaskDelay(pdMS_TO_TICKS(30));  // o mesmo dedo não vira um toque na tela
+      continue;
+    }
+#endif
+    if (has_touch && screen_on) {
+      g = touch_poll();
+      if (g != TOUCH_NONE) last_activity = t;
+      int tx, ty;
+      touch_where(&tx, &ty);
+      if (!reply_open && dec_open >= 0 && g != TOUCH_NONE) {
+        // Os botões embaixo: esquerda recusa, direita aceita. Segurar acima deles fala (se "Segurar tela fala").
+        // Só um gesto termina a volta: sem toque, os botões (BOOT, PLUS, PWR) seguem sendo lidos abaixo.
+        if ((g == TOUCH_TAP || g == TOUCH_DOUBLE) && ty >= 150) decision_answer(tx >= 120);
+        else if (g == TOUCH_HOLD && ty < 150 && settings.touch_talk) decision_talk(true);
+        else if (g == TOUCH_DOWN) close_decision();
+        continue;
+      }
+      if (!reply_open && g == TOUCH_TAP && ty >= 44 && agent_count && decision_of_agent(current) >= 0) {
+        open_decision(decision_of_agent(current));
+        continue;
+      }
+      if (!reply_open && g == TOUCH_HOLD && tx < 110 && ty < 44) {
+        // O relógio: segurar até CLOCK_HOLD_MS abre os Ajustes (soltar antes não faz nada).
+        int64_t from = t - home_hold_ms();
+        while (touch_down_now() && now_ms() - from < CLOCK_HOLD_MS) vTaskDelay(pdMS_TO_TICKS(30));
+        if (now_ms() - from >= CLOCK_HOLD_MS) plus_down = t - LONG_PRESS_MS;  // o caminho do PLUS segurado
+        continue;
+      }
+      if (!reply_open && g == TOUCH_HOLD && settings.touch_talk && agent_count) {
+        talk_by(true);  // segurar o dedo no agente: fala enquanto segura
+        last_activity = now_ms();
+        continue;
+      }
+      if (!reply_open && g == TOUCH_TAP && ty >= 44 && agent_count) {
+        if (!link_online()) show_note("Sem conexão com o agentes.chat", true, 2000);
+        else {
+          link_last(current);  // a última conversa com ele chega como LINK_LAST
+          show_note("Buscando a última conversa…", false, 4000);
+        }
+        continue;
+      }
+      if (reply_open) {
+        if (g != TOUCH_NONE) reply_input(NULL, g);
+      } else if (g == TOUCH_LEFT) choose(current + 1);
+      else if (g == TOUCH_RIGHT) choose(current - 1);
+    }
+
+    if (!got) {
+      int64_t idle = t - last_activity;
+      bool busy = mood == MOOD_SENDING || anyone_busy() || reply_open || dec_open >= 0;
+      // A resposta fica aberta até PWR; a tela só apaga depois da fala, como em qualquer outra tela.
+      if (screen_on && !audio_playing() && settings.screen_s && idle > settings.screen_s * 1000LL) set_screen(false);
+      // Escurece nos últimos 8 s antes de apagar (qualquer toque ou botão volta ao brilho).
+      static bool dimmed;
+      bool dim = screen_on && !audio_playing() && settings.screen_s >= 15 && idle > settings.screen_s * 1000LL - 8000;
+      if (dim != dimmed) {
+        dimmed = dim;
+        if (screen_on) display_backlight(dim ? (settings.brightness / 4 > 5 ? settings.brightness / 4 : 5) : settings.brightness);
+      }
+      if (!busy && !power_get().usb && settings.power_s && idle > settings.power_s * 1000LL) {
+        power_off("Sem uso pelo tempo dos Ajustes");
+      }
+      continue;
+    }
+
+    last_activity = t;
+    ESP_LOGI(TAG, "botão %s %s", button_name(e.button), e.pressed ? "apertado" : "solto");
+    if (!screen_on) {  // com a tela apagada, o primeiro aperto só acende
+      if (e.pressed) set_screen(true);
+      plus_down = -1;
+      continue;
+    }
+    if (!reply_open && dec_open >= 0 && e.pressed && (e.button == BTN_BOOT || e.button == BTN_PLUS)) {
+      if (e.button == BTN_PLUS) {
+        decision_answer(false);
+        continue;
+      }
+      // BOOT: um toque é sim; segurado, fala a resposta com a voz.
+      bool released = false;
+      int64_t from = now_ms();
+      button_event_t up;
+      while (!released && now_ms() - from < TALK_HOLD_MS)
+        if (buttons_wait(&up, 30) && up.button == BTN_BOOT && !up.pressed) released = true;
+      if (released) decision_answer(true);
+      else decision_talk(false);
+      last_activity = now_ms();
+      continue;
+    }
+    if (e.button == BTN_PLUS) {
+      if (e.pressed) {
+        plus_down = t;
+      } else if (plus_down >= 0) {  // toque curto: o próximo agente, ou a próxima página da resposta
+        plus_down = -1;
+        if (reply_open) {
+          button_event_t press = {.button = BTN_PLUS, .pressed = true};
+          reply_input(&press, TOUCH_NONE);
+        } else {
+          choose(current + 1);
+        }
+      }
+      continue;
+    }
+    if (e.button == BTN_PWR) {
+      if (e.pressed) {
+        pwr_down = t;
+        pwr_shown = -1;
+      } else if (pwr_down >= 0) {
+        bool held = pwr_shown >= 0;  // a contagem apareceu: só cancela
+        pwr_down = -1;
+        pwr_shown = -1;
+        if (held) redraw();
+        else if (reply_open) close_reply();
+        else if (dec_open >= 0) close_decision();  // fica esperando: tocar no agente abre de novo
+        else set_screen(false);
+      }
+      continue;
+    }
+    if (!e.pressed) continue;
+    if (reply_open) {
+      reply_input(&e, TOUCH_NONE);
+      continue;
+    }
+    if (e.button == BTN_BOOT) {
+      talk();
+      last_activity = now_ms();
+    }
+  }
+}

@@ -1,0 +1,18 @@
+menu "Gadget agentes.chat"
+
+choice AG_BOARD
+    prompt "Placa"
+    default AG_BOARD_WAVESHARE_154
+    help
+        A placa para a qual este binário é compilado. Cada placa tem os seus pinos e chips
+        (main/boards/<placa>.h); o núcleo do firmware é o mesmo para todas.
+
+config AG_BOARD_WAVESHARE_154
+    bool "Waveshare ESP32-S3-LCD-1.54 (ST7789, CST816, ES8311 + ES7210, BOOT/PLUS/PWR)"
+
+config AG_BOARD_SPOTPEAR_154_MUMA
+    bool "Spotpear ESP32-S3-1.54 muma (ST7789, CST816, ES8311, BOOT; o PWR corta a energia)"
+
+endchoice
+
+endmenu

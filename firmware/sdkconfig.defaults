@@ -1,0 +1,37 @@
+# Base de todas as placas (ESP32-S3, 8 MB de PSRAM octal, 16 MB de flash). O que muda por placa fica em
+# boards/<placa>/sdkconfig.defaults; tools/build.sh compila cada uma.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# O USB-C é o USB Serial/JTAG do próprio S3: o console fica nele.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Dois espaços de firmware (OTA) e rollback: um firmware novo só fica se
+# bootar e se confirmar (esp_ota_mark_app_valid_cancel_rollback).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# Buffers do Wi-Fi e do lwIP na PSRAM quando possível.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Celulares mandam cabeçalhos grandes ao testar o portal cativo.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# A tarefa principal desenha telas e guarda o estado dos agentes: a pilha padrão (3,5 KB) estoura.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+
+# Diagnóstico de energia: quanto cada tarefa usa da CPU.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+
+# Bateria (como no Hermes Gadget SDK): o processador cai a 80 MHz ocioso e o chip cochila (light sleep) na
+# bateria com a tela apagada; nunca com o USB de um computador ligado (o console pararia).
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+# O Wi-Fi acorda a cada beacon pelo relógio lento: este oscilador desvia menos que o RC de 150 kHz.
+# CONFIG_RTC_CLK_SRC_INT_RC is not set
+CONFIG_RTC_CLK_SRC_INT_8MD256=y

@@ -1,0 +1,28 @@
+#pragma once
+#include <stdint.h>
+
+// Ajustes do gadget, guardados na NVS. Os tempos ficam em segundos; 0 = nunca.
+typedef struct {
+  uint8_t volume;      // 0..100
+  uint8_t brightness;  // 10..100
+  uint16_t screen_s;   // tela acesa sem uso
+  uint16_t power_s;    // desligar sozinho na bateria
+  uint8_t power_save;  // economia de bateria: Wi-Fi em modem sleep e cochilo do chip
+                       // com a tela apagada, como no Hermes Gadget SDK (aplicado com o Wi-Fi)
+  uint8_t touch_talk;  // segurar o dedo na tela fala (além do BOOT)
+  uint8_t speak;       // falar as respostas; sem isso, só o texto na tela
+  uint8_t unused_anim;  // era a escolha da animação (0.15.0): fica para não mudar o tamanho do registro na NVS
+} settings_t;
+
+typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_UPDATE, SET_SHUTDOWN, SET_COUNT } setting_id_t;
+
+extern settings_t settings;
+
+void settings_load(void);
+void settings_save(void);
+const char *settings_label(setting_id_t id);
+// Texto do valor atual, como "80%" ou "30 s".
+void settings_value_text(setting_id_t id, char *out, int size);
+// SET_WIFI, SET_SERVER, SET_UPDATE e SET_SHUTDOWN são ações (abre o modo de configuração), não um valor.
+// Passo para cima (+1) ou para baixo (-1), dentro dos limites.
+void settings_step(setting_id_t id, int dir);

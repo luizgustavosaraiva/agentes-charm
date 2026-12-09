@@ -1,0 +1,57 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "agent.h"
+#include "power.h"
+
+// Tela de Ajustes: `selected` é o item realçado; `editing` muda a cor e as dicas.
+void ui_draw_settings(uint16_t *fb, int selected, bool editing, bool touch);
+// Uma lista com título: `labels[i]` à esquerda, `values[i]` (pode ser vazio) à direita, `hint` embaixo.
+void ui_draw_menu(uint16_t *fb, const char *title, const char *const *labels, const char *const *values, int count,
+                  int selected, const char *hint);
+// Tela de aviso simples, com título e uma linha opcional.
+void ui_draw_message(uint16_t *fb, const char *title, const char *detail);
+// Modo de configuração: QR code da rede do gadget, nome e senha.
+void ui_draw_setup(uint16_t *fb);
+// Indicador de Wi-Fi sobre o rosto.
+void ui_draw_wifi_badge(uint16_t *fb);
+// Pareamento com o servidor: QR code do link e o código de 6 letras.
+void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url);
+// Tela principal: o agente escolhido, o nome, uma legenda e os pontos do carrossel (qual dos `count`). `busy[i]`
+// marca os agentes que estão trabalhando agora.
+// `marks[i]`: 0 nada, 1 trabalhando (âmbar), 2 terminou e há o que ler (verde).
+void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
+                  const char *caption, bool warn);
+// Tela de uma resposta: quem respondeu (rosto pequeno e nome), uma linha abaixo do nome e o texto, página `page`.
+// Devolve quantas páginas o texto tem.
+int ui_draw_reply(uint16_t *fb, const agent_t *a, const char *subtitle, bool warn, const char *text, int page,
+                  const char *hint);
+// Só o rosto pequeno da tela de resposta (para animar sem redesenhar o texto).
+void ui_draw_reply_face(uint16_t *fb, const agent_t *a, const agent_pose_t *pose);
+
+// Barra de status da tela principal: hora, Wi-Fi (as barras ficam âmbar quando o Wi-Fi está bem mas o
+// agentes.chat não responde) e bateria.
+typedef struct {
+  char clock[8];     // "14:32", vazio antes do relógio acertar
+  int wifi_bars;     // 0..4; -1 sem Wi-Fi
+  bool server;       // conectado ao agentes.chat
+  bool muted;        // volume 0
+  bool update;       // há uma versão nova do firmware
+  power_t power;
+  float t;           // segundos, para a carga animada
+} ui_status_t;
+void ui_set_status(const ui_status_t *s);
+// Tela cheia de carregamento: a bateria grande enchendo, a porcentagem e uma linha.
+void ui_draw_charging(uint16_t *fb, const power_t *p, float t, const char *line);
+// Barra de progresso sob a mensagem (0..100).
+void fill_round_bar(uint16_t *fb, int percent);
+// Oferta de atualização: título, uma linha e a versão atual, com as teclas.
+void ui_draw_update_offer(uint16_t *fb, const char *title, const char *detail, const char *current);
+// Só a área do agente na tela principal (corpo, pontos de "pensando" e o de "terminou"): para a animação.
+// Devolve as linhas que mudaram em *y0..*y1.
+void ui_draw_home_agent(uint16_t *fb, const agent_t *a, bool done, const agent_pose_t *pose, int *y0, int *y1);
+// Um pedido que espera a pessoa (aprovar uma ação, criar um agente): o pedido, o porquê e dois botões.
+// `status` substitui a dica embaixo ("Enviando…", ou o motivo de não ter dado certo, em `warn`).
+void ui_draw_decision(uint16_t *fb, const agent_t *a, const char *title, const char *detail, const char *yes,
+                      const char *no, const char *status, bool warn);

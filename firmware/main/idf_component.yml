@@ -1,0 +1,12 @@
+dependencies:
+  idf: ">=6.0"
+  # Drivers oficiais da Espressif para o ES8311 (alto-falante) e o ES7210 (microfones).
+  espressif/esp_codec_dev: "^1.3"
+  # QR code na tela para o celular entrar na rede de configuração.
+  espressif/qrcode: "*"
+  # JSON das respostas do servidor.
+  espressif/cjson: "*"
+  # A conversa com o servidor (WebSocket, com TLS no Cloud).
+  espressif/esp_websocket_client: "^1.4"
+  # A fala das respostas em Opus (24 kbps, um décimo do PCM): libopus da Xiph (BSD-3-Clause) empacotada para o IDF.
+  78/esp-opus: "~1.0.5"
