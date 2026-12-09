@@ -21,7 +21,7 @@ placa testa, e o resto do projeto garante que nada quebra.
    da pasta é o nome da placa em todo lugar (`AGBOARD=<placa>` no binário, a atualização de cada uma).
 4. **Compile:** `firmware/tools/build.sh <placa>`. O script recusa o build se o núcleo incluir algo de placa
    (`firmware/tools/check_core.sh`).
-5. **Rode o gadget virtual com o perfil da placa:** `sim/build.sh && bun sim/test.ts --fake --board <placa>`. O
+5. **Rode o Charm virtual com o perfil da placa:** `sim/build.sh && bun sim/test.ts --fake --board <placa>`. O
    simulador lê o mesmo `board.h`: botões, toque e tela aparecem como na placa. Os 7 passos precisam passar.
 6. **Grave na placa e rode o autoteste:** Ajustes › Testar a placa. Ele passa por tela, botões, toque, microfone,
    alto-falante e bateria, pedindo o que fazer em cada um. No fim mostra o relatório na tela e escreve uma linha no
@@ -39,7 +39,7 @@ placa testa, e o resto do projeto garante que nada quebra.
 
 - O núcleo continua sem nada de placa.
 - Todas as placas compilam (inclusive as que você não mexeu).
-- O gadget virtual passa nos 7 passos com o perfil de cada placa, contra o servidor de teste do repositório
+- O Charm virtual passa nos 7 passos com o perfil de cada placa, contra o servidor de teste do repositório
   (`sim/fake-server.ts`): parear, falar, fechar a resposta, aviso de agente sem IA, cair e voltar o Wi-Fi, autoteste e
   atualizar.
 

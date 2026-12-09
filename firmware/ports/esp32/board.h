@@ -1,4 +1,4 @@
-// A placa deste binário, escolhida na compilação (menu "Gadget agentes.chat" › Placa; boards/<placa>/sdkconfig.defaults).
+// A placa deste binário, escolhida na compilação (menu "Agentes Charm" › Placa; boards/<placa>/sdkconfig.defaults).
 // Só a porta lê os pinos daqui; o núcleo vê a placa por board() (board_info.h). Uma placa nova é uma pasta em
 // boards/ com o board.h e o sdkconfig.defaults dela.
 #pragma once

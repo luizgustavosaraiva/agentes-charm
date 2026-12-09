@@ -23,7 +23,7 @@ typedef enum {
   LINK_WORK,          // trabalho em segundo plano: `text` o título, `live`, `next_s` até o próximo update
   LINK_REPLY,         // resposta completa: texto e áudio em `reply` (`ask`: espera a pessoa)
   LINK_ERROR,         // `text` diz o quê
-  LINK_UNAUTHORIZED,  // o gadget foi removido: precisa parear de novo
+  LINK_UNAUTHORIZED,  // o Charm foi removido: precisa parear de novo
   LINK_LAST,          // a última conversa com um agente: `text` o que a pessoa disse, `reply.text` a resposta
   LINK_DECISION,      // um pedido que espera a pessoa: `id`, `text` o pedido, `reply.text` o porquê, `yes`/`no`
   LINK_DECIDED,       // a decisão `id` foi tomada (`live` = fechou; senão `text` diz por que não deu)

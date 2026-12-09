@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Configurar gadget</title>
+<title>Configurar Charm</title>
 <style>
   :root{--bg:#0f0f0e;--raised:#1c1c1b;--raised2:#242423;--line:rgba(255,255,255,.1);--ink:#efefec;--muted:#a3a39e;--faint:#8f8f89;--agent:#5aa8ff;--agent-soft:#11253f;--on-agent:#00203f;--ok:#5fc48a;--danger:#f08a80}
   *{box-sizing:border-box}
@@ -40,12 +40,12 @@
 </head>
 <body>
 <main>
-  <h1>Configurar gadget</h1>
-  <p id="device">Wi-Fi e servidor do seu gadget.</p>
+  <h1>Configurar Charm</h1>
+  <p id="device">Wi-Fi e servidor do seu Charm.</p>
 
   <h2>Redes salvas <span class="meta" id="count"></span></h2>
   <div class="card" id="saved"></div>
-  <p class="meta" style="margin-top:8px;font-size:13px;color:var(--faint)">Até 5 redes, como a de casa e o roteador do celular. O gadget entra na que estiver com melhor sinal.</p>
+  <p class="meta" style="margin-top:8px;font-size:13px;color:var(--faint)">Até 5 redes, como a de casa e o roteador do celular. O Charm entra na que estiver com melhor sinal.</p>
 
   <h2>Adicionar rede <button class="ghost" id="rescan" style="float:right;margin-top:-6px">Procurar de novo</button></h2>
   <div class="card" id="scan"><div class="empty">Procurando redes…</div></div>
@@ -118,7 +118,7 @@ function pick(n) {
   $("ssid-box").classList.toggle("hidden", !n.manual);
   $("ssid").value = "";
   $("pass-box").classList.toggle("hidden", n.open);
-  $("pass").value = ""; $("join-msg").textContent = n.manual ? "Sem senha, deixe em branco. O gadget entra nela quando ela aparecer." : "";
+  $("pass").value = ""; $("join-msg").textContent = n.manual ? "Sem senha, deixe em branco. O Charm entra nela quando ela aparecer." : "";
   if (n.manual) $("ssid").focus(); else if (!n.open) $("pass").focus();
   $("join").scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -128,7 +128,7 @@ $("join-save").onclick = async () => {
   const ssid = chosen.manual ? $("ssid").value.trim() : chosen.ssid;
   if (!ssid) { m.className = "msg err"; m.textContent = "Digite o nome da rede, igual ao que o celular mostra."; return; }
   try { await post("/api/network", { ssid, pass: chosen.open ? "" : $("pass").value });
-    m.className = "msg ok"; m.textContent = "Rede salva. O gadget vai tentar entrar nela.";
+    m.className = "msg ok"; m.textContent = "Rede salva. O Charm vai tentar entrar nela.";
     await loadState(); setTimeout(() => $("join").classList.add("hidden"), 1200);
   } catch (e) { m.className = "msg err"; m.textContent = e.message; }
 };
@@ -145,7 +145,7 @@ $("done").onclick = async () => {
   if (!state.networks.length) { m.className = "msg err"; m.textContent = "Salve pelo menos uma rede Wi-Fi."; return; }
   if (serverTouched) { try { await post("/api/server", { url: $("server").value.trim() }); } catch (e) { m.className = "msg err"; m.textContent = e.message; return; } }
   await post("/api/done");
-  m.className = "msg ok"; m.textContent = "Pronto! O gadget vai sair desta rede e se conectar. Você já pode voltar ao seu Wi-Fi.";
+  m.className = "msg ok"; m.textContent = "Pronto! O Charm vai sair desta rede e se conectar. Você já pode voltar ao seu Wi-Fi.";
   $("done").disabled = true;
 };
 loadState().then(scan);

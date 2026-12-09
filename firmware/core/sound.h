@@ -1,4 +1,4 @@
-// O som do gadget sobre o codec da porta (audio.h): tocar em segundo plano, a fala que chega aos pedaços e a voz
+// O som do Charm sobre o codec da porta (audio.h): tocar em segundo plano, a fala que chega aos pedaços e a voz
 // gravada levada a um nível confortável. O mesmo código no aparelho e no simulador.
 #pragma once
 #include <stdbool.h>

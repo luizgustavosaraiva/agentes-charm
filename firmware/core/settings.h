@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-// Ajustes do gadget, guardados na NVS. Os tempos ficam em segundos; 0 = nunca.
+// Ajustes do Charm, guardados na NVS. Os tempos ficam em segundos; 0 = nunca.
 typedef struct {
   uint8_t volume;      // 0..100
   uint8_t brightness;  // 10..100

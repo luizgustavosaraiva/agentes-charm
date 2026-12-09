@@ -299,13 +299,13 @@ static void on_text(const char *s) {
 static void on_event(const ws_event_t *d) {
   switch (d->kind) {
     case WS_OPEN: {
-      LOGI(TAG, "conectado; apresentando o gadget");
+      LOGI(TAG, "conectado; apresentando o Charm");
       server_pairing_t p;
       server_pairing(&p);
       cJSON *o = cJSON_CreateObject();
       cJSON_AddStringToObject(o, "type", "hello");
       cJSON_AddStringToObject(o, "token", p.token);
-      cJSON_AddStringToObject(o, "firmware", GADGET_FIRMWARE);
+      cJSON_AddStringToObject(o, "firmware", CHARM_FIRMWARE);
       cJSON_AddStringToObject(o, "model", board()->title);
       cJSON_AddStringToObject(o, "board", board()->name);  // o servidor só oferece o firmware desta placa
       cJSON_AddBoolToObject(o, "speak", speak_on);
@@ -323,7 +323,7 @@ static void on_event(const ws_event_t *d) {
       reply_reset();
       break;
     case WS_DATA:
-      if (d->op == WS_OP_CLOSE && d->len >= 2) {  // fechamento: 4401 = gadget removido
+      if (d->op == WS_OP_CLOSE && d->len >= 2) {  // fechamento: 4401 = Charm removido
         int code = (d->data[0] << 8) | d->data[1];
         LOGW(TAG, "servidor fechou: %d", code);
         if (code == 4401) post(LINK_UNAUTHORIZED, NULL);
@@ -377,7 +377,7 @@ void link_start(void) {
   LOGI(TAG, "conectando em %s", uri);
   ws_config_t c = {
       .url = uri,
-      .agent = "agentes-gadget/" GADGET_FIRMWARE,
+      .agent = "agentes-charm/" CHARM_FIRMWARE,
       .buffer = SEND_CHUNK + 256,
       .task_stack = 16384,  // o Opus decodifica nesta tarefa
       .reconnect_ms = 5000,

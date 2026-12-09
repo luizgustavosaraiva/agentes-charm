@@ -1,20 +1,20 @@
 # Caminho da voz (auditoria de 2026-12-08)
 
-Regra: **o agentes.chat processa tudo; o gadget só grava, mostra e toca.**
+Regra: **o agentes.chat processa tudo; o Charm só grava, mostra e toca.**
 
 ## O que cada lado faz
 
 | Etapa | Onde | Como |
 |---|---|---|
-| Gravar enquanto segura | gadget | PCM 16 kHz mono, 16 bits, na memória |
-| Enviar a fala | gadget → servidor | WebSocket: `talk.start`, blocos binários, `talk.end` |
+| Gravar enquanto segura | Charm | PCM 16 kHz mono, 16 bits, na memória |
+| Enviar a fala | Charm → servidor | WebSocket: `talk.start`, blocos binários, `talk.end` |
 | Guardar e transcrever | servidor | `acceptVoiceClip` → WAV no armazenamento → job `voice.transcribe` na fila do Postgres → cadeia de motores do workspace (`speech-settings.ts`) |
-| Postar e decidir quem responde | servidor | `postPersonMessage` com `meta.voice` e `via: Gadget`; execução normal do agente |
+| Postar e decidir quem responde | servidor | `postPersonMessage` com `meta.voice` e `via: Charm`; execução normal do agente |
 | Falar a resposta | servidor | `voiceOut.speak` (provedor dos Ajustes), em pedaços, codificados em Opus a 16 kHz |
-| Tocar | gadget | decodifica Opus e toca; o texto chega antes, na tela |
-| Avisos (sem IA, plano só do dono, falha) | servidor | frases do próprio agentes.chat (`chat.body.no_ai_*`, `audience.plan.*`, `routines.code.*`); o gadget só mostra |
+| Tocar | Charm | decodifica Opus e toca; o texto chega antes, na tela |
+| Avisos (sem IA, plano só do dono, falha) | servidor | frases do próprio agentes.chat (`chat.body.no_ai_*`, `audience.plan.*`, `routines.code.*`); o Charm só mostra |
 
-O gadget não transcreve, não escolhe agente, não guarda chave de provedor nem sintetiza voz. Nenhuma chave sai do
+O Charm não transcreve, não escolhe agente, não guarda chave de provedor nem sintetiza voz. Nenhuma chave sai do
 servidor.
 
 ## Tempos medidos no lab (Wi-Fi de casa, transcrição local)
@@ -26,7 +26,7 @@ servidor.
 ## Achados
 
 1. **A subida da fala não era comprimida** (resolvido na 0.17.2). Antes, PCM cru: 256 kbps, cerca de 96 KB numa
-   fala de 3 s. Agora o gadget codifica em Opus (40 ms, 24 kbps) e o servidor decodifica para WAV antes de transcrever:
+   fala de 3 s. Agora o Charm codifica em Opus (40 ms, 24 kbps) e o servidor decodifica para WAV antes de transcrever:
    cerca de 9 KB na mesma fala. Um servidor sem libopus não anuncia `listen:["opus"]` e continua recebendo PCM.
    Medido no aparelho: 4 a 10 KB por fala de 1,3 a 3,6 s, transcrição em 0,7 a 1,0 s (igual ao PCM), inclusive com
    sussurro. Se a transcrição piorar, subir a fala para 32 kbps (`OPUS_SET_BITRATE` em `link.c`).

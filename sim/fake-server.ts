@@ -1,4 +1,4 @@
-// Um servidor agentes.chat de mentira, só com o que o gadget usa: pareamento, a conversa por WebSocket e a
+// Um servidor agentes.chat de mentira, só com o que o Charm usa: pareamento, a conversa por WebSocket e a
 // atualização. Para os testes rodarem sem o lab nem conta (no CI, numa PR de placa nova). O protocolo é o do
 // servidor de verdade (apps/server/src/realtime/gadgets.ts no agentes.chat); os mesmos testes rodam contra os dois.
 //
@@ -44,7 +44,7 @@ export function startFakeServer(port: number) {
   const send = (ws: Socket, frame: Record<string, unknown>) => ws.send(JSON.stringify(frame));
   const tokenOf = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
 
-  // Uma "fala" de 600 ms: um tom, para o gadget tocar alguma coisa.
+  // Uma "fala" de 600 ms: um tom, para o Charm tocar alguma coisa.
   const tone = () => {
     const pcm = new Int16Array(16000 * 0.6);
     for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(4000 * Math.sin((2 * Math.PI * 440 * i) / 16000));
@@ -120,8 +120,8 @@ export function startFakeServer(port: number) {
           return Response.json({ ok: true });
         }
         case "POST /_fake/update": {
-          // Uma imagem "nova" para a placa pedida: só o que o gadget confere (o nome da placa dentro, o tamanho e o
-          // SHA-256). A tela do gadget nunca a executa no simulador.
+          // Uma imagem "nova" para a placa pedida: só o que o Charm confere (o nome da placa dentro, o tamanho e o
+          // SHA-256). A tela do Charm nunca a executa no simulador.
           const { version, board } = await body();
           const filler = new Uint8Array(64 * 1024).map((_, i) => (i * 31) & 255);
           const tag = new TextEncoder().encode(`AGBOARD=${board}\0`);
@@ -130,7 +130,7 @@ export function startFakeServer(port: number) {
           return Response.json({ ok: true, sockets: sockets.size });
         }
         case "GET /_fake/state":
-          return Response.json({ pairs: pairs.size, gadgets: tokens.size, online: sockets.size });
+          return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
     },
@@ -150,7 +150,7 @@ export function startFakeServer(port: number) {
         const f = JSON.parse(message) as Record<string, string>;
         if (f.type === "hello") {
           if (!tokens.has(f.token ?? "")) {
-            send(ws, { type: "error", code: "unauthorized", message: "Gadget desconhecido" });
+            send(ws, { type: "error", code: "unauthorized", message: "Charm desconhecido" });
             return;
           }
           ws.data.token = f.token;

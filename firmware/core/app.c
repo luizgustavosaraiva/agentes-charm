@@ -1,4 +1,4 @@
-// agentes-gadget, etapa 5: a conversa. A tela mostra um agente de cada vez; a fala vai direto para a DM da pessoa
+// agentes-charm, etapa 5: a conversa. A tela mostra um agente de cada vez; a fala vai direto para a DM da pessoa
 // com o agente escolhido, e a resposta volta falada, numa tela só dela: o rosto e o nome de quem respondeu, o texto
 // em páginas e a fala. Cada agente tem o seu estado (trabalhando, a frase do que faz, trabalho em segundo plano),
 // e uma resposta de um agente que ficou para trás nunca aparece no rosto de outro.
@@ -48,7 +48,7 @@ static const char *TAG = "gadget";
 #define PWR_HOLD_MS 3000  // segurar PWR por 3 s desliga
 #define REPLY_QUEUE 4
 
-// O que o gadget faz agora (o que cada agente faz fica em `states`).
+// O que o Charm faz agora (o que cada agente faz fica em `states`).
 typedef enum { MOOD_IDLE, MOOD_LISTEN, MOOD_SENDING, MOOD_NOTE } mood_t;
 static bool listen_touch;  // a fala de agora é pelo dedo na tela
 
@@ -276,7 +276,7 @@ static void trial_confirm(void) {
   ota_mark_good();
   LOGI(TAG, "firmware novo confirmado: falou com o servidor");
   char line[64];
-  snprintf(line, sizeof line, "Atualizado para a %s", GADGET_FIRMWARE);
+  snprintf(line, sizeof line, "Atualizado para a %s", CHARM_FIRMWARE);
   show_note(line, false, 3000);
 }
 
@@ -770,7 +770,7 @@ static void selftest(void) {
 
   LOGI(TAG, "AUTOTESTE placa=%s firmware=%s tela=%s boot=%s mais=%s pwr=%s toque=%s deslize=%s microfone=%s(pico %d) "
             "alto-falante=%s bateria=%s",
-       b->name, GADGET_FIRMWARE, st_mark(screen), st_mark(boot), st_mark(plus), st_mark(pwr), st_mark(tap),
+       b->name, CHARM_FIRMWARE, st_mark(screen), st_mark(boot), st_mark(plus), st_mark(pwr), st_mark(tap),
        st_mark(swipe), st_mark(mic), peak, st_mark(speaker), battery);
 
   // O relatório: só o que a placa tem. Rola com deslizar ou "+"; toque, BOOT ou PWR sai.
@@ -982,7 +982,7 @@ static void pairing_mode(void) {
 
 // Desliga: na bateria, solta a trava de energia e a placa apaga. No USB a placa continua alimentada: então dorme
 // fundo (tela, Wi-Fi e áudio desligados) até um botão ser apertado (PWR, ou BOOT onde o PWR não chega ao
-// processador), o que reinicia o gadget.
+// processador), o que reinicia o Charm.
 static void power_off(const char *why) {
   LOGI(TAG, "desligando: %s", why);
   audio_stop();
@@ -1165,11 +1165,11 @@ static void handle_link(link_event_t *e) {
       show_note(e->text[0] ? e->text : "Erro no servidor", true, 3000);
       break;
     case LINK_UNAUTHORIZED:
-      LOGW(TAG, "o gadget foi removido no agentes.chat");
+      LOGW(TAG, "o Charm foi removido no agentes.chat");
       link_stop();
       server_forget_pairing();
       agent_count = 0;
-      ui_draw_message(fb, "Gadget removido", "Conecte de novo nos Ajustes");
+      ui_draw_message(fb, "Charm removido", "Conecte de novo nos Ajustes");
       display_flush(fb);
       set_screen(true);
       os_delay_ms(3000);
@@ -1349,13 +1349,13 @@ static void update_progress(int pct) {
   display_flush(fb);
 }
 
-// Pela tela de Ajustes (`from_app` false) o gadget pergunta e espera o BOOT. Pelo botão Atualizar do app a pessoa já
-// confirmou lá: o gadget mostra o que faz e diz ao app como foi (link_update_status).
+// Pela tela de Ajustes (`from_app` false) o Charm pergunta e espera o BOOT. Pelo botão Atualizar do app a pessoa já
+// confirmou lá: o Charm mostra o que faz e diz ao app como foi (link_update_status).
 static void update_flow(bool from_app) {
   char why[96] = "";
   update_info_t info;
   if (from_app && (talking_now || mood == MOOD_SENDING || audio_playing())) {
-    link_update_status("busy", "O gadget está numa conversa · tente quando ela acabar");
+    link_update_status("busy", "O Charm está numa conversa · tente quando ela acabar");
     return;
   }
   if (from_app && !screen_on) set_screen(true);
@@ -1366,7 +1366,7 @@ static void update_flow(bool from_app) {
   if (r != UPDATE_AVAILABLE) {
     if (from_app) link_update_status("failed", r == UPDATE_NONE ? "Já está na versão mais nova" : why);
     ui_draw_message(fb, r == UPDATE_NONE ? "Está em dia" : "Não deu para procurar",
-                    r == UPDATE_NONE ? "Versão " GADGET_FIRMWARE " é a mais nova" : why);
+                    r == UPDATE_NONE ? "Versão " CHARM_FIRMWARE " é a mais nova" : why);
     display_flush(fb);
     os_delay_ms(2500);
     return;
@@ -1391,7 +1391,7 @@ static void update_flow(bool from_app) {
   snprintf(detail, sizeof detail, "%s",
            info.notes[0] ? info.notes : board()->pwr ? "BOOT atualiza · PWR cancela" : "Toque atualiza · deslize p/ cancelar");
   if (!from_app) {
-    ui_draw_update_offer(fb, title, detail, GADGET_FIRMWARE);
+    ui_draw_update_offer(fb, title, detail, CHARM_FIRMWARE);
     display_flush(fb);
   }
   // Atualiza com BOOT ou um toque; cancela com PWR, PLUS ou deslizando. Sem resposta em 30 s, não atualiza.
@@ -1420,7 +1420,7 @@ static void update_flow(bool from_app) {
 }
 
 // ---- Diagnóstico de energia ----
-// A cada minuto o gadget manda ao servidor (só números): bateria, sinal, CPU, quadros desenhados e quanto tempo a
+// A cada minuto o Charm manda ao servidor (só números): bateria, sinal, CPU, quadros desenhados e quanto tempo a
 // tela ficou acesa. Com isso dá para ver o que gasta bateria sem cabo.
 static int stat_frames;
 static int64_t stat_frame_us;
@@ -1479,7 +1479,7 @@ static void stats_tick(void) {
 void app_run(void) {
   power_latch(true);
   anim_start = now_ms();
-  LOGI(TAG, "agentes-gadget " GADGET_FIRMWARE " na placa %s (%s); PSRAM livre: %u KB", board()->name, board()->title,
+  LOGI(TAG, "agentes-charm " CHARM_FIRMWARE " na placa %s (%s); PSRAM livre: %u KB", board()->name, board()->title,
        (unsigned)os_free_big_kb());
 
   settings_load();
@@ -1515,7 +1515,7 @@ void app_run(void) {
   char bad[24];
   if (ota_failed_version(bad, sizeof bad)) {
     char line[96];
-    snprintf(line, sizeof line, "A %s não deu certo · voltei para a %s", bad, GADGET_FIRMWARE);
+    snprintf(line, sizeof line, "A %s não deu certo · voltei para a %s", bad, CHARM_FIRMWARE);
     LOGW(TAG, "%s", line);
     show_note(line, true, 6000);
   }

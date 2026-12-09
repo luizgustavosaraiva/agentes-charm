@@ -1,4 +1,4 @@
-// O gadget virtual: roda o núcleo do firmware (build/sim/libagsim.so) e faz o papel da placa.
+// O Charm virtual: roda o núcleo do firmware (build/sim/libagsim.so) e faz o papel da placa.
 //
 //   bun sim/host.ts --board spotpear-154-muma --server http://127.0.0.1:3300 [--state DIR] [--port 3399] [--headless]
 //
@@ -24,7 +24,7 @@ function arg(name: string, fallback?: string) {
 const headless = process.argv.includes("--headless");
 const boardName = arg("board", "waveshare-154") as string;
 const port = Number(arg("port", "3399"));
-const stateDir = resolve(arg("state", join(process.env.HOME ?? "/tmp", ".agentes-gadget-sim", boardName)) as string);
+const stateDir = resolve(arg("state", join(process.env.HOME ?? "/tmp", ".agentes-charm-sim", boardName)) as string);
 // O servidor: o lab local por padrão. Nunca o padrão do firmware (o serviço público) sem pedir: um aparelho virtual
 // não pareia em produção por acaso.
 const server = arg("server", "http://127.0.0.1:3300") as string;
@@ -85,7 +85,7 @@ function note(kind: Note["kind"], text: string) {
   for (const w of watchers) w(n);
 }
 
-// Para os testes: os quadros de texto que o servidor mandou e as últimas trocas HTTP (só deste gadget virtual).
+// Para os testes: os quadros de texto que o servidor mandou e as últimas trocas HTTP (só deste Charm virtual).
 const frames: { at: number; frame: Record<string, unknown> }[] = [];
 const exchanges: { at: number; method: string; path: string; status: number; body: string }[] = [];
 
@@ -334,7 +334,7 @@ function drain() {
 
 function restart() {
   // O aparelho reinicia: um processo novo com os mesmos argumentos (o estado fica em disco, como a NVS).
-  note("event", "reiniciando o gadget virtual");
+  note("event", "reiniciando o Charm virtual");
   wanted = false;
   socket?.close();
   for (const s of servers) s.stop(true);
@@ -486,6 +486,6 @@ setInterval(() => {
   for (const c of frameClients) c.send(msg);
 }, 10);
 
-note("event", `gadget virtual: ${profile.title} (${profile.name}), estado em ${stateDir}`);
+note("event", `Charm virtual: ${profile.title} (${profile.name}), estado em ${stateDir}`);
 if (!headless) note("event", `abra http://127.0.0.1:${port}/`);
 sim.agsim_start();

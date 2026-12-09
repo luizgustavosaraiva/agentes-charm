@@ -156,7 +156,7 @@ static bool try_best(void) {
     cfg.sta.listen_interval = 3;  // só o sono máximo usa (cerca de 300 ms entre despertares)
     ESP_LOGI(TAG, "entrando em %s (%d dBm)", net.ssid, seen[i].rssi);
     if (!setup_on) set_state(WIFI_SEARCHING, net.ssid);
-    // Sai de qualquer associação antes (o chip recusa conectar "por cima" e o gadget ficaria preso).
+    // Sai de qualquer associação antes (o chip recusa conectar "por cima" e o Charm ficaria preso).
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(300));
     esp_wifi_set_config(WIFI_IF_STA, &cfg);
@@ -183,7 +183,7 @@ static void worker_task(void *arg) {
     if (!online && !got && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
       ESP_LOGW(TAG, "em %s sem endereço IP; saindo para tentar de novo", (char *)ap.ssid);
       xSemaphoreTake(lock, portMAX_DELAY);
-      snprintf(status.why, sizeof status.why, "%s não deu endereço ao gadget", (char *)ap.ssid);
+      snprintf(status.why, sizeof status.why, "%s não deu endereço ao Charm", (char *)ap.ssid);
       xSemaphoreGive(lock);
     }
     if (saved_count == 0) {
@@ -284,7 +284,7 @@ void wifi_init(void) {
   // Nome e senha da rede de configuração: os 4 últimos dígitos do MAC e 8 letras/dígitos sorteados.
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-  snprintf(setup_ssid, sizeof setup_ssid, "Gadget-%02X%02X", mac[4], mac[5]);
+  snprintf(setup_ssid, sizeof setup_ssid, "Charm-%02X%02X", mac[4], mac[5]);
   static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";  // sem 0/o, 1/l/i
   for (int i = 0; i < 8; i++) setup_pass[i] = alphabet[esp_random() % (sizeof alphabet - 1)];
   setup_pass[8] = 0;

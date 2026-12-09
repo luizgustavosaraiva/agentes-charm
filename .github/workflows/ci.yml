@@ -1,4 +1,4 @@
-# Toda PR: o núcleo continua sem nada de placa, todas as placas compilam e o gadget virtual passa nos testes de cada
+# Toda PR: o núcleo continua sem nada de placa, todas as placas compilam e o Charm virtual passa nos testes de cada
 # perfil, contra o servidor de teste do repositório (sem lab, sem conta, sem rede além do GitHub).
 name: CI
 
@@ -25,10 +25,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: firmware
-          path: firmware/build/*/agentes_gadget.bin
+          path: firmware/build/*/agentes_charm.bin
 
   simulator:
-    name: Gadget virtual
+    name: Charm virtual
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

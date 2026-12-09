@@ -28,12 +28,12 @@ static int compare(const char *a, const char *b) {
   return 0;
 }
 
-// GET <servidor><path>?board=<placa> com o token do gadget.
+// GET <servidor><path>?board=<placa> com o token do Charm.
 static http_t open_get(const char *path, char *why, int why_size) {
   server_pairing_t p;
   server_pairing(&p);
   if (!p.token[0]) {
-    snprintf(why, why_size, "Conecte o gadget ao agentes.chat");
+    snprintf(why, why_size, "Conecte o Charm ao agentes.chat");
     return NULL;
   }
   char url[224], auth[120];
@@ -42,7 +42,7 @@ static http_t open_get(const char *path, char *why, int why_size) {
   strlcat(url, "?board=", sizeof url);
   strlcat(url, board()->name, sizeof url);
   snprintf(auth, sizeof auth, "Bearer %s", p.token);
-  const char *const headers[] = {"Authorization", auth, "User-Agent", "agentes-gadget/" GADGET_FIRMWARE, NULL};
+  const char *const headers[] = {"Authorization", auth, "User-Agent", "agentes-charm/" CHARM_FIRMWARE, NULL};
   http_t c = http_open(url, "GET", headers, NULL, 0, 15000);
   if (!c) snprintf(why, why_size, "Servidor fora do ar");
   return c;
@@ -58,7 +58,7 @@ update_check_t update_check(update_info_t *out, char *why, int why_size) {
   http_close(c);
   if (status == 204) return UPDATE_NONE;
   if (status == 401) {
-    snprintf(why, why_size, "O servidor não reconheceu o gadget");
+    snprintf(why, why_size, "O servidor não reconheceu o Charm");
     return UPDATE_ERROR;
   }
   if (status != 200) {
@@ -77,8 +77,8 @@ update_check_t update_check(update_info_t *out, char *why, int why_size) {
     snprintf(why, why_size, "Resposta estranha do servidor");
     return UPDATE_ERROR;
   }
-  LOGI(TAG, "servidor oferece %s (esta é %s)", out->version, GADGET_FIRMWARE);
-  return compare(out->version, GADGET_FIRMWARE) > 0 ? UPDATE_AVAILABLE : UPDATE_NONE;
+  LOGI(TAG, "servidor oferece %s (esta é %s)", out->version, CHARM_FIRMWARE);
+  return compare(out->version, CHARM_FIRMWARE) > 0 ? UPDATE_AVAILABLE : UPDATE_NONE;
 }
 
 bool update_apply(const update_info_t *info, void (*progress)(int), char *why, int why_size) {
@@ -91,7 +91,7 @@ bool update_apply(const update_info_t *info, void (*progress)(int), char *why, i
   }
   ota_t ota = ota_begin((size_t)info->size);
   if (!ota) {
-    snprintf(why, why_size, "O firmware não cabe no gadget");
+    snprintf(why, why_size, "O firmware não cabe no Charm");
     http_close(c);
     return false;
   }
@@ -100,7 +100,7 @@ bool update_apply(const update_info_t *info, void (*progress)(int), char *why, i
   static char buf[4096];
   int got = 0, shown = -1;
   bool ok = true;
-  // O arquivo precisa dizer esta placa ("AGBOARD=<placa>\0"): o de outra deixaria o gadget sem tela nem som.
+  // O arquivo precisa dizer esta placa ("AGBOARD=<placa>\0"): o de outra deixaria o Charm sem tela nem som.
   // A busca atravessa os blocos: guarda o fim de cada um para achar o nome partido entre dois.
   char tag[64];
   snprintf(tag, sizeof tag, "AGBOARD=%s", board()->name);

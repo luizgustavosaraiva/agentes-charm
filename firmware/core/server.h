@@ -5,8 +5,8 @@
 // no futuro, o firmware poder falar com outros servidores pela mesma interface.
 
 #include "board_info.h"
-#ifndef GADGET_FIRMWARE  // o simulador pode se passar por uma versão antiga (para testar a atualização)
-#define GADGET_FIRMWARE "0.17.4"
+#ifndef CHARM_FIRMWARE  // o simulador pode se passar por uma versão antiga (para testar a atualização)
+#define CHARM_FIRMWARE "0.17.4"
 #endif
 
 typedef struct {

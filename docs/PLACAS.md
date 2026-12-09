@@ -13,19 +13,19 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
 
 - `boards/<placa>/board.h`: pinos, chips e o que a placa tem (`BOARD_BTN_PLUS -1` = não tem; `BOARD_PWR_USABLE 0` =
   o PWR não chega ao processador). Só a porta (`ports/esp32/board.h`) lê esses nomes; o núcleo vê a placa por
-  `board()` (veja `docs/ARQUITETURA.md`). O gadget virtual (`sim/`) lê o mesmo arquivo.
-- `boards/<placa>/sdkconfig.defaults`: a escolha da placa (menu "Gadget agentes.chat" › Placa), somada ao
+  `board()` (veja `docs/ARQUITETURA.md`). O Charm virtual (`sim/`) lê o mesmo arquivo.
+- `boards/<placa>/sdkconfig.defaults`: a escolha da placa (menu "Agentes Charm" › Placa), somada ao
   `sdkconfig.defaults` comum.
-- `tools/build.sh [placa…]`: compila cada placa em `build/<placa>/agentes_gadget.bin` e confere que o binário traz
+- `tools/build.sh [placa…]`: compila cada placa em `build/<placa>/agentes_charm.bin` e confere que o binário traz
   `AGBOARD=<placa>`.
-- Atualização: o gadget manda `board` no hello e no pedido de firmware; o servidor lê `manifest.json`:
+- Atualização: o Charm manda `board` no hello e no pedido de firmware; o servidor lê `manifest.json`:
 
   ```json
   { "version": "0.17.0", "notes": "…", "boards": { "waveshare-154": "gadget-0.17.0-waveshare-154.bin",
                                                    "spotpear-154-muma": "gadget-0.17.0-spotpear-154-muma.bin" } }
   ```
 
-  Um arquivo que não traga o nome da placa não é oferecido, e o gadget também o recusa sem trocar nada.
+  Um arquivo que não traga o nome da placa não é oferecido, e o Charm também o recusa sem trocar nada.
 
 ## Regras para uma placa nova
 
@@ -34,7 +34,7 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
 2. Confira os pinos no esquemático do fabricante, ou na definição pública da placa, e no firmware que veio nela.
 3. Antes de gravar, faça o backup completo da flash (`esptool read-flash 0 0x1000000 …`), guardado em `backups/`.
 4. Crie `boards/<placa>/board.h`, `boards/<placa>/sdkconfig.defaults` e a escolha em `main/Kconfig.projbuild`;
-   inclua o arquivo em `ports/esp32/board.h`. Compile com `tools/build.sh <placa>` e rode o gadget virtual e os
+   inclua o arquivo em `ports/esp32/board.h`. Compile com `tools/build.sh <placa>` e rode o Charm virtual e os
    testes com o perfil dela (`sim/README.md`) antes de gravar.
 5. No aparelho: tela (o print do app, Ver tela), toque, falar, ouvir, bateria (o log mostra a tensão: um divisor errado
    aparece como "sem bateria") e o sono. Registre aqui o que foi testado.

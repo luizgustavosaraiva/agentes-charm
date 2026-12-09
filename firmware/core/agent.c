@@ -105,7 +105,7 @@ static void fill_ellipse(uint16_t *fb, float cx, float cy, float rx, float ry, i
     }
 }
 
-// As expressões do app (EXPRESSIONS) que o gadget desenha.
+// As expressões do app (EXPRESSIONS) que o Charm desenha.
 static const eye_style_t EXPRESSION_LIST[] = {
     {"closed", 0.17f, 0.08f, 0.5f, EYE_CUP},
     {"happy", 0.17f, 0.1f, 0.45f, EYE_ARC},

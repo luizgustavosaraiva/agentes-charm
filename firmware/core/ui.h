@@ -12,7 +12,7 @@ void ui_draw_menu(uint16_t *fb, const char *title, const char *const *labels, co
                   int selected, const char *hint);
 // Tela de aviso simples, com título e uma linha opcional.
 void ui_draw_message(uint16_t *fb, const char *title, const char *detail);
-// Modo de configuração: QR code da rede do gadget, nome e senha.
+// Modo de configuração: QR code da rede do Charm, nome e senha.
 void ui_draw_setup(uint16_t *fb);
 // Indicador de Wi-Fi sobre o rosto.
 void ui_draw_wifi_badge(uint16_t *fb);

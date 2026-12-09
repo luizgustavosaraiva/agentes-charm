@@ -1,4 +1,4 @@
-// Testes do gadget virtual contra um servidor agentes.chat de verdade (o lab), sem janela.
+// Testes do Charm virtual contra um servidor agentes.chat de verdade (o lab), sem janela.
 //
 //   bun sim/test.ts --board spotpear-154-muma --server http://127.0.0.1:3300 --login-file conta.txt \
 //     [--agent Lodi] [--kept Suporte] [--only pair,talk,...] [--out pasta]
@@ -101,7 +101,7 @@ async function step(name: string, fn: () => Promise<string>) {
 
 let cookie = "";
 let orgId = "";
-// O gadget deste teste, pelo id que o próprio pareamento devolveu. Nada é pedido a outro gadget da conta: a mesma
+// O Charm deste teste, pelo id que o próprio pareamento devolveu. Nada é pedido a outro Charm da conta: a mesma
 // pessoa pode ter aparelhos de verdade, e uma atualização numa placa real só acontece pelo clique dela.
 let gadgetId = "";
 async function login() {
@@ -203,7 +203,7 @@ try {
       };
       gadgetId = paired.id;
     }
-    const ready = await until("o gadget entrar no workspace", 30000, async () =>
+    const ready = await until("o Charm entrar no workspace", 30000, async () =>
       (await frames()).find((f) => f.frame.type === "ready"),
     );
     await sleep(1500);
@@ -215,7 +215,7 @@ try {
     const agent = await choose(agentName);
     const since = Date.now();
     const ms = await talk(pergunta);
-    const start = await until("o gadget enviar a fala", 10000, async () =>
+    const start = await until("o Charm enviar a fala", 10000, async () =>
       (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "talk.start"),
     );
     const heard = await until("o servidor transcrever", 60000, async () =>
@@ -224,7 +224,7 @@ try {
     const reply = await until("a resposta", 120000, async () =>
       (await frames()).find((f) => f.at >= since && f.frame.type === "reply" && f.frame.agentId === agent.id),
     );
-    await until("o gadget abrir a resposta", 10000, async () =>
+    await until("o Charm abrir a resposta", 10000, async () =>
       (await notes()).find((n) => n.at >= since && n.text.includes("resposta aberta")),
     );
     await sleep(800);
@@ -355,7 +355,7 @@ try {
       firmware: Record<string, any>;
     };
     const mine = gadgets.find((g) => g.id === gadgetId);
-    if (!mine) throw new Error("o gadget deste teste não aparece no app (rode o passo pair antes)");
+    if (!mine) throw new Error("o Charm deste teste não aparece no app (rode o passo pair antes)");
     const since = Date.now();
     const before = ((await api("/api/state")) as { pid: number }).pid;
     await app("POST", `/organizations/${orgId}/gadgets/${mine.id}/update`).catch((e) => {
@@ -376,7 +376,7 @@ try {
     return `${mine.firmware} → ${JSON.stringify(firmware).slice(0, 80)}: ${got.text.slice(4)} bytes gravados, reiniciou (processo novo) e voltou em ${((Date.now() - since) / 1000).toFixed(1)} s`;
   });
 } finally {
-  // Sai da conta: o gadget virtual não fica na lista de gadgets da pessoa.
+  // Sai da conta: o Charm virtual não fica na lista de Charms da pessoa.
   if (gadgetId) await app("DELETE", `/organizations/${orgId}/gadgets/${gadgetId}`).catch(() => {});
   // O processo do simulador pode ter sido trocado ao reiniciar (OTA): ele para sozinho sem o terminal.
   host?.kill();

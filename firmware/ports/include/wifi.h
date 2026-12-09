@@ -34,7 +34,7 @@ void wifi_forget_network(const char *ssid);
 // Procura de novo e entra na rede salva com melhor sinal.
 void wifi_reconnect(void);
 
-// Modo de configuração: rede "Gadget-XXXX" com senha, portal no celular.
+// Modo de configuração: rede "Charm-XXXX" com senha, portal no celular.
 void wifi_setup_start(void);
 void wifi_setup_stop(void);
 const char *wifi_setup_ssid(void);

@@ -1,5 +1,5 @@
-// Portal de configuração: o celular entra na rede do gadget, o sistema abre esta
-// página sozinho (todo nome de domínio responde com o IP do gadget) e a pessoa
+// Portal de configuração: o celular entra na rede do Charm, o sistema abre esta
+// página sozinho (todo nome de domínio responde com o IP do Charm) e a pessoa
 // escolhe as redes Wi-Fi e o endereço do agentes.chat.
 #include "portal.h"
 

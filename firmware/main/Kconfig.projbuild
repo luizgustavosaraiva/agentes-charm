@@ -1,4 +1,4 @@
-menu "Gadget agentes.chat"
+menu "Agentes Charm"
 
 choice AG_BOARD
     prompt "Placa"

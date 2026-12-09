@@ -16,7 +16,7 @@ if [ ! -f "$cjson/cJSON.c" ]; then
 fi
 # AGSIM_VERSION=0.1.0 faz o aparelho virtual se dizer de uma versão antiga: o servidor oferece a atualização.
 version=()
-[ -n "${AGSIM_VERSION:-}" ] && version=("-DGADGET_FIRMWARE=\"$AGSIM_VERSION\"")
+[ -n "${AGSIM_VERSION:-}" ] && version=("-DCHARM_FIRMWARE=\"$AGSIM_VERSION\"")
 cc -std=gnu11 "${version[@]}" -O1 -g -fPIC -shared -D_GNU_SOURCE -Wall -Wno-unused-function -Wno-format-truncation \
   -I"$fw/core" -I"$fw/core/third_party" -I"$fw/ports/include" -I"$fw/ports/sim" -I"$cjson" -I/usr/include/opus \
   "$fw"/core/*.c "$fw"/core/third_party/*.c "$fw"/ports/sim/*.c "$cjson/cJSON.c" \

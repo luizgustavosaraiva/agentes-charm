@@ -1,5 +1,5 @@
 name: Algo não funciona
-description: Um erro numa placa suportada ou no gadget virtual
+description: Um erro numa placa suportada ou no Charm virtual
 labels: [bug]
 body:
   - type: input

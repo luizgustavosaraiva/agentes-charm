@@ -41,7 +41,7 @@ static int post_json(const char *path, const char *body, char *out, int out_size
   config_server(url, sizeof url - 40);
   strlcat(url, path, sizeof url);
   static const char *const headers[] = {"Content-Type", "application/json", "User-Agent",
-                                        "agentes-gadget/" GADGET_FIRMWARE, NULL};
+                                        "agentes-charm/" CHARM_FIRMWARE, NULL};
   out[0] = 0;
   http_t c = http_open(url, "POST", headers, body, strlen(body), 10000);
   if (!c) {
@@ -64,7 +64,7 @@ static void copy_str(const cJSON *obj, const char *key, char *out, size_t size) 
 bool server_pair_start(pair_code_t *code) {
   char resp[512];
   char body[160];
-  snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" GADGET_FIRMWARE "\"}", board()->title);
+  snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\"}", board()->title);
   int status = post_json("/api/gadgets/pair", body, resp, sizeof resp);
   if (status != 200) {
     LOGW(TAG, "pedido de código falhou (HTTP %d)", status);

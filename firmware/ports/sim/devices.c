@@ -129,7 +129,7 @@ void wifi_forget_network(const char *ssid) { (void)ssid; }
 void wifi_reconnect(void) {}
 void wifi_setup_start(void) {}
 void wifi_setup_stop(void) {}
-const char *wifi_setup_ssid(void) { return "Gadget-SIM"; }
+const char *wifi_setup_ssid(void) { return "Charm-SIM"; }
 const char *wifi_setup_pass(void) { return "simulador"; }
 int wifi_scan(wifi_seen_t *out, int max) {
   if (max < 1) return 0;
@@ -208,7 +208,7 @@ void ota_abort(ota_t o) {
   fclose(o->f);
   free(o);
 }
-const char *ota_running_version(void) { return GADGET_FIRMWARE; }
+const char *ota_running_version(void) { return CHARM_FIRMWARE; }
 bool ota_pending_verify(void) { return false; }
 void ota_mark_good(void) {}
 void ota_mark_bad_and_reboot(void) { os_restart(); }

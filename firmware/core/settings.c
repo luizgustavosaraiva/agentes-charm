@@ -16,7 +16,7 @@ settings_t settings = {
     .volume = 80,
     .brightness = 80,
     .screen_s = 30,
-    .power_s = 0,  // nunca: desligado, o Lodi não consegue chamar o gadget
+    .power_s = 0,  // nunca: desligado, o Lodi não consegue chamar o Charm
     .power_save = 1,
     .touch_talk = 0,
     .speak = 1,
@@ -70,7 +70,7 @@ void settings_value_text(setting_id_t id, char *out, int size) {
     case SET_SPEAK: snprintf(out, size, settings.speak ? "Sim" : "Só texto"); break;
     case SET_UPDATE:
       if (update_pending()) snprintf(out, size, "%s nova", update_pending());
-      else snprintf(out, size, "versão " GADGET_FIRMWARE);
+      else snprintf(out, size, "versão " CHARM_FIRMWARE);
       break;
     case SET_SELFTEST: snprintf(out, size, "%s", ""); break;
     case SET_SHUTDOWN: snprintf(out, size, "%s", board()->pwr ? "ou segure PWR" : ""); break;

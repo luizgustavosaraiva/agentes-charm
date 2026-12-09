@@ -1,6 +1,6 @@
 # Changelog do firmware
 
-Firmware próprio, em ESP-IDF, para um gadget de voz de bolso que conversa com os agentes de um servidor agentes.chat
+Firmware próprio, em ESP-IDF, para um Charm de voz de bolso que conversa com os agentes de um servidor agentes.chat
 (Cloud ou self-hosted). Um código para várias placas, com um binário por placa (veja [PLACAS.md](PLACAS.md)). Placa de
 referência: Waveshare ESP32-S3 com tela de 1,54" (240×240, ST7789), touch CST816, microfones ES7210, alto-falante
 ES8311, bateria Li-ion, 8 MB de PSRAM e 16 MB de flash.
@@ -14,14 +14,14 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - **Ajustes › Testar a placa:** passa por tela, botões, toque, microfone, alto-falante e bateria, pedindo o que fazer
   em cada um, e mostra o relatório (e uma linha `AUTOTESTE` no log). Separa defeito do aparelho de defeito do firmware.
 - **Testes sem lab:** um servidor de teste no repositório (`sim/fake-server.ts`) e o CI, que compila todas as placas e
-  roda o gadget virtual com o perfil de cada uma em toda PR.
+  roda o Charm virtual com o perfil de cada uma em toda PR.
 - **Para contribuir:** `CONTRIBUTING.md`, modelos de issue (placa nova, algo não funciona) e de PR. Licença MIT.
 
-## 0.17.3 · 2026-12-09 · Núcleo separado e gadget virtual
+## 0.17.3 · 2026-12-09 · Núcleo separado e Charm virtual
 - O firmware virou um núcleo (`core/`, C puro) e portas (`ports/esp32`, `ports/sim`) atrás de um contrato
   (`ports/include/`); as placas são só pinos (`boards/<placa>/board.h`). Veja [ARQUITETURA.md](ARQUITETURA.md).
 - Os gestos do toque e o tocador (fala em fluxo, normalização) saíram dos drivers para o núcleo.
-- Gadget virtual (`sim/`): o mesmo núcleo no computador, com tela, toque, botões, microfone por WAV ou pelo microfone
+- Charm virtual (`sim/`): o mesmo núcleo no computador, com tela, toque, botões, microfone por WAV ou pelo microfone
   do computador, Wi-Fi que liga e desliga e OTA de verdade. Testes roteirizados contra o servidor: parear, falar,
   resposta, deslizar para fechar, sem IA, sem Wi-Fi e atualização, nas duas placas.
 - Correção achada no simulador: um `%lld` com `int64_t` no aviso de servidor fora do ar.
@@ -35,7 +35,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 ## 0.17.1 · Quando o agente não consegue responder
 
 **Novo**
-- **O gadget diz por que o agente não respondeu.** Antes, um agente sem IA simplesmente não respondia. Agora abre
+- **O Charm diz por que o agente não respondeu.** Antes, um agente sem IA simplesmente não respondia. Agora abre
   a tela "Sem IA" (ou "Não respondeu") com o motivo nas mesmas palavras do app: "Ainda não consigo responder: minha
   IA precisa de um computador e não tenho nenhum", "o computador do meu plano está fora do ar", "o orçamento do mês
   acabou"… e um bipe que desce. A dica diz para resolver no app.
@@ -49,11 +49,11 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 **Novo**
 - **Uma segunda placa: Spotpear ESP32-S3-1.54 "muma".** Tela de 1,54" igual, toque, um codec só (ES8311) para o
-  alto-falante e o microfone, e apenas o botão BOOT. Tudo o que o gadget faz funciona nela.
+  alto-falante e o microfone, e apenas o botão BOOT. Tudo o que o Charm faz funciona nela.
 - **Um código, um binário por placa.** Cada placa é um arquivo com os seus pinos e chips (`main/boards/`); o resto do
   firmware é o mesmo. `tools/build.sh` compila todas. O binário leva o nome da placa dentro (`AGBOARD=<placa>`).
-- **Atualização sem risco de trocar de placa**: o gadget diz a sua placa ao conectar, o servidor só oferece o arquivo
-  feito para ela, e o gadget recusa, sem trocar nada, um arquivo que não traga o seu nome.
+- **Atualização sem risco de trocar de placa**: o Charm diz a sua placa ao conectar, o servidor só oferece o arquivo
+  feito para ela, e o Charm recusa, sem trocar nada, um arquivo que não traga o seu nome.
 
 **Mudou**
 - **Toque completo**: toda tela tem saída pelo toque (deslizar para baixo ou para a direita), inclusive configurar o
@@ -66,7 +66,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - As dicas na tela citam só os botões que a placa tem. Na muma, o PWR corta a energia da placa: o firmware não o usa,
   e um toque acende a tela apagada.
 - Servidor: o `manifest.json` do firmware aceita um arquivo por placa (`boards`); o formato antigo vale para a
-  Waveshare. Cada gadget no app mostra a versão oferecida para a sua placa.
+  Waveshare. Cada Charm no app mostra a versão oferecida para a sua placa.
 
 ## 0.16.1 · Espaçamento do texto
 
@@ -77,33 +77,33 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 ## 0.16.0 · Print da tela pelo app
 
 **Novo**
-- **Ver a tela do gadget no app**: Dispositivos › gadget › ⋯ › Ver tela mostra o que o gadget exibe agora, em
+- **Ver a tela do Charm no app**: Dispositivos › Charm › ⋯ › Ver tela mostra o que o Charm exibe agora, em
   pixels nítidos, com "Ao vivo" (uma imagem a cada 1,5 s), "Nova imagem" e "Baixar PNG". Serve para validar layouts
   e montar a documentação. Funciona pelo Wi-Fi, com ou sem cabo.
-- **Custo zero sem pedido**: o gadget só envia a imagem (240×240, 115 KB) quando alguém pede. A cópia da tela que
+- **Custo zero sem pedido**: o Charm só envia a imagem (240×240, 115 KB) quando alguém pede. A cópia da tela que
   torna o print exato só existe enquanto alguém olha e some 2 minutos depois do último pedido.
 - Servidor: `GET …/gadgets/{id}/screen` devolve o PNG; com `GADGET_SCREEN_DIR`, cada print também é salvo na pasta.
 
 **Mudou (app)**
-- Os gadgets entram na lista de Dispositivos, com a aba **Gadgets** e a mesma linha dos computadores; Atualizar e
+- Os Charms entram na lista de Dispositivos, com a aba **Charms** e a mesma linha dos computadores; Atualizar e
   Remover ficam no menu ⋯.
-- Voz dos gadgets no mesmo padrão da voz para texto: provedor e chave lado a lado, **Testar** lista os modelos pela
+- Voz dos Charms no mesmo padrão da voz para texto: provedor e chave lado a lado, **Testar** lista os modelos pela
   API do provedor (Gemini, ElevenLabs, OpenAI) e as vozes com o estilo de cada uma (as 30 do Gemini; as da conta no
   ElevenLabs).
 
 ## 0.15.2 · Atualizar pelo app, confirmar só depois de conectar
 
 **Novo**
-- **Atualizar pelo app.** Configurações › Dispositivos › Gadgets lista cada gadget seu, conectado ou não, a versão e um
+- **Atualizar pelo app.** Configurações › Dispositivos › Charms lista cada Charm seu, conectado ou não, a versão e um
   botão "Atualizar para X" quando o servidor tem firmware mais novo. O clique conta como a confirmação manual: o
-  gadget acende a tela, mostra o progresso e reinicia sozinho. Ele recusa e diz o motivo (conversa em andamento,
+  Charm acende a tela, mostra o progresso e reinicia sozinho. Ele recusa e diz o motivo (conversa em andamento,
   bateria abaixo de 30% fora do USB, sem atualização), e o app mostra "Instalando" ou a falha. Teste no aparelho:
   0.15.1 para 0.15.2 em ~25 s, pedida pelo servidor.
 - **Firmware novo só fica se conectar ao servidor.** Depois de uma atualização, a versão nova está em teste: só é
-  confirmada quando conecta ao servidor. Se em 3 minutos não conectar, o gadget avisa na tela e volta sozinho para a
+  confirmada quando conecta ao servidor. Se em 3 minutos não conectar, o Charm avisa na tela e volta sozinho para a
   anterior, e no boot seguinte diz "A X não deu certo · voltei para a Y" (e conta ao servidor quando reconectar).
   Teste no aparelho com uma 0.15.3 feita para não conectar: voltou para a 0.15.2 aos 3 min, com a nota na tela.
-- **Escolher a voz (servidor).** Configurações › Voz › Voz dos gadgets: provedor (Gemini, ElevenLabs ou formato
+- **Escolher a voz (servidor).** Configurações › Voz › Voz dos Charms: provedor (Gemini, ElevenLabs ou formato
   OpenAI: OpenAI, Groq, Edge, Kokoro), chave, voz e modelo, com "Ouvir" antes de salvar. A chave fica selada no
   servidor e nunca volta ao navegador; trocar só a voz não pede a chave de novo. Só quem instalou o servidor vê, e
   nunca no agentes.chat Cloud. Sem escolha salva, vale a do ambiente (`TTS_*`). Teste com o Gemini real: amostra de
@@ -123,7 +123,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - Primeira medida no aparelho, tela principal: CPU **8%** (antes 13–17%), quadro **25 ms** (antes 39–59 ms), 6 quadros
   calculados e 4 enviados por segundo.
 - Ajustes › Animação: "Nova" ou "Clássica" (o cálculo de antes), para comparar sem regravar (a Clássica saiu na
-  0.15.1). O gadget manda `sentFps` e `frameUs` no diagnóstico.
+  0.15.1). O Charm manda `sentFps` e `frameUs` no diagnóstico.
 
 ## 0.14.3
 
@@ -140,20 +140,20 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 **Corrigido**
 - O toque podia morrer até tirar a bateria: o firmware nunca resetava o chip do toque (CST816), então quando só o
   ESP32 reiniciava (gravar pelo cabo, OTA) o chip continuava dormindo e calado. Agora o boot dá um pulso no reset do
-  chip (pino 47) e, se ele parar de responder com a tela acesa, o gadget o reinicia sozinho (no máximo a cada 5 s).
+  chip (pino 47) e, se ele parar de responder com a tela acesa, o Charm o reinicia sozinho (no máximo a cada 5 s).
 
 ## 0.14.1
 
 **Corrigido**
 - Na 0.14.0, a tela de aprovação ignorava todos os botões (até o PWR): o trecho do toque terminava a volta do laço
-  mesmo sem toque, e o aperto do botão era descartado antes de ser lido. Só um cabo USB tirava o gadget dali. Agora só
+  mesmo sem toque, e o aperto do botão era descartado antes de ser lido. Só um cabo USB tirava o Charm dali. Agora só
   um gesto de toque termina a volta, e tocar no botão acerta qualquer ponto da metade de baixo da tela.
 - O servidor só manda pedidos para a 0.14.1 em diante.
 
-## 0.14.0 · Aprovações pelo gadget
+## 0.14.0 · Aprovações pelo Charm
 
 **Novo**
-- **Tela de decisão.** Quando um agente de uma conversa feita pelo gadget precisa de você, a tela mostra o pedido em
+- **Tela de decisão.** Quando um agente de uma conversa feita pelo Charm precisa de você, a tela mostra o pedido em
   português, o porquê e dois botões:
   - aprovar uma ação de ferramenta (o mesmo texto que o app mostra);
   - criar um agente que o agente propôs ("Criar o agente Ícaro?");
@@ -165,7 +165,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - O resultado sempre aparece na tela: "Aprovado", "Criado", "Recusado", "Já foi decidido", "Você não pode decidir
   isto. Abra o app." ou "Sem resposta do servidor · tente de novo" (depois de 10 s). Nada fica preso.
 - **Rede fora do ar:** o assistente de Wi-Fi aceita digitar o nome da rede. Dá para cadastrar o roteador do celular em
-  casa, com ele desligado, e o gadget entra nele quando aparecer.
+  casa, com ele desligado, e o Charm entra nele quando aparecer.
 
 ## 0.13.0 · Opus a 24 kbps
 
@@ -177,28 +177,28 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
   (`78/esp-opus`, BSD), decodificando cada pacote assim que chega.
 
 **Corrigido**
-- O gadget **reiniciava no fim de cada resposta falada** na 0.12.0. Causa: ao pôr a resposta na fila, o firmware
+- O Charm **reiniciava no fim de cada resposta falada** na 0.12.0. Causa: ao pôr a resposta na fila, o firmware
   copiava o evento e depois liberava a cópia original, que ainda apontava para a fala tocando (uso depois de
   liberar). A queda de Wi-Fi que aparecia era o reinício.
 
 ## 0.12.0 · Fala em fluxo
 
 **Novo**
-- **A resposta começa a tocar em menos de 1 s.** O servidor usa o modo em fluxo do provedor de voz e o gadget toca
+- **A resposta começa a tocar em menos de 1 s.** O servidor usa o modo em fluxo do provedor de voz e o Charm toca
   enquanto o resto chega. O texto aparece na tela na hora.
-  - Antes: o servidor esperava a voz inteira (6,8 s para 45 s de fala no Gemini) e o gadget baixava tudo (1,4 MB)
+  - Antes: o servidor esperava a voz inteira (6,8 s para 45 s de fala no Gemini) e o Charm baixava tudo (1,4 MB)
     antes da primeira palavra.
   - Depois: primeiro pedaço de voz em **0,46–0,64 s** (medido no servidor), geração ~7× mais rápida que a fala.
 - As páginas da resposta acompanham a fala usando a duração estimada até a real chegar.
-- Diagnóstico de Wi-Fi: o gadget passa a mandar quantas vezes caiu, o motivo do roteador, quedas da conexão com o
+- Diagnóstico de Wi-Fi: o Charm passa a mandar quantas vezes caiu, o motivo do roteador, quedas da conexão com o
   servidor e quanto tempo cochilou.
 
 **Mudou (servidor)**
 - **Só uma voz responde.** Quando um agente consulta outro, o servidor gravava na sua conversa a pergunta repassada,
-  um aviso interno em inglês e a resposta do colega, e o gadget falava as três. Agora só a resposta final do agente
-  com quem você falou chega ao gadget.
-- **O gadget não acorda pelo que você faz no app.** Pensando, escrevendo, status, trabalho e respostas só vêm de
-  conversas que você começou pelo gadget. Se você retoma a conversa no app, o gadget recebe "parou" e volta a dormir.
+  um aviso interno em inglês e a resposta do colega, e o Charm falava as três. Agora só a resposta final do agente
+  com quem você falou chega ao Charm.
+- **O Charm não acorda pelo que você faz no app.** Pensando, escrevendo, status, trabalho e respostas só vêm de
+  conversas que você começou pelo Charm. Se você retoma a conversa no app, o Charm recebe "parou" e volta a dormir.
 - Frases que o servidor escreve pelo agente ("Isso vai levar um tempo…", "Parado por…") viram linha de status, sem voz.
 
 ## 0.11.0 · Bateria e cancelar a fala
@@ -224,7 +224,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - **Segurar a tela para falar**, opcional nos Ajustes (desligado por padrão, contra toques sem querer).
 - **Ponto verde** no seletor quando um agente terminou enquanto você olhava outro.
 - **Só texto:** dá para usar sem voz (o servidor nem gera o áudio).
-- O gadget manda, a cada minuto, números de uso (bateria, CPU, quadros, Wi-Fi) para o diagnóstico de bateria.
+- O Charm manda, a cada minuto, números de uso (bateria, CPU, quadros, Wi-Fi) para o diagnóstico de bateria.
 
 ## 0.9.0 · Wi-Fi e toque nos Ajustes
 
@@ -249,7 +249,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ## 0.6.0 · Voz e conforto
 
-- O gadget só fala respostas de conversas feitas pelo gadget; quem fala pelo app lê no app.
+- O Charm só fala respostas de conversas feitas pelo Charm; quem fala pelo app lê no app.
 - Tela de resposta navegável que não some sozinha (PWR fecha).
 - Voz com vários provedores no servidor: Gemini, ElevenLabs e qualquer serviço no formato da OpenAI (inclui Groq e
   Edge TTS). Voz padrão pt-BR multilíngue.
@@ -261,19 +261,19 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - A resposta de um agente abre numa tela própria, com o rosto e o nome de quem respondeu, e nunca aparece no rosto
   de outro. Fila de respostas.
 - Status de trabalho como no app ("Navegando na web", "Em segundo plano · update em ~9 min").
-- Correção: estouro de pilha na tarefa principal fazia o gadget reiniciar ao receber a lista de agentes ("Conectando…"
+- Correção: estouro de pilha na tarefa principal fazia o Charm reiniciar ao receber a lista de agentes ("Conectando…"
   eterno).
 - Nunca mais "Conectando…" para sempre: depois de 8 s a tela diz o motivo; depois de 45 s refaz a conexão do zero.
 
 ## 0.4.0 · Primeira conversa
 
-- Segurar BOOT, falar e soltar: a voz vai para a DM com o agente da tela, como mensagem de voz "via Gadget", e a
+- Segurar BOOT, falar e soltar: a voz vai para a DM com o agente da tela, como mensagem de voz "via Charm", e a
   resposta volta falada.
 - Troca de agente deslizando o dedo ou com PLUS; cada agente com a cor, os olhos e o acessório do app.
 
 ## 0.3.0 · Pareamento
 
-- QR code na tela abre a página de conexão no celular; você compara o código e aceita. O gadget recebe uma única vez
+- QR code na tela abre a página de conexão no celular; você compara o código e aceita. O Charm recebe uma única vez
   um token próprio (o servidor guarda só o hash). Remover no app revoga na hora.
 
 ## 0.1–0.2 · Base
@@ -282,6 +282,6 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - Áudio: gravar e tocar, volume com curva perceptual (100% = máximo sem distorção) e reforço da voz gravada.
 - Ajustes guardados na memória: volume, brilho, tempo de tela, desligar sozinho, poupar bateria. Fonte Onest e cores
   do tema escuro do agentes.chat.
-- Assistente de Wi-Fi pelo celular (rede própria do gadget, QR code, portal que abre sozinho), até 5 redes e o
+- Assistente de Wi-Fi pelo celular (rede própria do Charm, QR code, portal que abre sozinho), até 5 redes e o
   endereço do servidor (Cloud ou self-hosted).
 - Tabela de partições com dois espaços de firmware e rollback, pronta para OTA desde o começo.

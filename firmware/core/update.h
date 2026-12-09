@@ -1,5 +1,5 @@
-// Atualização do firmware pelo Wi-Fi, sempre confirmada pela pessoa no gadget. O servidor diz a versão mais nova
-// (`GET /api/gadgets/firmware`, com o token do gadget) e entrega o arquivo; o gadget grava no outro espaço de
+// Atualização do firmware pelo Wi-Fi, sempre confirmada pela pessoa no Charm. O servidor diz a versão mais nova
+// (`GET /api/gadgets/firmware`, com o token do Charm) e entrega o arquivo; o Charm grava no outro espaço de
 // firmware, confere o SHA-256 e só então troca. O firmware novo se confirma ao subir; se travar antes, a placa
 // volta sozinha ao anterior no próximo boot (rollback).
 #pragma once

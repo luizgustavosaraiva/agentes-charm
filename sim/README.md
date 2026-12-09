@@ -1,4 +1,4 @@
-# Gadget virtual
+# Charm virtual
 
 O firmware de verdade (`firmware/core/`), compilado para o computador com a porta `firmware/ports/sim/`, numa
 biblioteca (`firmware/build/sim/libagsim.so`). Um hospedeiro em Bun (`host.ts`) faz o papel da placa:
@@ -9,7 +9,7 @@ biblioteca (`firmware/build/sim/libagsim.so`). Um hospedeiro em Bun (`host.ts`) 
   deslizar. Botões BOOT, PLUS e PWR na página (ou Espaço, P, O); os que a placa não tem não aparecem.
 - **Microfone:** segure "Microfone do computador", ou ponha um WAV na fila e segure BOOT enquanto ele "fala".
 - **Alto-falante:** cada fala vira um WAV em `<estado>/audio/` e toca na página.
-- **Wi-Fi:** uma caixa liga e desliga a rede (o gadget mostra o motivo e reconecta).
+- **Wi-Fi:** uma caixa liga e desliga a rede (o Charm mostra o motivo e reconecta).
 - **Estado:** o que a placa guarda na flash fica em arquivos (`<estado>/kv/`), então pareamento e ajustes
   sobrevivem a reiniciar. Uma atualização OTA grava `<estado>/update.bin` e reinicia o processo.
 - **Perfil da placa:** lido do mesmo `firmware/boards/<placa>/board.h` que o firmware usa.
@@ -19,11 +19,11 @@ biblioteca (`firmware/build/sim/libagsim.so`). Um hospedeiro em Bun (`host.ts`) 
 ```sh
 sim/build.sh                                   # compila a biblioteca (gcc e libopus)
 bun sim/host.ts --board spotpear-154-muma      # com janela: abra http://127.0.0.1:3399/
-bun sim/host.ts --board waveshare-154 --headless --state /tmp/gadget-a --port 3410
+bun sim/host.ts --board waveshare-154 --headless --state /tmp/Charm-a --port 3410
 ```
 
 Opções: `--board` (uma pasta de `firmware/boards/`), `--server`, `--state` (padrão
-`~/.agentes-gadget-sim/<placa>`), `--port` (a página; o quadro usa a porta seguinte), `--headless`.
+`~/.agentes-charm-sim/<placa>`), `--port` (a página; o quadro usa a porta seguinte), `--headless`.
 
 `AGSIM_VERSION=0.0.1 sim/build.sh` faz o aparelho se dizer de uma versão antiga, para o servidor oferecer a
 atualização.
@@ -50,15 +50,15 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 
 | Passo | O que confere |
 |---|---|
-| `pair` | o código aparece, a conta aceita, o gadget entra no workspace (e sobe a fala em Opus, se o servidor aceita) |
+| `pair` | o código aparece, a conta aceita, o Charm entra no workspace (e sobe a fala em Opus, se o servidor aceita) |
 | `talk` | escolhe o agente (`--agent`, padrão Lodi) deslizando, fala `fixtures/pergunta.wav` segurando BOOT, o servidor transcreve, a resposta abre na tela e a fala toca |
 | `swipe-close` | deslizar para baixo fecha a resposta |
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
 | `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, bipe); confere a linha `AUTOTESTE` sem nenhuma falha |
-| `ota` | o app pede a atualização, o gadget baixa a imagem da sua placa, confere e grava, reinicia e volta |
+| `ota` | o app pede a atualização, o Charm baixa a imagem da sua placa, confere e grava, reinicia e volta |
 
-O teste só mexe no gadget que ele mesmo pareou (pelo id que o pareamento devolve) e o remove da conta no fim: a
+O teste só mexe no Charm que ele mesmo pareou (pelo id que o pareamento devolve) e o remove da conta no fim: a
 mesma conta pode ter aparelhos de verdade, que não recebem nada. Telas de cada passo e o registro ficam em
 `sim/out/<placa>/`.
 

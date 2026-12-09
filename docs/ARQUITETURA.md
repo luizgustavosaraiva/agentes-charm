@@ -1,12 +1,12 @@
 # Arquitetura do firmware
 
-O gadget é **um núcleo e várias portas**. O núcleo é o aparelho: telas, gestos, conversa com o agentes.chat, fala,
+O Charm é **um núcleo e várias portas**. O núcleo é o aparelho: telas, gestos, conversa com o agentes.chat, fala,
 pareamento, atualização. A porta é o que muda de um aparelho para outro: o driver da tela, o codec de áudio, o rádio,
-a memória flash. O mesmo núcleo roda nas placas ESP32-S3 e no gadget virtual do computador (`sim/`).
+a memória flash. O mesmo núcleo roda nas placas ESP32-S3 e no Charm virtual do computador (`sim/`).
 
 ```
 firmware/
-  core/            o gadget em si, em C puro: nenhum include do ESP-IDF, do FreeRTOS ou de uma placa
+  core/            o Charm em si, em C puro: nenhum include do ESP-IDF, do FreeRTOS ou de uma placa
     third_party/   qrcodegen (Project Nayuki, licença MIT)
   ports/
     include/       o contrato: o que o núcleo pede de qualquer aparelho
@@ -14,7 +14,7 @@ firmware/
     sim/           o contrato no computador (pthreads, arquivos, e uma ponte com sim/host.ts)
   boards/<placa>/  só a placa: pinos e chips (board.h) e a escolha na compilação (sdkconfig.defaults)
   main/            o componente do ESP-IDF que junta core/ + ports/esp32/
-sim/               o gadget virtual: hospedeiro, janela, testes (veja sim/README.md)
+sim/               o Charm virtual: hospedeiro, janela, testes (veja sim/README.md)
 ```
 
 `tools/check_core.sh` garante a fronteira: falha se algo em `core/` incluir `esp_*`, `freertos/`, `driver/`,
@@ -51,7 +51,7 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
    escolhido pelo `board.h` da placa (como o toque da muma, que tem barramento I2C próprio).
 3. **Outro processador:** uma pasta nova em `ports/` que implemente `ports/include/` inteiro. `ports/sim/` é o exemplo
    mais curto de uma porta completa.
-4. Rode o gadget virtual com o perfil da placa (`bun sim/host.ts --board <placa>`): o simulador lê o mesmo
+4. Rode o Charm virtual com o perfil da placa (`bun sim/host.ts --board <placa>`): o simulador lê o mesmo
    `boards/<placa>/board.h`, então as telas e os botões já aparecem como na placa. Depois os testes
    (`bun sim/test.ts --fake --board <placa>`).
 5. Na placa: as regras de `docs/PLACAS.md` (toque primeiro, backup da flash antes de gravar) e o autoteste (Ajustes ›
