@@ -30,6 +30,19 @@ cilíndricos e a frente levada para o plano da tela). Com ele:
   e na cor de um agente. Uma pose nova é uma linha em `POSES` ou em `banner()`: `yaw` gira para os lados, `pitch`
   inclina para a frente ou para trás e `roll` gira no plano da tela.
 
+## A imagem de compartilhar
+
+[`social.png`](social.png) (1280 × 640, o formato do GitHub) aparece quando alguém compartilha o link do repositório:
+o nome, uma frase e três Charms. Ela vem de [`social.svg`](social.svg), que usa a fonte Onest do repositório, e sai
+do navegador para o texto ficar com a fonte certa:
+
+```sh
+bun brand/gerar.ts
+agent-browser set viewport 1280 640 && agent-browser open "file://$PWD/brand/social.svg" && agent-browser screenshot brand/social.png
+```
+
+No GitHub: Settings › General › Social preview › Edit › Upload an image (não há API para isso).
+
 ## Tamanhos
 
 Nos PNGs pequenos o dither tem menos células, maiores, e em 32 px ou menos a moldura afina e a tela cresce, para os

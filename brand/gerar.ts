@@ -325,6 +325,35 @@ function banner() {
     `<rect width="${Wb}" height="${Hb}" rx="16" fill="url(#ceu)"/>${shadows}${things}</svg>\n`;
 }
 
+// A imagem de quando alguém compartilha o link do repositório (social preview do GitHub, 1280 × 640): o nome, uma
+// frase e três Charms. O texto usa a Onest do repositório; o PNG sai do navegador (ver README desta pasta).
+function social() {
+  const Wb = 1280, Hb = 640;
+  const scene: [keyof typeof COLORS, Pose, number, number, number][] = [
+    ["violet", { yaw: 0, pitch: 62, roll: 12 }, 1105, 470, 3.0],
+    ["amber", { yaw: -30, pitch: -18, roll: 10 }, 1110, 215, 2.7],
+    ["sky", { yaw: 28, pitch: -18, roll: 0 }, 875, 335, 4.6],
+  ];
+  const shadows = scene.map(([, , x, y, k]) => `<ellipse cx="${x}" cy="${f(y + 33 * k)}" rx="${f(26 * k)}" ry="${f(4.5 * k)}" fill="#000" opacity="0.35" filter="url(#sombra)"/>`).join("");
+  const things = scene.map(([c, pose, x, y, k], i) => charm3d(COLORS[c], COLORS[c], pose, x, y, k, `s${i}`)).join("");
+  const fonts = "../firmware/tools/fonts";
+  const mark = `<g transform="translate(80 92) scale(1.25)"><path fill="url(#marca)" d="M10.12 2H21.88A8.12 8.12 0 0 1 30 10.12V21.88A8.12 8.12 0 0 1 21.88 30H3.51A1.51 1.51 0 0 1 2 28.49V10.12A8.12 8.12 0 0 1 10.12 2Z"/><rect x="11.2" y="11.24" width="2.6" height="7.56" rx="1.3" fill="#fff"/><rect x="18.2" y="11.24" width="2.6" height="7.56" rx="1.3" fill="#fff"/></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Wb}" height="${Hb}" viewBox="0 0 ${Wb} ${Hb}"><title>Agentes Charm</title>` +
+    `<style>@font-face{font-family:Onest;src:url(${fonts}/onest-latin-wght-normal.woff2) format("woff2");font-weight:100 900}` +
+    `@font-face{font-family:Onest;src:url(${fonts}/onest-latin-ext-wght-normal.woff2) format("woff2");font-weight:100 900;unicode-range:U+0100-024F}` +
+    `text{font-family:Onest,system-ui,sans-serif}</style>` +
+    `<defs><radialGradient id="ceu" cx="0.72" cy="0.45" r="0.7"><stop offset="0" stop-color="#17283f"/><stop offset="1" stop-color="#0f0f0e"/></radialGradient>` +
+    `<linearGradient id="marca" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc3ff"/><stop offset="1" stop-color="#0063d1"/></linearGradient>` +
+    `<filter id="sombra" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>` +
+    `<rect width="${Wb}" height="${Hb}" fill="url(#ceu)"/>${mark}` +
+    `<text x="132" y="122" font-size="26" font-weight="600" fill="#a3a39e">agentes.chat</text>` +
+    `<text x="76" y="300" font-size="92" font-weight="700" fill="#efefec" letter-spacing="-2.5">Agentes</text>` +
+    `<text x="76" y="396" font-size="92" font-weight="700" fill="#efefec" letter-spacing="-2.5">Charm</text>` +
+    `<text font-size="30" font-weight="500" fill="#a3a39e"><tspan x="80" y="462">Converse por voz com os seus agentes,</tspan><tspan x="80" y="502">num aparelhinho de mesa.</tspan></text>` +
+    `<text x="80" y="568" font-size="22" font-weight="500" fill="#8f8f89">ESP32-S3 · firmware aberto · MIT</text>` +
+    `${shadows}${things}</svg>\n`;
+}
+
 mkdirSync(`${OUT}/png`, { recursive: true });
 mkdirSync(`${OUT}/cores`, { recursive: true });
 await Bun.write(`${OUT}/charm.svg`, avatar(COLORS.sky, 44));
@@ -363,4 +392,5 @@ for (const [name, pose] of Object.entries(POSES))
     await Bun.write(`${OUT}/poses/charm-${name}-${cname}.svg`, svg(charm3d(c, c, pose, V / 2, V / 2 + 4, 3.6, "p")));
 await Bun.write(`${import.meta.dir}/banner.svg`, banner());
 await $`rsvg-convert -w 2560 ${import.meta.dir}/banner.svg -o ${import.meta.dir}/banner.png`;
+await Bun.write(`${import.meta.dir}/social.svg`, social());
 console.log(`avatar em ${OUT}`);
