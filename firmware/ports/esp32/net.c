@@ -4,6 +4,8 @@
 #include <stdlib.h>
 
 #include "esp_crt_bundle.h"
+#include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_websocket_client.h"
 
@@ -96,7 +98,10 @@ http_t http_open(const char *url, const char *method, const char *const *headers
   esp_http_client_handle_t c = esp_http_client_init(&cfg);
   if (!c) return NULL;
   for (int i = 0; headers && headers[i] && headers[i + 1]; i += 2) esp_http_client_set_header(c, headers[i], headers[i + 1]);
-  if (esp_http_client_open(c, body ? (int)len : 0) != ESP_OK) {
+  esp_err_t err = esp_http_client_open(c, body ? (int)len : 0);
+  if (err != ESP_OK) {
+    ESP_LOGW("http", "não abriu %s: %s (RAM interna livre: %u KB)", method ? method : "GET", esp_err_to_name(err),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     esp_http_client_cleanup(c);
     return NULL;
   }

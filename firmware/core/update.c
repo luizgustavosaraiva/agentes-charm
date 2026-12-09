@@ -44,7 +44,7 @@ static http_t open_get(const char *path, char *why, int why_size) {
   snprintf(auth, sizeof auth, "Bearer %s", p.token);
   const char *const headers[] = {"Authorization", auth, "User-Agent", "agentes-charm/" CHARM_FIRMWARE, NULL};
   http_t c = http_open(url, "GET", headers, NULL, 0, 15000);
-  if (!c) snprintf(why, why_size, "Servidor fora do ar");
+  if (!c) snprintf(why, why_size, "Não consegui conectar ao servidor para baixar");
   return c;
 }
 

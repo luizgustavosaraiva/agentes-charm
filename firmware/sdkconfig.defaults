@@ -16,6 +16,9 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # Buffers do Wi-Fi e do lwIP na PSRAM quando possível.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# As sessões TLS (o WebSocket e cada pedido HTTPS: pareamento, atualização) na PSRAM. Na RAM interna sobram uns 35 KB
+# com o WebSocket aberto, e um segundo TLS (16 KB só de entrada) não cabia: a atualização falhava num servidor HTTPS.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # Celulares mandam cabeçalhos grandes ao testar o portal cativo.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_HTTPD_MAX_URI_LEN=512

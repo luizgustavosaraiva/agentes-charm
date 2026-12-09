@@ -9,6 +9,16 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.9 · 2026-12-09 · Atualizar de um servidor HTTPS
+
+- **A atualização funciona em servidor HTTPS:** o TLS passou para a PSRAM. Com o WebSocket aberto sobravam uns
+  35 KB de RAM interna, e o segundo TLS, o da atualização, não cabia. O Charm dizia "Servidor fora do ar". No lab
+  local, em HTTP, não acontecia.
+- A mensagem de erro agora diz o que houve ("Não consegui conectar ao servidor para baixar"), e o registro serial
+  traz o motivo e a RAM livre.
+- **Quem está na 0.17.7 ou na 0.17.8 grava a 0.17.9 uma vez pela página de instalação, pelo cabo.** Essas versões
+  não conseguem se atualizar sozinhas de um servidor HTTPS.
+
 ## 0.17.8 · 2026-12-09 · Emoji na tela
 
 - **Emoji coloridos:** os 179 que agentes e pessoas mais usam (👍 🙂 ✅ 🎉 ❤ …) aparecem na resposta, do tamanho
