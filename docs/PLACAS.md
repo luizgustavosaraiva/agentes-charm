@@ -54,7 +54,6 @@ A cópia tem o Wi-Fi e as chaves do firmware de fábrica: guarde só para você,
 ## Testado
 
 - `waveshare-154`: tudo, desde a 0.1.
-- `spotpear-154-muma` (0.17.0, 2026-12-08): tela, codec, toque respondendo, bateria e carga, Wi-Fi, pareamento,
-  conversa conectada e o print da tela. Na 0.17.7 (2026-12-09), numa segunda placa: gravar do zero pela página de
-  instalação, o Wi-Fi pelo cabo (Improv Serial) e a atualização pelo app. Falta testar no aparelho: falar pelo BOOT, ouvir a resposta, os gestos e a
-  bateria fora do USB.
+- `spotpear-154-muma`: tudo, na 0.17.7 (2026-12-09), em duas placas: tela, codec, toque e gestos, falar pelo BOOT e
+  ouvir a resposta, bateria e carga (também fora do USB), Wi-Fi (pelo portal e pelo cabo), pareamento, conversa, o
+  print da tela, gravar do zero pela página de instalação e a atualização pelo app.
