@@ -67,8 +67,8 @@ static uint16_t *fb;
 static int16_t *rec;
 static bool screen_on = true;
 static int64_t last_activity;
-static agent_t agents[LINK_MAX_AGENTS];
-static agent_state_t states[LINK_MAX_AGENTS];
+BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
+BIG_STATIC static agent_state_t states[LINK_MAX_AGENTS];
 static int agent_count, current;
 static mood_t mood = MOOD_IDLE;
 static char note[220];  // legenda passageira (MOOD_NOTE)
@@ -299,8 +299,8 @@ static void show_note(const char *text, bool warn, int ms) {
 
 // A lista mudou: o estado de cada agente acompanha o id dele.
 static void refresh_agents(void) {
-  static agent_t old[LINK_MAX_AGENTS];  // fora da pilha: são alguns KB
-  static agent_state_t was[LINK_MAX_AGENTS];
+  BIG_STATIC static agent_t old[LINK_MAX_AGENTS];  // fora da pilha: são alguns KB
+  BIG_STATIC static agent_state_t was[LINK_MAX_AGENTS];
   int n = agent_count;
   memcpy(old, agents, sizeof old);
   memcpy(was, states, sizeof was);
@@ -1467,11 +1467,14 @@ static void stats_tick(void) {
                   screen_on, (int)(screen_ms / 1000), (int)(os_us() / 1000000),
                   (int)os_free_internal_kb(), wifi_drops(), wifi_last_reason(),
                   link_drops(), (int)(doze_taken_ms() / 1000), (int)(stat_sent * 1000LL / span),
-                  stat_frames ? (int)(stat_frame_us / stat_frames) : 0};
+                  stat_frames ? (int)(stat_frame_us / stat_frames) : 0, (int)os_min_internal_kb(),
+                  (int)os_largest_internal_kb(), (int)os_free_big_kb(), os_stack_left(NULL),
+                  os_stack_left("atualizacao"), os_stack_left("tocador"), os_stack_left("wifi"), os_stack_left("fala")};
   static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
                                      "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
-                                     "sentFps", "frameUs"};
-  link_stats(values, keys, 18);
+                                     "sentFps", "frameUs", "heapMin", "heapBig", "psram", "stMain",
+                                     "stUpd", "stPlay", "stWifi", "stTalk"};
+  link_stats(values, keys, 26);
   LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
            cpu, values[6], values[7], values[9]);
   stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;

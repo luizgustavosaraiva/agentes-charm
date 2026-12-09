@@ -27,7 +27,7 @@ static const char *TAG = "conversa";
 static bool started;  // a conexão foi aberta (ws_open) e ainda não fechada
 static os_lock_t lock;
 static os_queue_t events;
-static agent_t agents[LINK_MAX_AGENTS];
+BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
 static int agent_count, selected;
 static bool online;
 static bool server_opus;  // o servidor lê a fala em Opus ("listen" no ready)
@@ -47,7 +47,7 @@ static audio_stream_t *reply_stream;  // a fala em fluxo da resposta aberta (que
 // Opus: cada mensagem binária é um pacote de 40 ms. O decodificador (~18 KB) fica na PSRAM, criado uma vez.
 static OpusDecoder *opus;
 static bool reply_opus;
-static int16_t opus_pcm[AUDIO_RATE * 120 / 1000];  // o maior quadro do Opus (120 ms)
+BIG_STATIC static int16_t opus_pcm[AUDIO_RATE * 120 / 1000];  // o maior quadro do Opus (120 ms)
 
 static bool opus_ready(void) {
   if (opus) return opus_decoder_ctl(opus, OPUS_RESET_STATE) == OPUS_OK;

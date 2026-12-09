@@ -9,6 +9,17 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.10 · 2026-12-09 · Mais fôlego na RAM interna
+
+- **38 KB a mais de RAM interna:** as variáveis grandes que só a CPU usa (agentes, estados das animações, o buffer do
+  Opus e o do tocador) foram para a PSRAM (`BIG_STATIC`, em `ports/include/os.h`). Com a opção ligada, o ESP-IDF
+  também levou para lá variáveis do Wi-Fi e da rede. Na compilação, a RAM interna ocupada caiu de 175,7 KB para
+  137,4 KB.
+- Um `malloc` de mais de 4 KB vai para a PSRAM (antes, até 16 KB ficava na RAM interna), como os buffers do
+  WebSocket e do HTTP. DMA e interrupções continuam pedindo a RAM interna.
+- **Medição:** as estatísticas de minuto trazem o mínimo de RAM interna livre desde a partida, o maior bloco livre,
+  a PSRAM livre e o menor espaço que sobrou na pilha de cada tarefa. É a base para ajustar as pilhas.
+
 ## 0.17.9 · 2026-12-09 · Atualizar de um servidor HTTPS
 
 - **A atualização funciona em servidor HTTPS:** o TLS passou para a PSRAM. Com o WebSocket aberto sobravam uns

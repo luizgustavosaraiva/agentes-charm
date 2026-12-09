@@ -6,6 +6,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Uma variável estática grande que só a CPU lê e escreve (sem DMA, sem interrupção) mora na PSRAM: a RAM interna
+// fica para o que só funciona nela (rádio, DMA, pilhas). Só para variáveis sem valor inicial (zeradas na partida).
+#if defined(ESP_PLATFORM)
+#include "esp_attr.h"
+#define BIG_STATIC EXT_RAM_BSS_ATTR
+#else
+#define BIG_STATIC
+#endif
+
 // Tempo desde a partida.
 int64_t os_us(void);
 void os_delay_ms(int ms);
@@ -46,6 +55,12 @@ void *os_big_calloc(size_t n, size_t size);
 void os_big_free(void *p);
 // Quanto sobra (KB, para o registro): a memória interna e a grande.
 size_t os_free_internal_kb(void);
+// O menor valor de RAM interna livre desde a partida e o maior bloco contínuo livre agora, em KB: a folga de verdade.
+size_t os_min_internal_kb(void);
+size_t os_largest_internal_kb(void);
+// O menor espaço livre que a pilha de uma tarefa já teve, em bytes (NULL: a tarefa que chama); -1 se ela não existe
+// agora. Para dimensionar cada pilha pelo uso de verdade.
+int os_stack_left(const char *task);
 size_t os_free_big_kb(void);
 
 // Quanto da CPU foi usado desde a última pergunta (0..100), ou -1 se a porta não mede.

@@ -136,7 +136,7 @@ static void play_streamed(int16_t *buf) {
 }
 
 static void player_task(void *arg) {
-  static int16_t buf[CHUNK_FRAMES];
+  BIG_STATIC static int16_t buf[CHUNK_FRAMES];
   for (;;) {
     os_take(wake, OS_FOREVER);
     if (play_stream) {

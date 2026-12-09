@@ -182,6 +182,12 @@ void *os_big_calloc(size_t n, size_t size) { return calloc(n, size); }
 void os_big_free(void *p) { free(p); }
 size_t os_free_internal_kb(void) { return 300; }
 size_t os_free_big_kb(void) { return 8000; }
+size_t os_min_internal_kb(void) { return 280; }
+size_t os_largest_internal_kb(void) { return 200; }
+int os_stack_left(const char *task) {
+  (void)task;
+  return -1;
+}
 int os_cpu_percent(void) { return -1; }
 
 void os_restart(void) {

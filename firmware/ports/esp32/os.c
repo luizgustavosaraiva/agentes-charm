@@ -82,6 +82,13 @@ void *os_big_alloc(size_t size) { return heap_caps_malloc(size, MALLOC_CAP_SPIRA
 void *os_big_calloc(size_t n, size_t size) { return heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
 void os_big_free(void *p) { heap_caps_free(p); }
 size_t os_free_internal_kb(void) { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024; }
+size_t os_min_internal_kb(void) { return heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024; }
+size_t os_largest_internal_kb(void) { return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024; }
+int os_stack_left(const char *task) {
+  TaskHandle_t h = task ? xTaskGetHandle(task) : NULL;
+  if (task && !h) return -1;
+  return (int)uxTaskGetStackHighWaterMark(h);
+}
 size_t os_free_big_kb(void) { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024; }
 
 // O tempo das tarefas ociosas (uma por núcleo) contra o total, entre duas perguntas.
