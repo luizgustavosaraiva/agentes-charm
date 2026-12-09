@@ -81,11 +81,11 @@ function avatar(color: [string, string], n: number, blink = false, small = false
 }
 
 // Em perspectiva, como na foto do aparelho: visto um pouco de cima e da esquerda, com o topo, os três botões redondos e a
-// lateral esquerda (a USB-C e o furo do microfone). O corpo tem 46 × 46 × 26 mm; a profundidade vai para trás e para a
+// lateral esquerda (a USB-C e o furo do microfone). O corpo tem 46 × 46 × 16 mm; a profundidade vai para trás e para a
 // esquerda, em projeção oblíqua.
 function perspective(color: [string, string], n: number, blink = false) {
   const t = tones(color);
-  const S = 158, mm = S / 46, DEPTH = 26;
+  const S = 168, mm = S / 46, DEPTH = 16;
   const ox = -0.5 * mm, oy = -0.42 * mm; // um milímetro para trás, na tela
   const X = (V - S - DEPTH * ox) / 2 + 2, Y = (V - S - DEPTH * oy) / 2 + 6;
   const R = 5.8 * mm;
