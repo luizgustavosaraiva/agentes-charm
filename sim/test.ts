@@ -381,6 +381,8 @@ try {
   // O processo do simulador pode ter sido trocado ao reiniciar (OTA): ele para sozinho sem o terminal.
   host?.kill();
   await fetch(`${sim}/api/quit`, { method: "POST" }).catch(() => {});
+  // Só termina com a porta livre: o próximo teste (outra placa) abre a mesma.
+  await until("o simulador sair", 10000, async () => !(await fetch(`${sim}/api/state`).then(() => true, () => false)));
 }
 
 writeFileSync(join(out, "resultado.json"), JSON.stringify({ board, server, results }, null, 2));
