@@ -9,6 +9,11 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.5 · 2026-12-09 · Agentes Charm
+
+- O aparelho passa a se chamar **Charm**: a rede de configuração é `Charm-XXXX`, e as telas e o portal dizem Charm.
+- Quem já está pareado continua pareado: o servidor e o que fica guardado no aparelho não mudam de nome.
+
 ## 0.17.4 · 2026-12-09 · Testar a placa e o projeto aberto
 
 - **Ajustes › Testar a placa:** passa por tela, botões, toque, microfone, alto-falante e bateria, pedindo o que fazer
