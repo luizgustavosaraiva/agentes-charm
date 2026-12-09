@@ -28,7 +28,7 @@ placa testa, e o resto do projeto garante que nada quebra.
    log serial:
 
    ```
-   AUTOTESTE placa=<placa> firmware=0.17.3 tela=ok boot=ok mais=ok pwr=ok toque=ok deslize=ok microfone=ok(pico 18000) alto-falante=ok bateria=4012 mV, 91%
+   AUTOTESTE placa=<placa> firmware=0.17.4 tela=ok boot=ok mais=ok pwr=ok toque=ok deslize=ok microfone=ok(pico 18000) alto-falante=ok bateria=4012 mV, 91%
    ```
 
    Cole essa linha na PR. Uma parte que falha no autoteste e passa no simulador é pino ou chip: confira o `board.h`.

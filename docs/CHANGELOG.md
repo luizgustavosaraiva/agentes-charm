@@ -9,7 +9,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## Sem versão nova · 2026-12-09 · Testar a placa e o projeto aberto
+## 0.17.4 · 2026-12-09 · Testar a placa e o projeto aberto
 
 - **Ajustes › Testar a placa:** passa por tela, botões, toque, microfone, alto-falante e bateria, pedindo o que fazer
   em cada um, e mostra o relatório (e uma linha `AUTOTESTE` no log). Separa defeito do aparelho de defeito do firmware.
