@@ -33,7 +33,7 @@ function toneAt(x: number, y: number, n: number) {
   return Math.min(4, k - lo > BAYER[(x & 3) + (y & 3) * 4] ? lo + 1 : lo);
 }
 // Células de dither por tamanho: poucas e grandes num ícone pequeno, para o padrão não virar borrão.
-const cellsFor = (px: number) => (px <= 16 ? 8 : px <= 32 ? 12 : px <= 64 ? 16 : 26);
+const cellsFor = (px: number) => (px <= 16 ? 8 : px <= 32 ? 12 : px <= 64 ? 20 : px <= 128 ? 30 : 44);
 
 const V = 256;
 const BEZEL = "#0a0a0a";
@@ -143,11 +143,11 @@ function perspective(color: [string, string], n: number, blink = false) {
 
 mkdirSync(`${OUT}/png`, { recursive: true });
 mkdirSync(`${OUT}/cores`, { recursive: true });
-await Bun.write(`${OUT}/charm.svg`, avatar(COLORS.sky, 26));
-await Bun.write(`${OUT}/charm-piscando.svg`, avatar(COLORS.sky, 22, true));
-await Bun.write(`${OUT}/charm-3d.svg`, perspective(COLORS.sky, 26));
-await Bun.write(`${OUT}/charm-3d-piscando.svg`, perspective(COLORS.sky, 26, true));
-for (const [name, c] of Object.entries(COLORS)) await Bun.write(`${OUT}/cores/charm-${name}.svg`, avatar(c, 26));
+await Bun.write(`${OUT}/charm.svg`, avatar(COLORS.sky, 44));
+await Bun.write(`${OUT}/charm-piscando.svg`, avatar(COLORS.sky, 44, true));
+await Bun.write(`${OUT}/charm-3d.svg`, perspective(COLORS.sky, 56));
+await Bun.write(`${OUT}/charm-3d-piscando.svg`, perspective(COLORS.sky, 56, true));
+for (const [name, c] of Object.entries(COLORS)) await Bun.write(`${OUT}/cores/charm-${name}.svg`, avatar(c, 44));
 for (const px of [16, 32, 48, 64, 128, 256, 512, 1024]) {
   const src = `${OUT}/png/.charm-${px}.svg`;
   await Bun.write(src, avatar(COLORS.sky, cellsFor(px), false, px <= 32));
