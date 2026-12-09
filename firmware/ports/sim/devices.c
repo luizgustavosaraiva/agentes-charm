@@ -130,6 +130,7 @@ void wifi_reconnect(void) {}
 void wifi_setup_start(void) {}
 void wifi_setup_stop(void) {}
 const char *wifi_setup_ssid(void) { return "Charm-SIM"; }
+void wifi_setup_next_url(const char *url) { (void)url; }
 const char *wifi_setup_pass(void) { return "simulador"; }
 int wifi_scan(wifi_seen_t *out, int max) {
   if (max < 1) return 0;

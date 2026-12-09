@@ -9,6 +9,15 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.17.7 · 2026-12-09 · Instalar pelo navegador
+
+- **Página de instalação:** grava o firmware pelo Chrome ou pelo Edge, pela USB, sem instalar nada, e é publicada
+  a cada versão com as imagens de cada placa.
+- **Wi-Fi pelo cabo:** logo depois de gravar, a página passa o Wi-Fi pela USB (Improv Serial) e oferece o link de
+  conectar à conta, o mesmo do QR da tela. O computador não sai da internet.
+- **Comprei um Charm, e agora?** O passo a passo em `docs/COMECAR.md`, do pacote à primeira conversa.
+- Cada versão sai como release, com o `manifest.json` que o seu agentes.chat usa para oferecer a atualização.
+
 ## 0.17.6 · 2026-12-09 · O portal com a cara do agentes.chat
 
 - A página de configuração (a rede `Charm-XXXX`) usa as cores, os raios e os espaçamentos do app, no tema claro ou

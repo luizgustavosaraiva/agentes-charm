@@ -39,6 +39,18 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
 5. No aparelho: tela (o print do app, Ver tela), toque, falar, ouvir, bateria (o log mostra a tensão: um divisor errado
    aparece como "sem bateria") e o sono. Registre aqui o que foi testado.
 
+## Backup da flash
+
+Antes de gravar o Charm numa placa que veio com outro firmware, dá para guardar uma cópia inteira dela (16 MB), com o
+[esptool](https://docs.espressif.com/projects/esptool/) (`pip install esptool`):
+
+```sh
+esptool --chip esp32s3 read-flash 0 0x1000000 backup-da-placa.bin   # copiar
+esptool --chip esp32s3 write-flash 0 backup-da-placa.bin            # voltar a ele
+```
+
+A cópia tem o Wi-Fi e as chaves do firmware de fábrica: guarde só para você, nunca num repositório ou numa issue.
+
 ## Testado
 
 - `waveshare-154`: tudo, desde a 0.1.

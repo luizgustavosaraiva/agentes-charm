@@ -39,6 +39,8 @@ void wifi_setup_start(void);
 void wifi_setup_stop(void);
 const char *wifi_setup_ssid(void);
 const char *wifi_setup_pass(void);
+// O link de parear que a tela mostra agora: a configuração pelo USB (Improv Serial) o devolve à página de instalação.
+void wifi_setup_next_url(const char *url);
 
 // Redes à vista (para o assistente). Bloqueia alguns segundos.
 typedef struct {

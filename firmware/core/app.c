@@ -949,6 +949,7 @@ static void pairing_mode(void) {
     }
     ui_draw_pairing(fb, code.user_code, code.url);
     display_flush(fb);
+    wifi_setup_next_url(code.url);  // quem configurou pelo USB recebe o mesmo link na página de instalação
     pair_state_t st = PAIR_WAITING;
     bool cancel = false;
     while (st == PAIR_WAITING && !cancel) {

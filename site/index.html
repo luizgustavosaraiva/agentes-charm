@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Instalar o Agentes Charm</title>
+<meta name="description" content="Grave o firmware do Agentes Charm na sua placa pelo navegador, sem instalar nada.">
+<!--
+  A página de instalação, publicada no GitHub Pages a cada versão (.github/workflows/release.yml). Grava pelo USB com o
+  ESP Web Tools (ESPHome, Apache-2.0) e passa o Wi-Fi pelo mesmo cabo (Improv Serial, firmware/ports/esp32/improv.c).
+  As cores e os raios são os do kit do agentes.chat, como o portal do aparelho.
+-->
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+  :root{--bg:#fbfbfa;--raised:#fff;--line:rgba(23,23,22,.07);--ink:#151514;--muted:#5c5c58;--faint:#6f6f6a;--agent:#0063d1;--agent-soft:#e3eefd;--action:#151514;--on-action:#fbfbfa;--warn:#9a5b00;--warn-soft:#fbeed5;--plate:rgba(127,127,127,.1);--e1:0 1px 1px rgba(23,23,22,.04),0 2px 4px -1px rgba(23,23,22,.05),0 0 0 1px rgba(23,23,22,.07)}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f0f0e;--raised:#1c1c1b;--line:rgba(255,255,255,.1);--ink:#efefec;--muted:#a3a39e;--faint:#8f8f89;--agent:#5aa8ff;--agent-soft:#11253f;--action:#efefec;--on-action:#0f0f0e;--warn:#e0a84a;--warn-soft:#33260e;--plate:rgba(127,127,127,.14);--e1:0 1px 2px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1)}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:640px;margin:0 auto;padding:32px 16px 48px}
+  a{color:var(--agent);text-decoration:none}a:hover{text-decoration:underline}
+  .brand{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:600;font-size:14px;margin-bottom:24px}
+  .brand svg{width:24px;height:24px}
+  h1{font-size:32px;line-height:1.15;margin:0 0 8px;letter-spacing:-.02em}
+  h2{font-size:18px;margin:32px 0 8px}
+  .lead{color:var(--muted);margin:0;font-size:17px}
+  .card{background:var(--raised);border-radius:16px;box-shadow:var(--e1);padding:16px;margin-top:16px}
+  .need{background:var(--warn-soft);color:var(--ink);border-radius:12px;padding:12px 16px;margin-top:24px;font-size:15px}
+  .need b{color:var(--warn)}
+  ol{padding-left:24px;margin:8px 0}li{margin:4px 0}
+  .boards{display:grid;gap:12px;margin-top:16px}
+  .board{display:flex;align-items:center;gap:16px;background:var(--raised);border-radius:16px;box-shadow:var(--e1);padding:16px}
+  .board .name{flex:1;font-weight:650}
+  .board .name small{display:block;color:var(--faint);font-weight:500;font-size:13px}
+  button{font:inherit;font-weight:600;border:0;cursor:pointer;height:40px;border-radius:12px;padding:0 16px;background:var(--action);color:var(--on-action)}
+  .muted{color:var(--faint);font-size:14px}
+  .err{color:var(--warn)}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc3ff"/><stop offset="1" stop-color="#0063d1"/></linearGradient></defs><path fill="url(#g)" d="M10.12 2H21.88A8.12 8.12 0 0 1 30 10.12V21.88A8.12 8.12 0 0 1 21.88 30H3.51A1.51 1.51 0 0 1 2 28.49V10.12A8.12 8.12 0 0 1 10.12 2Z"/><rect x="10" y="11" width="3.5" height="9" rx="1.75" fill="#fff"/><rect x="18.5" y="11" width="3.5" height="9" rx="1.75" fill="#fff"/></svg>
+    agentes.chat
+  </div>
+  <h1>Instalar o Agentes Charm</h1>
+  <p class="lead">Grave o firmware na sua placa por aqui, sem instalar nada. Leva uns dois minutos.</p>
+
+  <div class="need"><b>Antes de começar:</b> o Charm conversa com os agentes de um servidor agentes.chat com suporte ao
+    Charm. Sem ele, a placa liga mas não tem com quem falar.
+    <a href="https://github.com/luizgustavosaraiva/agentes-charm/blob/main/docs/COMECAR.md#o-servidor">Qual servidor usar</a></div>
+
+  <h2>O que você precisa</h2>
+  <ol>
+    <li>Uma das placas abaixo e um cabo USB-C <b>de dados</b> (alguns cabos só carregam).</li>
+    <li>Chrome ou Edge num computador (o Safari e o Firefox ainda não gravam pela USB).</li>
+    <li>O nome e a senha do seu Wi-Fi.</li>
+  </ol>
+
+  <h2>Escolha a sua placa</h2>
+  <div class="boards" id="boards"><p class="muted">Carregando as placas</p></div>
+  <p class="muted" id="version"></p>
+
+  <h2>Depois de gravar</h2>
+  <ol>
+    <li>A página pergunta o Wi-Fi: o Charm recebe pelo próprio cabo e entra na rede.</li>
+    <li>Ele mostra um código e um QR na tela. Aqui, o botão <b>Visit Device</b> abre a página de conectar já com o
+      código, ou leia o QR com o celular. Entre na sua conta do agentes.chat e confira se o código é o mesmo da tela.</li>
+    <li>Segure o botão de falar (ou o dedo no agente), fale e solte. A resposta aparece na tela e em voz alta.</li>
+  </ol>
+  <p class="muted">Passo a passo completo, com o que fazer quando algo não funciona:
+    <a href="https://github.com/luizgustavosaraiva/agentes-charm/blob/main/docs/COMECAR.md">Comprei um Charm, e agora?</a>
+    · Sua placa não está na lista? <a href="https://github.com/luizgustavosaraiva/agentes-charm/issues/new/choose">Peça aqui</a>.</p>
+</main>
+<script type="module">
+const box = document.getElementById("boards");
+try {
+  const list = await (await fetch("firmware/placas.json")).json();
+  document.getElementById("version").textContent = `Versão ${list.version}`;
+  box.innerHTML = "";
+  for (const b of list.boards) {
+    const row = document.createElement("div");
+    row.className = "board";
+    row.innerHTML = `<div class="name"></div><esp-web-install-button manifest="firmware/${b.install}">
+      <button slot="activate">Instalar</button>
+      <span slot="unsupported" class="err">Este navegador não grava pela USB: use o Chrome ou o Edge num computador.</span>
+      <span slot="not-allowed" class="err">Abra esta página pelo endereço https para gravar.</span>
+    </esp-web-install-button>`;
+    row.querySelector(".name").innerHTML = `${b.title.replace(/[<&]/g, "")}<small>${b.id}</small>`;
+    box.append(row);
+  }
+} catch {
+  box.innerHTML = '<p class="err">Não deu para carregar a lista de placas. Recarregue a página.</p>';
+}
+</script>
+</body>
+</html>

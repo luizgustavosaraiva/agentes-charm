@@ -237,3 +237,6 @@ void portal_stop(void) {
 }
 
 bool portal_done(void) { return done; }
+
+// O Wi-Fi chegou pelo USB (improv.c): termina o modo de configuração como o "Concluir" da página.
+void portal_finish(void) { done = true; }

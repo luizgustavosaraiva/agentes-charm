@@ -4,6 +4,9 @@ O Agentes Charm é um aparelhinho de mesa para conversar por voz com os seus age
 um botão, fala, e o agente responde na tela e em voz alta. O aparelho só grava e toca. Quem entende a fala, pensa e
 responde é o servidor agentes.chat (o seu, se você hospeda o seu).
 
+- **Comprei um Charm, e agora?** Grave pelo navegador na [página de instalação](https://luizgustavosaraiva.github.io/agentes-charm/)
+  e siga o passo a passo: [`docs/COMECAR.md`](docs/COMECAR.md). Precisa de um servidor agentes.chat com suporte ao
+  Charm.
 - **Placas suportadas** e o que cada uma testou: [`docs/PLACAS.md`](docs/PLACAS.md).
 - **Como o firmware é montado** (o núcleo, a porta e a placa): [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md).
 - **O Charm virtual**, para testar sem placa: [`sim/README.md`](sim/README.md).
@@ -18,8 +21,9 @@ responde é o servidor agentes.chat (o seu, se você hospeda o seu).
 sim/build.sh
 bun sim/test.ts --fake --board waveshare-154
 
-# o firmware de uma placa (ESP-IDF 6.1)
+# o firmware de uma placa (ESP-IDF 6.1), e as imagens para publicar uma versão
 firmware/tools/build.sh waveshare-154
+firmware/tools/release.sh
 ```
 
 ## Licença

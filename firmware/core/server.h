@@ -6,7 +6,7 @@
 
 #include "board_info.h"
 #ifndef CHARM_FIRMWARE  // o simulador pode se passar por uma versão antiga (para testar a atualização)
-#define CHARM_FIRMWARE "0.17.6"
+#define CHARM_FIRMWARE "0.17.7"
 #endif
 
 typedef struct {

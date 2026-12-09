@@ -265,6 +265,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
   }
 }
 
+void improv_start(void);
+
 void wifi_init(void) {
   lock = xSemaphoreCreateMutex();
   load();
@@ -294,6 +296,7 @@ void wifi_init(void) {
   for (int i = 0; i < saved_count; i++) ESP_LOGI(TAG, "  salva: %s", saved[i].ssid);
   xTaskCreate(worker_task, "wifi", 4096, NULL, 4, &worker);
   wifi_reconnect();
+  improv_start();  // o Wi-Fi também pode chegar pelo cabo USB (improv.c)
 }
 
 // ---- modo de configuração -------------------------------------------------
