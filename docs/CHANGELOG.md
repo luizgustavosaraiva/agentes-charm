@@ -9,7 +9,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## Sem versão nova · 2026-12-09 · Núcleo separado e gadget virtual
+## 0.17.3 · 2026-12-09 · Núcleo separado e gadget virtual
 - O firmware virou um núcleo (`core/`, C puro) e portas (`ports/esp32`, `ports/sim`) atrás de um contrato
   (`ports/include/`); as placas são só pinos (`boards/<placa>/board.h`). Veja [ARQUITETURA.md](ARQUITETURA.md).
 - Os gestos do toque e o tocador (fala em fluxo, normalização) saíram dos drivers para o núcleo.
@@ -17,7 +17,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
   do computador, Wi-Fi que liga e desliga e OTA de verdade. Testes roteirizados contra o servidor: parear, falar,
   resposta, deslizar para fechar, sem IA, sem Wi-Fi e atualização, nas duas placas.
 - Correção achada no simulador: um `%lld` com `int64_t` no aviso de servidor fora do ar.
-- O comportamento nas placas é o mesmo da 0.17.2 (as imagens não foram gravadas nos aparelhos).
+- O comportamento nas placas é o mesmo da 0.17.2: esta versão confere na placa que a separação não mudou nada.
 
 ## 0.17.2 · 2026-12-08
 - A fala sobe em Opus (pacotes de 40 ms a 24 kbps): um décimo dos dados do PCM (256 kbps), pensando no 5G. O
