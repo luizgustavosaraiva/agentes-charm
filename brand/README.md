@@ -19,6 +19,17 @@ Em [`avatar/dentro/`](avatar/dentro): a casca lisa, numa cor do agentes.chat (o 
 o agente inteiro em dither, com o corpo de canto cortado e os olhos, como se tivesse entrado no aparelho. Tem a vista
 de frente (`charm.svg`), a perspectiva (`charm-3d.svg`), as duas piscando, as 8 cores (`cores/`) e PNG de 256 a 1024 px.
 
+## Em qualquer posição, e o banner
+
+`gerar.ts` também tem um modelo 3D simples do Charm (projeção ortográfica, a casca iluminada face a face, os botões
+cilíndricos e a frente levada para o plano da tela). Com ele:
+
+- [`avatar/poses/`](avatar/poses): de frente, virado para a direita, para a esquerda, mais de lado (para os dois
+  lados) e deitado de tela para cima, cada uma nas 8 cores.
+- [`banner.png`](banner.png) (2560 × 800, o do README) e [`banner.svg`](banner.svg): cinco Charms, cada um numa posição
+  e na cor de um agente. Uma pose nova é uma linha em `POSES` ou em `banner()`: `yaw` gira para os lados, `pitch`
+  inclina para a frente ou para trás e `roll` gira no plano da tela.
+
 ## Tamanhos
 
 Nos PNGs pequenos o dither tem menos células, maiores, e em 32 px ou menos a moldura afina e a tela cresce, para os

@@ -229,6 +229,102 @@ function insidePerspective(shell: [string, string], agent: [string, string], n: 
   return svg(`<defs>${grad}</defs><g fill="url(#lado)">${layers.join("")}</g>${port}${buttons.join("")}${frontInside(shell, agent, n, X, Y, S, "f", blink)}`);
 }
 
+// ---------- O Charm em 3D, em qualquer posição ----------
+// Um modelo simples em projeção ortográfica: a casca é o contorno da frente (46 mm, cantos de 5,8 mm) puxado 16 mm
+// para trás, em faixas iluminadas uma a uma; os botões são cilindros no topo; a frente (moldura, tela e agente) e a
+// USB-C são desenhos planos levados para o seu plano por uma matriz. Como o corpo é convexo, basta desenhar as faces
+// que olham para quem vê. Eixos do aparelho: x para a direita, y para baixo, z saindo da tela.
+type P3 = [number, number, number];
+type Pose = { yaw: number; pitch: number; roll: number };
+const rad = (d: number) => (d * Math.PI) / 180;
+function rotation({ yaw, pitch, roll }: Pose) {
+  const [cy, sy, cx, sx, cz, sz] = [Math.cos(rad(yaw)), Math.sin(rad(yaw)), Math.cos(rad(pitch)), Math.sin(rad(pitch)), Math.cos(rad(roll)), Math.sin(rad(roll))];
+  return (p: P3): P3 => {
+    let [x, y, z] = p;
+    [x, z] = [x * cy + z * sy, -x * sy + z * cy]; // yaw: gira em volta do eixo vertical
+    [y, z] = [y * cx - z * sx, y * sx + z * cx]; // pitch: inclina para a frente ou para trás
+    [x, y] = [x * cz - y * sz, x * sz + y * cz]; // roll: gira no plano da tela
+    return [x, y, z];
+  };
+}
+const LIGHT: P3 = (() => { const l: P3 = [-0.35, -0.8, 0.5]; const m = Math.hypot(...l); return l.map((v) => v / m) as P3; })();
+
+function charm3d(shell: [string, string], agent: [string, string], pose: Pose, cx: number, cy: number, k: number, id: string, n = 18) {
+  const D = 16, W = 46, R = 5.8;
+  const rot = rotation(pose);
+  const local = (p: P3): P3 => [p[0] - W / 2, p[1] - W / 2, p[2] + D / 2]; // gira em volta do centro do corpo
+  const proj = (p: P3) => { const r = rot(local(p)); return [cx + r[0] * k, cy + r[1] * k, r[2]] as const; };
+  const facing = (nrm: P3) => rot(nrm)[2] > 1e-3;
+  const lit = (nrm: P3) => { const r = rot(nrm); return Math.max(0, r[0] * LIGHT[0] + r[1] * LIGHT[1] + r[2] * LIGHT[2]); };
+  const shade = (nrm: P3) => { const l = lit(nrm); return l > 0.5 ? mix(shell[0], "#ffffff", (l - 0.5) * 0.5) : mix(mix(shell[1], "#000000", 0.35), shell[0], l * 2); };
+  // Um plano: a origem e os dois eixos (em mm do aparelho) viram uma matriz SVG.
+  const plane = (o: P3, ex: P3, ey: P3) => {
+    const [ox, oy] = proj(o);
+    const a = proj([o[0] + ex[0], o[1] + ex[1], o[2] + ex[2]]), b = proj([o[0] + ey[0], o[1] + ey[1], o[2] + ey[2]]);
+    return `matrix(${f(a[0] - ox)} ${f(a[1] - oy)} ${f(b[0] - ox)} ${f(b[1] - oy)} ${f(ox)} ${f(oy)})`;
+  };
+  // O contorno da frente, com a normal de cada trecho.
+  const outline: { p: [number, number]; n: [number, number] }[] = [];
+  const corners: [number, number, number][] = [[W - R, R, -90], [W - R, W - R, 0], [R, W - R, 90], [R, R, 180]];
+  for (const [ccx, ccy, start] of corners)
+    for (let i = 0; i <= 10; i++) {
+      const a = rad(start + 9 * i);
+      outline.push({ p: [ccx + R * Math.cos(a), ccy + R * Math.sin(a)], n: [Math.cos(a), Math.sin(a)] });
+    }
+  const parts: string[] = [];
+  for (let i = 0; i < outline.length; i++) {
+    const A = outline[i], B = outline[(i + 1) % outline.length];
+    const nrm: P3 = [(A.n[0] + B.n[0]) / 2, (A.n[1] + B.n[1]) / 2, 0];
+    if (!facing(nrm)) continue;
+    const pts = [[A.p[0], A.p[1], 0], [B.p[0], B.p[1], 0], [B.p[0], B.p[1], -D], [A.p[0], A.p[1], -D]].map((q) => proj(q as P3));
+    const c = shade(nrm);
+    parts.push(`<path d="M${pts.map((q) => `${f(q[0])} ${f(q[1])}`).join("L")}Z" fill="${c}" stroke="${c}" stroke-width="0.8" stroke-linejoin="round"/>`);
+  }
+  // A USB-C e o furo do microfone, na lateral esquerda.
+  if (facing([-1, 0, 0])) {
+    const dark = mix(shell[1], "#000000", 0.5);
+    parts.push(`<g transform="${plane([0, 24, -5.2], [0, 0, -1], [0, 1, 0])}" fill="${dark}"><rect width="3" height="10" rx="1.5"/><rect x="0.7" y="-6.5" width="1.6" height="1.6" rx="0.8"/></g>`);
+  }
+  // A traseira, quando aparece.
+  if (facing([0, 0, -1])) parts.push(`<rect transform="${plane([0, 0, -D], [1, 0, 0], [0, 1, 0])}" width="${W}" height="${W}" rx="${R}" fill="${shade([0, 0, -1])}"/>`);
+  // Os botões, quando o topo aparece: cilindros de 7 mm, 1,8 mm acima do topo, no meio da profundidade.
+  if (facing([0, -1, 0])) {
+    for (const bx of [12, 23, 34]) {
+      for (let i = 0; i < 24; i++) {
+        const a0 = rad(i * 15), a1 = rad((i + 1) * 15), am = (a0 + a1) / 2;
+        const nrm: P3 = [Math.cos(am), 0, Math.sin(am)];
+        if (!facing(nrm)) continue;
+        const ring = (a: number, h: number) => proj([bx + 3.5 * Math.cos(a), -h, -D / 2 + 3.5 * Math.sin(a)]);
+        const pts = [ring(a0, 0), ring(a1, 0), ring(a1, 1.8), ring(a0, 1.8)];
+        const c = shade(nrm);
+        parts.push(`<path d="M${pts.map((q) => `${f(q[0])} ${f(q[1])}`).join("L")}Z" fill="${c}" stroke="${c}" stroke-width="0.6"/>`);
+      }
+      parts.push(`<circle transform="${plane([bx, -1.8, -D / 2], [1, 0, 0], [0, 0, 1])}" r="3.5" fill="${mix(shade([0, -1, 0]), "#ffffff", 0.15)}"/>`);
+    }
+  }
+  // A frente: casca, moldura, tela e o agente, no plano da tela.
+  if (facing([0, 0, 1])) parts.push(`<g transform="${plane([0, 0, 0], [1, 0, 0], [0, 1, 0])}">${frontInside(shell, agent, n, 0, 0, W, id, false)}</g>`);
+  return parts.join("");
+}
+
+// O banner do README (1280 × 400, e o PNG em 2×): vários Charms, cada um numa posição e na cor de um agente.
+function banner() {
+  const Wb = 1280, Hb = 400;
+  const scene: [keyof typeof COLORS, Pose, number, number, number][] = [
+    ["teal", { yaw: -55, pitch: -16, roll: 0 }, 150, 215, 3.0],
+    ["violet", { yaw: 0, pitch: 62, roll: -14 }, 360, 250, 3.1],
+    ["sky", { yaw: 28, pitch: -18, roll: 0 }, 640, 195, 4.4],
+    ["amber", { yaw: -26, pitch: -20, roll: 8 }, 935, 230, 3.2],
+    ["rose", { yaw: 62, pitch: -14, roll: -4 }, 1135, 215, 3.0],
+  ];
+  const shadows = scene.map(([, , x, y, k]) => `<ellipse cx="${x}" cy="${f(y + 33 * k)}" rx="${f(26 * k)}" ry="${f(4.5 * k)}" fill="#000" opacity="0.35" filter="url(#sombra)"/>`).join("");
+  const things = scene.map(([c, pose, x, y, k], i) => charm3d(COLORS[c], COLORS[c], pose, x, y, k, `b${i}`)).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Wb}" height="${Hb}" viewBox="0 0 ${Wb} ${Hb}"><title>Agentes Charm</title>` +
+    `<defs><radialGradient id="ceu" cx="0.5" cy="0.35" r="0.75"><stop offset="0" stop-color="#16253a"/><stop offset="1" stop-color="#0f0f0e"/></radialGradient>` +
+    `<filter id="sombra" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>` +
+    `<rect width="${Wb}" height="${Hb}" rx="16" fill="url(#ceu)"/>${shadows}${things}</svg>\n`;
+}
+
 mkdirSync(`${OUT}/png`, { recursive: true });
 mkdirSync(`${OUT}/cores`, { recursive: true });
 await Bun.write(`${OUT}/charm.svg`, avatar(COLORS.sky, 44));
@@ -253,4 +349,18 @@ for (const px of [256, 512, 1024]) {
   await $`rsvg-convert -w ${px} -h ${px} ${OUT}/dentro/charm.svg -o ${OUT}/dentro/charm-${px}.png`;
   await $`rsvg-convert -w ${px} -h ${px} ${OUT}/dentro/charm-3d.svg -o ${OUT}/dentro/charm-3d-${px}.png`;
 }
+mkdirSync(`${OUT}/poses`, { recursive: true });
+const POSES: Record<string, Pose> = {
+  direita: { yaw: 28, pitch: -18, roll: 0 },
+  esquerda: { yaw: -26, pitch: -20, roll: 8 },
+  "de-lado": { yaw: 62, pitch: -14, roll: -4 },
+  "de-lado-esquerda": { yaw: -55, pitch: -16, roll: 0 },
+  deitado: { yaw: 0, pitch: 62, roll: -14 },
+  frente: { yaw: 0, pitch: -8, roll: 0 },
+};
+for (const [name, pose] of Object.entries(POSES))
+  for (const [cname, c] of Object.entries(COLORS))
+    await Bun.write(`${OUT}/poses/charm-${name}-${cname}.svg`, svg(charm3d(c, c, pose, V / 2, V / 2 + 4, 3.6, "p")));
+await Bun.write(`${import.meta.dir}/banner.svg`, banner());
+await $`rsvg-convert -w 2560 ${import.meta.dir}/banner.svg -o ${import.meta.dir}/banner.png`;
 console.log(`avatar em ${OUT}`);

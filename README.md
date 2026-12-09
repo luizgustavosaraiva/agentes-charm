@@ -1,6 +1,6 @@
 # Agentes Charm
 
-<img src="brand/avatar/charm.svg" width="96" alt="O avatar do Agentes Charm">
+<img src="brand/banner.png" alt="Cinco Agentes Charm em posições e cores diferentes, cada um com um agente na tela">
 
 O Agentes Charm é um aparelhinho de mesa para conversar por voz com os seus agentes do [agentes.chat](https://agentes.chat): você segura
 um botão, fala, e o agente responde na tela e em voz alta. O aparelho só grava e toca. Quem entende a fala, pensa e
