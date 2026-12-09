@@ -19,7 +19,7 @@
 
 #include "agent.h"
 #include "app.h"
-#include "audio.h"
+#include "sound.h"
 #include "board_info.h"
 #include "ota.h"
 #include "sys.h"

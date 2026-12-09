@@ -1,9 +1,10 @@
+// Os gestos da tela de toque, a partir da leitura crua da porta (touch_panel.h): deslizar nas quatro direções, tocar,
+// tocar duas vezes (o primeiro toque chega como TAP e o segundo como DOUBLE) e segurar parado (HOLD chega uma vez,
+// ainda com o dedo na tela, depois de `touch_set_hold_ms`; soltar depois não gera mais nada). O mesmo código roda no
+// aparelho e no simulador.
 #pragma once
 #include <stdbool.h>
 
-// Tela de toque (CST816 no I2C), lida por varredura. Gestos: deslizar nas quatro direções, tocar, tocar duas vezes
-// (o primeiro toque chega como TAP e o segundo como DOUBLE) e segurar parado (HOLD chega uma vez, ainda com o dedo
-// na tela, depois de `touch_set_hold_ms`; soltar depois não gera mais nada).
 typedef enum { TOUCH_NONE, TOUCH_LEFT, TOUCH_RIGHT, TOUCH_UP, TOUCH_DOWN, TOUCH_TAP, TOUCH_DOUBLE, TOUCH_HOLD } touch_gesture_t;
 
 bool touch_init(void);  // false se a placa não tem toque

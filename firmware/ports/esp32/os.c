@@ -35,6 +35,9 @@ os_lock_t os_mutex_new(void) { return (os_lock_t)xSemaphoreCreateMutex(); }
 os_lock_t os_signal_new(void) { return (os_lock_t)xSemaphoreCreateBinary(); }
 bool os_take(os_lock_t l, int ms) { return xSemaphoreTake((SemaphoreHandle_t)l, ticks(ms)) == pdTRUE; }
 void os_give(os_lock_t l) { xSemaphoreGive((SemaphoreHandle_t)l); }
+void os_lock_free(os_lock_t l) {
+  if (l) vSemaphoreDelete((SemaphoreHandle_t)l);
+}
 
 os_queue_t os_queue_new(int length, size_t item) { return (os_queue_t)xQueueCreate(length, item); }
 bool os_queue_send(os_queue_t q, const void *item, int ms) {

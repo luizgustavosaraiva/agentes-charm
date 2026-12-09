@@ -1,4 +1,4 @@
-#include "touch.h"
+#include "touch_panel.h"
 
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
@@ -17,22 +17,11 @@ static const char *TAG = "toque";
 #define CST816_ADDR 0x15
 #define REG_GESTURE 0x01
 #define REG_DIS_AUTO_SLEEP 0xFE
-#define SWIPE_MIN 40  // pixels
 
-#define STILL_PX 14       // até aqui o dedo ainda está parado (segurar)
-#define DOUBLE_MS 350     // entre dois toques
-#define TAP_MAX_MS 400    // mais que isso parado não é toque
 
 static i2c_master_dev_handle_t dev;
-static bool down, held;
-static int x0, y0, x1, y1;
-static int64_t t0, last_tap;
-static int last_tap_x, last_tap_y;
-static int hold_ms = 700;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
-void touch_where(int *x, int *y) { *x = x0, *y = y0; }
-void touch_set_hold_ms(int ms) { hold_ms = ms; }
 
 #define TOUCH_RST BOARD_TOUCH_RST  // reset do CST816 (cada placa diz o seu pino)
 
@@ -84,7 +73,7 @@ static i2c_master_bus_handle_t touch_bus(void) {
 #endif
 }
 
-bool touch_init(void) {
+bool touch_panel_init(void) {
   i2c_master_bus_handle_t bus = touch_bus();
   if (!bus) return false;
   if (!bus || i2c_master_probe(bus, CST816_ADDR, 50) != ESP_OK) {
@@ -101,57 +90,15 @@ bool touch_init(void) {
   return true;
 }
 
-touch_gesture_t touch_poll(void) {
-  if (!dev) return TOUCH_NONE;
+int touch_panel_read(int *x, int *y) {
+  if (!dev) return -1;
   uint8_t reg = REG_GESTURE, d[6];
   if (i2c_master_transmit_receive(dev, &reg, 1, d, sizeof d, 20) != ESP_OK) {
     count_error();
-    return TOUCH_NONE;
+    return -1;
   }
   errors = 0;
-  int fingers = d[1] & 0x0F;
-  int x = ((d[2] & 0x0F) << 8) | d[3], y = ((d[4] & 0x0F) << 8) | d[5];
-  int64_t t = now_ms();
-  if (fingers) {
-    if (!down) x0 = x, y0 = y, t0 = t, held = false;
-    down = true;
-    x1 = x, y1 = y;
-    if (!held && abs(x1 - x0) < STILL_PX && abs(y1 - y0) < STILL_PX && t - t0 >= hold_ms) {
-      held = true;
-      return TOUCH_HOLD;
-    }
-    return TOUCH_NONE;
-  }
-  if (!down) return TOUCH_NONE;
-  down = false;
-  if (held) return TOUCH_NONE;  // já contou como segurar
-  int dx = x1 - x0, dy = y1 - y0;
-  if (abs(dx) >= SWIPE_MIN && abs(dx) > abs(dy)) return dx < 0 ? TOUCH_LEFT : TOUCH_RIGHT;
-  if (abs(dy) >= SWIPE_MIN) return dy < 0 ? TOUCH_UP : TOUCH_DOWN;
-  if (t - t0 > TAP_MAX_MS) return TOUCH_NONE;
-  bool twice = t - last_tap < DOUBLE_MS && abs(x0 - last_tap_x) < 40 && abs(y0 - last_tap_y) < 40;
-  last_tap = twice ? 0 : t, last_tap_x = x0, last_tap_y = y0;
-  return twice ? TOUCH_DOUBLE : TOUCH_TAP;
-}
-
-bool touch_down_now(void) {
-  if (!dev) return false;
-  uint8_t reg = REG_GESTURE, d[6];
-  if (i2c_master_transmit_receive(dev, &reg, 1, d, sizeof d, 20) != ESP_OK) return down;
-  bool on = (d[1] & 0x0F) != 0;
-  if (!on) down = false, held = true;  // o soltar já foi consumido aqui: não vira um toque depois
-  return on;
-}
-
-bool touch_position_now(int *x, int *y) {
-  if (!dev) return false;
-  uint8_t reg = REG_GESTURE, d[6];
-  if (i2c_master_transmit_receive(dev, &reg, 1, d, sizeof d, 20) != ESP_OK) return down;
-  bool on = (d[1] & 0x0F) != 0;
-  if (!on) {
-    down = false, held = true;
-    return false;
-  }
+  if (!(d[1] & 0x0F)) return 0;
   *x = ((d[2] & 0x0F) << 8) | d[3], *y = ((d[4] & 0x0F) << 8) | d[5];
-  return true;
+  return 1;
 }

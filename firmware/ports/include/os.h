@@ -25,6 +25,7 @@ os_lock_t os_mutex_new(void);
 os_lock_t os_signal_new(void);
 bool os_take(os_lock_t l, int ms);
 void os_give(os_lock_t l);
+void os_lock_free(os_lock_t l);
 
 // Uma fila de itens do mesmo tamanho.
 typedef struct os_queue *os_queue_t;

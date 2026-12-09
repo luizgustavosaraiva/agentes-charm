@@ -10,7 +10,7 @@ boards=("$@")
 for b in "${boards[@]}"; do
   [ -f "boards/$b/sdkconfig.defaults" ] || { echo "placa desconhecida: $b" >&2; exit 1; }
   echo "== $b"
-  idf.py -B "build/$b" -D SDKCONFIG="build/$b/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;boards/$b/sdkconfig.defaults" build >"build/$b.log" 2>&1 \
+  idf.py -B "build/$b" -D SDKCONFIG="build/$b/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;boards/$b/sdkconfig.defaults" reconfigure build >"build/$b.log" 2>&1 \
     || { tail -40 "build/$b.log"; exit 1; }
   grep -q "AGBOARD=$b" "build/$b/agentes_gadget.bin" || { echo "o binário de $b não diz a placa certa" >&2; exit 1; }
   ls -la "build/$b/agentes_gadget.bin"

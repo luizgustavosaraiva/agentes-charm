@@ -1,6 +1,6 @@
 #include "link.h"
 
-#include "audio.h"
+#include "sound.h"
 #include "opus.h"
 
 #include <stdlib.h>
