@@ -80,31 +80,65 @@ function avatar(color: [string, string], n: number, blink = false, small = false
   return svg(`<g fill="${tones(color)[3]}">${buttons}</g>${front(color, n, X, Y, S, "corpo", blink, small)}`);
 }
 
-// Em perspectiva: visto um pouco de cima e da direita, com o topo, a lateral e os botões redondos em cima.
-// O corpo tem 46 × 46 × 14 mm; a profundidade vai para trás em projeção oblíqua.
+// Em perspectiva, como na foto do aparelho: visto um pouco de cima e da esquerda, com o topo, os três botões redondos e a
+// lateral esquerda (a USB-C e o furo do microfone). O corpo tem 46 × 46 × 26 mm; a profundidade vai para trás e para a
+// esquerda, em projeção oblíqua.
 function perspective(color: [string, string], n: number, blink = false) {
   const t = tones(color);
-  const S = 176, mm = S / 46, DEPTH = 14;
-  const ox = 0.62 * mm, oy = -0.42 * mm; // um milímetro para trás, na tela
-  const X = (V - S - DEPTH * ox) / 2, Y = (V - S - DEPTH * oy) / 2 + 10;
+  const S = 158, mm = S / 46, DEPTH = 26;
+  const ox = -0.5 * mm, oy = -0.42 * mm; // um milímetro para trás, na tela
+  const X = (V - S - DEPTH * ox) / 2 + 2, Y = (V - S - DEPTH * oy) / 2 + 6;
   const R = 5.8 * mm;
-  // A casca: cópias do contorno de trás para a frente. O degradê de cada cópia deixa o topo claro e a lateral funda.
+  // A silhueta do corpo: o contorno da frente repetido de trás para a frente.
   const layers: string[] = [];
-  for (let k = DEPTH * 4; k > 0; k--) {
-    const d = k / 4;
+  for (let k = DEPTH * 3; k >= 0; k--) {
+    const d = k / 3;
     layers.push(`<rect x="${f(X + d * ox)}" y="${f(Y + d * oy)}" width="${S}" height="${S}" rx="${f(R)}"/>`);
   }
-  const shell = `<linearGradient id="casca" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t[4]}"/><stop offset="0.07" stop-color="${t[3]}"/><stop offset="0.07" stop-color="${t[1]}"/><stop offset="1" stop-color="${t[0]}"/></linearGradient>`;
-  // Os botões: pílulas no topo, a meio caminho da profundidade, cada uma com 1,6 mm de altura.
-  const buttons: string[] = [];
-  for (const b of [-10, 0, 10]) {
-    for (let h = 0; h <= 1.6; h += 0.2) {
-      const top = h >= 1.6;
-      const u = X + S / 2 + (b - 3) * mm, v = 4.5; // começo do botão e a distância da frente, em mm
-      buttons.push(`<rect transform="matrix(1 0 ${f(ox / mm)} ${f(oy / mm)} ${f(u + v * ox)} ${f(Y + v * oy - h * mm)})" width="${f(6 * mm)}" height="${f(5 * mm)}" rx="${f(2.5 * mm)}" fill="${top ? t[4] : t[2]}"/>`);
+  // O topo e a lateral em dither, como a frente: em cada célula da tela, a cópia mais à frente que a cobre diz se ali é
+  // topo (claro, escurecendo para trás) ou lateral (escurecendo para baixo).
+  const inside = (px: number, py: number) => {
+    const qx = Math.min(Math.max(px, R), S - R), qy = Math.min(Math.max(py, R), S - R);
+    return px >= 0 && px <= S && py >= 0 && py <= S && (px - qx) ** 2 + (py - qy) ** 2 <= R * R;
+  };
+  const cell = S / n, cells: string[] = [];
+  const x0 = X + DEPTH * ox, y0 = Y + DEPTH * oy;
+  for (let j = 0; y0 + j * cell < Y + S; j++)
+    for (let i = 0; x0 + i * cell < X + S; i++) {
+      const cx = x0 + (i + 0.5) * cell, cy = y0 + (j + 0.5) * cell;
+      let d = -1;
+      for (let k = 0; k <= DEPTH * 3; k++) if (inside(cx - X - (k / 3) * ox, cy - Y - (k / 3) * oy)) { d = k / 3; break; }
+      if (d <= 0) continue; // fora do corpo, ou na frente (que tem o seu próprio desenho)
+      const u = cx - X - d * ox, y = cy - Y - d * oy;
+      const onTop = y < R * 0.9 && u > R * 0.3;
+      const level = onTop ? 0.98 - 0.22 * (d / DEPTH) : 0.72 - 0.5 * (y / S) - 0.08 * (d / DEPTH);
+      const k = Math.max(0, Math.min(4, level * 4)), lo = Math.floor(k);
+      const tone = Math.min(4, k - lo > BAYER[(i & 3) + (j & 3) * 4] ? lo + 1 : lo);
+      cells.push(`<rect x="${f(x0 + i * cell)}" y="${f(y0 + j * cell)}" width="${f(cell + 0.05)}" height="${f(cell + 0.05)}" fill="${t[tone]}"/>`);
     }
+  const shell = `<clipPath id="corpo">${layers.join("")}</clipPath>`;
+  const body = `<g clip-path="url(#corpo)" shape-rendering="crispEdges"><g fill="${t[2]}">${layers.join("")}</g>${cells.join("")}</g>`;
+  // Um ponto (u mm da esquerda da frente, v mm para trás, h mm acima do topo) na tela.
+  const at = (u: number, v: number, h: number) => [X + u * mm + v * ox, Y + v * oy - h * mm];
+  // Os botões: discos de 7 mm, 1,8 mm acima do topo, no meio da profundidade, a cada 11 mm.
+  const buttons: string[] = [];
+  const brx = 3.5 * mm, bry = 3.5 * mm * 0.42, bh = 1.8 * mm;
+  for (const b of [-11, 0, 11]) {
+    const [ex, ey] = at(23 + b, DEPTH / 2, 0);
+    buttons.push(
+      `<ellipse cx="${f(ex)}" cy="${f(ey)}" rx="${f(brx)}" ry="${f(bry)}" fill="${t[1]}"/>` +
+      `<rect x="${f(ex - brx)}" y="${f(ey - bh)}" width="${f(2 * brx)}" height="${f(bh)}" fill="${t[1]}"/>` +
+      `<ellipse cx="${f(ex)}" cy="${f(ey - bh)}" rx="${f(brx)}" ry="${f(bry)}" fill="${t[4]}"/>`,
+    );
   }
-  return svg(`<defs>${shell}</defs><g fill="url(#casca)">${layers.join("")}</g>${buttons.join("")}${front(color, n, X, Y, S, "frente", blink)}`);
+  // A lateral esquerda: o plano (v para trás, y para baixo) em u = 0.
+  const side = (v: number, y: number) => `matrix(${f(ox)} ${f(oy)} 0 ${mm} ${f(X + v * ox)} ${f(Y + y * mm + v * oy)})`;
+  const port =
+    `<rect transform="${side(DEPTH * 0.42, 24)}" width="3" height="10" rx="1.5" fill="${t[0]}"/>` +
+    `<rect transform="${side(DEPTH * 0.42 + 0.6, 17.5)}" width="1.6" height="1.6" rx="0.8" fill="${t[0]}"/>`;
+  // Um brilho fino na quina de cima da frente, onde a casca arredonda.
+  const edge = `<rect x="${f(X + R)}" y="${f(Y - 0.6)}" width="${f(S - 2 * R)}" height="1.6" fill="${t[4]}" opacity="0.8"/>`;
+  return svg(`<defs>${shell}</defs>${body}${port}${buttons.join("")}${front(color, n, X, Y, S, "frente", blink)}${edge}`);
 }
 
 mkdirSync(`${OUT}/png`, { recursive: true });
