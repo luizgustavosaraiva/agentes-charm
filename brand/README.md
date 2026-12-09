@@ -13,6 +13,14 @@ pintada com o dither dos agentes do agentes.chat. Dentro dela, como no aparelho,
 | [`avatar/png/`](avatar/png) | 16, 32, 48, 64, 128, 256, 512 e 1024 px, fundo transparente |
 | [`avatar/favicon.ico`](avatar/favicon.ico) | 16, 32 e 48 px |
 
+## O agente dentro do Charm
+
+Em [`avatar/dentro/`](avatar/dentro): a casca lisa, numa cor do agentes.chat (o degradê da cor, sem dither), e na tela
+o agente inteiro em dither, com o corpo de canto cortado e os olhos, como se tivesse entrado no aparelho. Tem a vista
+de frente (`charm.svg`), a perspectiva (`charm-3d.svg`), as duas piscando, as 8 cores (`cores/`) e PNG de 256 a 1024 px.
+
+## Tamanhos
+
 Nos PNGs pequenos o dither tem menos células, maiores, e em 32 px ou menos a moldura afina e a tela cresce, para os
 olhos não sumirem.
 Funciona no tema claro e no escuro.
