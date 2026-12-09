@@ -9,6 +9,14 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## Sem versão nova · 2026-12-09 · Testar a placa e o projeto aberto
+
+- **Ajustes › Testar a placa:** passa por tela, botões, toque, microfone, alto-falante e bateria, pedindo o que fazer
+  em cada um, e mostra o relatório (e uma linha `AUTOTESTE` no log). Separa defeito do aparelho de defeito do firmware.
+- **Testes sem lab:** um servidor de teste no repositório (`sim/fake-server.ts`) e o CI, que compila todas as placas e
+  roda o gadget virtual com o perfil de cada uma em toda PR.
+- **Para contribuir:** `CONTRIBUTING.md`, modelos de issue (placa nova, algo não funciona) e de PR. Licença MIT.
+
 ## 0.17.3 · 2026-12-09 · Núcleo separado e gadget virtual
 - O firmware virou um núcleo (`core/`, C puro) e portas (`ports/esp32`, `ports/sim`) atrás de um contrato
   (`ports/include/`); as placas são só pinos (`boards/<placa>/board.h`). Veja [ARQUITETURA.md](ARQUITETURA.md).

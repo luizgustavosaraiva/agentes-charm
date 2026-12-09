@@ -12,6 +12,7 @@ import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
+import { boardProfile } from "./profile";
 
 const here = import.meta.dir;
 const firmware = resolve(here, "../firmware");
@@ -28,24 +29,6 @@ const stateDir = resolve(arg("state", join(process.env.HOME ?? "/tmp", ".agentes
 // não pareia em produção por acaso.
 const server = arg("server", "http://127.0.0.1:3300") as string;
 
-// ---- o perfil da placa -----------------------------------------------------------------------------------------
-
-export function boardProfile(name: string) {
-  const file = join(firmware, "boards", name, "board.h");
-  if (!existsSync(file)) throw new Error(`placa desconhecida: ${name} (as pastas de firmware/boards)`);
-  const src = readFileSync(file, "utf8");
-  const def = (key: string) => src.match(new RegExp(`#define BOARD_${key}\\s+(.+?)\\s*(//.*)?$`, "m"))?.[1];
-  const num = (key: string) => Number(def(key) ?? "-1");
-  return {
-    name,
-    title: JSON.parse(def("TITLE") ?? `"${name}"`) as string,
-    touch: true,
-    plus: num("BTN_PLUS") >= 0,
-    pwr: num("BTN_PWR") >= 0 && num("PWR_USABLE") === 1,
-    w: num("LCD_W"),
-    h: num("LCD_H"),
-  };
-}
 const profile = boardProfile(boardName);
 const bootedAt = Date.now();
 

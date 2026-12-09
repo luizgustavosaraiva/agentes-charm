@@ -30,13 +30,23 @@ atualização.
 
 ## Testes
 
+Sem lab nem conta, contra o servidor de teste do repositório (`sim/fake-server.ts`, o que o CI roda em toda PR):
+
+```sh
+sim/build.sh
+bun sim/test.ts --fake --board spotpear-154-muma
+```
+
+Contra um servidor agentes.chat de verdade (o mesmo protocolo, os mesmos passos):
+
 ```sh
 AGSIM_VERSION=0.0.1 sim/build.sh
 bun sim/test.ts --board spotpear-154-muma --server http://127.0.0.1:3300 --login-file conta-de-teste.txt
 ```
 
 O arquivo de login tem as linhas `email:` e `senha:` de uma **conta de teste**: ela aprova o pareamento e pede a
-atualização, como uma pessoa no app. Os passos (`--only pair,talk,…` para escolher):
+atualização, como uma pessoa no app. No servidor de teste quem aprova é o próprio teste (`POST /_fake/approve`). Os
+passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 
 | Passo | O que confere |
 |---|---|
@@ -45,6 +55,7 @@ atualização, como uma pessoa no app. Os passos (`--only pair,talk,…` para es
 | `swipe-close` | deslizar para baixo fecha a resposta |
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
+| `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, bipe); confere a linha `AUTOTESTE` sem nenhuma falha |
 | `ota` | o app pede a atualização, o gadget baixa a imagem da sua placa, confere e grava, reinicia e volta |
 
 O teste só mexe no gadget que ele mesmo pareou (pelo id que o pareamento devolve) e o remove da conta no fim: a

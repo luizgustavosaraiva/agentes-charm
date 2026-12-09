@@ -14,7 +14,7 @@ typedef struct {
   uint8_t unused_anim;  // era a escolha da animação (0.15.0): fica para não mudar o tamanho do registro na NVS
 } settings_t;
 
-typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_UPDATE, SET_SHUTDOWN, SET_COUNT } setting_id_t;
+typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
 
 extern settings_t settings;
 
@@ -23,6 +23,6 @@ void settings_save(void);
 const char *settings_label(setting_id_t id);
 // Texto do valor atual, como "80%" ou "30 s".
 void settings_value_text(setting_id_t id, char *out, int size);
-// SET_WIFI, SET_SERVER, SET_UPDATE e SET_SHUTDOWN são ações (abre o modo de configuração), não um valor.
+// SET_WIFI, SET_SERVER, SET_UPDATE, SET_SELFTEST e SET_SHUTDOWN são ações (abre o modo de configuração), não um valor.
 // Passo para cima (+1) ou para baixo (-1), dentro dos limites.
 void settings_step(setting_id_t id, int dir);

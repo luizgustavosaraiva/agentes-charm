@@ -1,0 +1,30 @@
+name: Algo não funciona
+description: Um erro numa placa suportada ou no gadget virtual
+labels: [bug]
+body:
+  - type: input
+    id: placa
+    attributes:
+      label: Placa e versão
+      description: Por exemplo waveshare-154 com 0.17.3 (Ajustes › Atualizar mostra a versão)
+    validations:
+      required: true
+  - type: textarea
+    id: oque
+    attributes:
+      label: O que aconteceu
+      description: O que você fez, o que esperava e o que a tela mostrou
+    validations:
+      required: true
+  - type: textarea
+    id: autoteste
+    attributes:
+      label: Relatório do autoteste
+      description: A linha "AUTOTESTE ..." de Ajustes › Testar a placa (do log serial ou uma foto da tela)
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log serial
+      description: Tire rede, senha, IP e chaves antes de colar
+      render: text

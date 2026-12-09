@@ -10,6 +10,8 @@
 // tela mostram. As telas de cada passo ficam em --out (padrão: sim/out/<placa>/).
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { startFakeServer } from "./fake-server";
+import { boardProfile } from "./profile";
 
 const here = import.meta.dir;
 function arg(name: string, fallback?: string) {
@@ -17,7 +19,14 @@ function arg(name: string, fallback?: string) {
   return i > 0 ? process.argv[i + 1] : fallback;
 }
 const board = arg("board", "waveshare-154") as string;
-const server = (arg("server", "http://127.0.0.1:3300") as string).replace(/\/+$/, "");
+const profile = boardProfile(board);
+// --fake: o servidor de teste deste repositório, sem lab nem conta (o CI e as PRs de placa nova usam este).
+const fake = process.argv.includes("--fake");
+const fakePort = Number(arg("fake-port", "3390"));
+if (fake) startFakeServer(fakePort);
+const server = fake
+  ? `http://127.0.0.1:${fakePort}`
+  : (arg("server", "http://127.0.0.1:3300") as string).replace(/\/+$/, "");
 const loginFile = arg("login-file");
 const agentName = arg("agent", "Lodi") as string;
 const keptName = arg("kept");
@@ -96,6 +105,7 @@ let orgId = "";
 // pessoa pode ter aparelhos de verdade, e uma atualização numa placa real só acontece pelo clique dela.
 let gadgetId = "";
 async function login() {
+  if (fake) return "servidor de teste";
   if (!loginFile) throw new Error("--login-file: a conta de teste que aprova o pareamento");
   const text = readFileSync(loginFile, "utf8");
   const email = text.match(/^email:\s*(.+)$/m)?.[1]?.trim();
@@ -185,16 +195,20 @@ try {
     const body = JSON.parse(ex.body);
     const code = body.userCode ?? body.user_code;
     await shot("1-codigo");
-    const paired = (await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(code)}/confirm`)) as {
-      id: string;
-    };
-    gadgetId = paired.id;
+    if (fake) {
+      await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: code }) });
+    } else {
+      const paired = (await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(code)}/confirm`)) as {
+        id: string;
+      };
+      gadgetId = paired.id;
+    }
     const ready = await until("o gadget entrar no workspace", 30000, async () =>
       (await frames()).find((f) => f.frame.type === "ready"),
     );
     await sleep(1500);
     await shot("2-pareado");
-    return `código ${code} aceito em ${org}; ${ready.frame.agents.length} agentes, sobe em ${ready.frame.listen?.join(",") || "pcm"}`;
+    return `código ${code} aceito (${org}); ${ready.frame.agents.length} agentes, sobe em ${ready.frame.listen?.join(",") || "pcm"}`;
   });
 
   await step("talk", async () => {
@@ -265,7 +279,77 @@ try {
     return `caiu e voltou em ${((back.at - since) / 1000).toFixed(1)} s`;
   });
 
+  // O autoteste da placa (Ajustes › Testar a placa), o mesmo que a pessoa roda no aparelho: aqui o teste faz o que a
+  // tela pede e confere que cada parte do perfil respondeu.
+  await step("selftest", async () => {
+    const since = Date.now();
+    const asked = (title: string) =>
+      until(`a tela pedir "${title}"`, 15000, async () =>
+        (await notes()).find((n) => n.at >= since && n.text.includes(`autoteste: ${title}`)),
+      );
+    const tap = () => swipe(120, 140, 120, 140, 60);
+    // O relógio segurado abre os Ajustes.
+    await api("/api/touch", { down: true, x: 40, y: 20 });
+    await sleep(2200);
+    await api("/api/touch", { down: false, x: 40, y: 20 });
+    await until("abrir os Ajustes", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("Ajustes")) ?? true,
+    );
+    // Desce até o fim (o último, "Desligar agora", trava a lista) e sobe um: não depende de contar os itens.
+    for (let i = 0; i < 14; i++) await swipe(120, 70, 120, 200, 200);
+    await swipe(120, 200, 120, 70, 200);
+    await shot("9-ajustes-testar");
+    await tap();
+    await asked("Vermelho, verde, azul, branco?");
+    await tap();
+    await asked("Aperte BOOT");
+    await pressBoot(120);
+    if (profile.plus) {
+      await asked("Aperte +");
+      await api("/api/button", { button: 1, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button: 1, pressed: false });
+    }
+    if (profile.pwr) {
+      await asked("Aperte PWR");
+      await api("/api/button", { button: 2, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button: 2, pressed: false });
+    }
+    await asked("Toque na tela");
+    await tap();
+    await asked("Deslize para a esquerda");
+    await swipe(200, 120, 40, 120);
+    await asked("Fale por 2 segundos");
+    await api("/api/mic", { wav: pergunta });
+    await asked("Ouviu o bipe?");
+    await tap();
+    const report = await until("o relatório", 15000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("AUTOTESTE ")),
+    );
+    await shot("9-relatorio-autoteste");
+    await tap();
+    const line = report.text.slice(report.text.indexOf("AUTOTESTE "));
+    if (line.includes("FALHOU")) throw new Error(line);
+    return line.replace(/^AUTOTESTE /, "");
+  });
+
   await step("ota", async () => {
+    if (fake) {
+      const since = Date.now();
+      const before = ((await api("/api/state")) as { pid: number }).pid;
+      await fetch(`${server}/_fake/update`, { method: "POST", body: JSON.stringify({ version: "99.0.0", board }) });
+      const got = await until("baixar e gravar a imagem", 60000, async () =>
+        (await notes()).find((n) => n.at >= since && n.kind === "event" && n.text.startsWith("ota ")),
+      );
+      await until("reiniciar e voltar", 60000, async () => {
+        const st = (await fetch(`${sim}/api/state`).then((r) => r.json()).catch(() => null)) as { pid: number } | null;
+        if (!st || st.pid === before) return undefined;
+        return ((await frames().catch(() => [])) as Frame[]).find((x) => x.frame.type === "ready") ? st : undefined;
+      });
+      await shot("8-depois-da-atualizacao");
+      return `99.0.0: ${got.text.slice(4)} bytes gravados, reiniciou (processo novo) e voltou`;
+    }
     const { gadgets, firmware } = (await app("GET", `/organizations/${orgId}/gadgets`)) as {
       gadgets: { id: string; firmware: string; board?: string }[];
       firmware: Record<string, any>;

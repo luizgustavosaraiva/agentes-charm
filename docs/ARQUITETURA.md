@@ -53,8 +53,10 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
    mais curto de uma porta completa.
 4. Rode o gadget virtual com o perfil da placa (`bun sim/host.ts --board <placa>`): o simulador lê o mesmo
    `boards/<placa>/board.h`, então as telas e os botões já aparecem como na placa. Depois os testes
-   (`bun sim/test.ts --board <placa> …`).
-5. Na placa: as regras de `docs/PLACAS.md` (toque primeiro, backup da flash antes de gravar, o que testar).
+   (`bun sim/test.ts --fake --board <placa>`).
+5. Na placa: as regras de `docs/PLACAS.md` (toque primeiro, backup da flash antes de gravar) e o autoteste (Ajustes ›
+   Testar a placa). Uma parte que passa no simulador e falha no autoteste é pino ou chip, não o núcleo. O passo a passo
+   para quem traz uma placa: `CONTRIBUTING.md`.
 
 ## De onde veio a ideia
 

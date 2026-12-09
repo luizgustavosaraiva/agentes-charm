@@ -7,8 +7,13 @@ fw="$here/../firmware"
 out="$fw/build/sim"
 mkdir -p "$out"
 "$fw/tools/check_core.sh" >/dev/null
-cjson="$(dirname "$(find "$fw/managed_components" -name cJSON.c | head -1)")"
-[ -n "$cjson" ] || { echo "falta o cJSON: compile o firmware uma vez (tools/build.sh) para baixar os componentes" >&2; exit 1; }
+# O cJSON: o mesmo que o firmware usa (managed_components, depois de tools/build.sh); sem ele, a mesma versão do
+# repositório do autor (o CI do simulador não instala o ESP-IDF).
+cjson="$(dirname "$(find "$fw/managed_components" -name cJSON.c 2>/dev/null | head -1)" 2>/dev/null || true)"
+if [ ! -f "$cjson/cJSON.c" ]; then
+  cjson="$out/cjson"
+  [ -f "$cjson/cJSON.c" ] || git -c advice.detachedHead=false clone -q --depth 1 -b v1.7.19 https://github.com/DaveGamble/cJSON "$cjson"
+fi
 # AGSIM_VERSION=0.1.0 faz o aparelho virtual se dizer de uma versão antiga: o servidor oferece a atualização.
 version=()
 [ -n "${AGSIM_VERSION:-}" ] && version=("-DGADGET_FIRMWARE=\"$AGSIM_VERSION\"")

@@ -1,0 +1,36 @@
+name: Placa nova
+description: Pedir suporte a uma placa que ainda não funciona
+labels: [placa-nova]
+body:
+  - type: input
+    id: nome
+    attributes:
+      label: Placa
+      description: Fabricante e modelo
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Onde comprar
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: O que ela tem
+      description: Processador, tela (tamanho e chip), toque, botões, microfone, alto-falante e codec, bateria
+    validations:
+      required: true
+  - type: textarea
+    id: esquema
+    attributes:
+      label: Esquemático ou fotos
+      description: Link do esquemático, ou fotos nítidas dos dois lados da placa
+  - type: checkboxes
+    id: ajuda
+    attributes:
+      label: Você pode ajudar?
+      options:
+        - label: Tenho a placa e posso rodar o autoteste
+        - label: Quero abrir a PR do suporte

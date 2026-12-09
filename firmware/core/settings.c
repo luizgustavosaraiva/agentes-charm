@@ -42,7 +42,7 @@ void settings_save(void) {
 }
 
 const char *settings_label(setting_id_t id) {
-  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Falar respostas", "Atualizar", "Desligar agora"};
+  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Falar respostas", "Atualizar", "Testar a placa", "Desligar agora"};
   return id < SET_COUNT ? labels[id] : "";
 }
 
@@ -72,6 +72,7 @@ void settings_value_text(setting_id_t id, char *out, int size) {
       if (update_pending()) snprintf(out, size, "%s nova", update_pending());
       else snprintf(out, size, "versão " GADGET_FIRMWARE);
       break;
+    case SET_SELFTEST: snprintf(out, size, "%s", ""); break;
     case SET_SHUTDOWN: snprintf(out, size, "%s", board()->pwr ? "ou segure PWR" : ""); break;
     default: out[0] = 0;
   }

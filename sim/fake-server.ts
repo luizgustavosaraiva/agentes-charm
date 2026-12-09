@@ -1,0 +1,181 @@
+// Um servidor agentes.chat de mentira, só com o que o gadget usa: pareamento, a conversa por WebSocket e a
+// atualização. Para os testes rodarem sem o lab nem conta (no CI, numa PR de placa nova). O protocolo é o do
+// servidor de verdade (apps/server/src/realtime/gadgets.ts no agentes.chat); os mesmos testes rodam contra os dois.
+//
+//   bun sim/fake-server.ts [--port 3390]
+//
+// Controle para os testes (só neste servidor): POST /_fake/approve {userCode}, POST /_fake/update {version},
+// GET /_fake/state. Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
+import { createHash } from "node:crypto";
+
+export const FAKE_AGENTS = [
+  {
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "Lodi",
+    color: "sky",
+    gradient: ["#3FB8C9", "#127A8C"],
+    eyes: "round",
+    accessory: "headphones",
+    rightHand: true,
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000002",
+    name: "Sem IA",
+    color: "violet",
+    gradient: ["#7C6CF0", "#4433B0"],
+    eyes: "round",
+    accessory: "none",
+    rightHand: false,
+    noAi: "Sem IA · conecte uma no app",
+  },
+];
+export const FAKE_HEARD = "Oi, me responde só com a palavra banana, por favor.";
+export const FAKE_REPLY = "banana";
+
+type Socket = { send(data: string | Uint8Array): void; data: { token?: string; agentId?: string; talkBytes: number } };
+
+export function startFakeServer(port: number) {
+  const pairs = new Map<string, { userCode: string; approved: boolean; board: string; model: string }>();
+  const tokens = new Map<string, { board: string; firmware: string; gadgetId: string }>();
+  const sockets = new Set<Socket>();
+  let firmware: { version: string; bytes: Uint8Array; board: string } | null = null;
+  let seq = 0;
+
+  const send = (ws: Socket, frame: Record<string, unknown>) => ws.send(JSON.stringify(frame));
+  const tokenOf = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+
+  // Uma "fala" de 600 ms: um tom, para o gadget tocar alguma coisa.
+  const tone = () => {
+    const pcm = new Int16Array(16000 * 0.6);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(4000 * Math.sin((2 * Math.PI * 440 * i) / 16000));
+    return new Uint8Array(pcm.buffer);
+  };
+
+  const reply = async (ws: Socket, agentId: string) => {
+    const agent = FAKE_AGENTS.find((a) => a.id === agentId);
+    if (!agent) return;
+    if (agent.noAi) {
+      send(ws, { type: "failed", agentId, title: "Sem IA", text: "Ainda não consigo responder: não tenho uma IA conectada." });
+      send(ws, { type: "agent", agentId, state: "idle" });
+      return;
+    }
+    send(ws, { type: "heard", agentId, text: FAKE_HEARD });
+    send(ws, { type: "agent", agentId, state: "thinking" });
+    await Bun.sleep(300);
+    const audio = tone();
+    send(ws, { type: "reply", agentId, kind: "reply", text: FAKE_REPLY, audio: audio.byteLength, rate: 16000 });
+    for (let i = 0; i < audio.byteLength; i += 4096) ws.send(audio.subarray(i, i + 4096));
+    send(ws, { type: "reply.end", agentId });
+    send(ws, { type: "agent", agentId, state: "idle" });
+  };
+
+  const server = Bun.serve<Socket["data"]>({
+    port,
+    hostname: "127.0.0.1",
+    async fetch(req, srv) {
+      const url = new URL(req.url);
+      const body = async () => (await req.json().catch(() => ({}))) as Record<string, string>;
+      switch (`${req.method} ${url.pathname}`) {
+        case "GET /api/gadgets/connect":
+          return srv.upgrade(req, { data: { talkBytes: 0 } }) ? undefined : new Response(null, { status: 400 });
+        case "POST /api/gadgets/pair": {
+          const b = await body();
+          const deviceCode = crypto.randomUUID();
+          const userCode = `T${String(++seq).padStart(5, "0")}`;
+          pairs.set(deviceCode, { userCode, approved: false, board: url.searchParams.get("board") ?? "", model: b.model ?? "" });
+          return Response.json({
+            deviceCode,
+            userCode,
+            verificationUrl: `http://127.0.0.1:${port}/g/${userCode}`,
+            expiresIn: 600,
+            interval: 1,
+          });
+        }
+        case "POST /api/gadgets/pair/token": {
+          const deviceCode = (await body()).deviceCode ?? "";
+          const pair = pairs.get(deviceCode);
+          if (!pair) return Response.json({ error: "expired_token" }, { status: 400 });
+          if (!pair.approved) return Response.json({ error: "authorization_pending" }, { status: 400 });
+          pairs.delete(deviceCode);
+          const token = `agg_fake_${crypto.randomUUID()}`;
+          tokens.set(token, { board: "", firmware: "", gadgetId: crypto.randomUUID() });
+          return Response.json({ token, org: { id: "00000000-0000-4000-8000-0000000000aa", name: "Workspace de teste" } });
+        }
+        case "GET /api/gadgets/firmware": {
+          if (!tokens.has(tokenOf(req))) return new Response(null, { status: 401 });
+          const board = url.searchParams.get("board") ?? "";
+          if (!firmware || firmware.board !== board) return new Response(null, { status: 204 });
+          const sha256 = createHash("sha256").update(firmware.bytes).digest("hex");
+          return Response.json({ version: firmware.version, size: firmware.bytes.byteLength, sha256, notes: "Teste" });
+        }
+        case "GET /api/gadgets/firmware/file":
+          if (!tokens.has(tokenOf(req))) return new Response(null, { status: 401 });
+          if (!firmware || firmware.board !== url.searchParams.get("board")) return new Response(null, { status: 404 });
+          return new Response(firmware.bytes);
+        case "POST /_fake/approve": {
+          const { userCode } = await body();
+          const pair = [...pairs.values()].find((p) => p.userCode === userCode);
+          if (!pair) return new Response("código desconhecido", { status: 404 });
+          pair.approved = true;
+          return Response.json({ ok: true });
+        }
+        case "POST /_fake/update": {
+          // Uma imagem "nova" para a placa pedida: só o que o gadget confere (o nome da placa dentro, o tamanho e o
+          // SHA-256). A tela do gadget nunca a executa no simulador.
+          const { version, board } = await body();
+          const filler = new Uint8Array(64 * 1024).map((_, i) => (i * 31) & 255);
+          const tag = new TextEncoder().encode(`AGBOARD=${board}\0`);
+          firmware = { version, board, bytes: new Uint8Array([...filler, ...tag, ...filler]) };
+          for (const ws of sockets) send(ws, { type: "update", version });
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "GET /_fake/state":
+          return Response.json({ pairs: pairs.size, gadgets: tokens.size, online: sockets.size });
+      }
+      return new Response("não existe no servidor de teste", { status: 404 });
+    },
+    websocket: {
+      open(ws) {
+        sockets.add(ws as unknown as Socket);
+      },
+      close(ws) {
+        sockets.delete(ws as unknown as Socket);
+      },
+      message(raw, message) {
+        const ws = raw as unknown as Socket;
+        if (typeof message !== "string") {
+          ws.data.talkBytes += message.byteLength;
+          return;
+        }
+        const f = JSON.parse(message) as Record<string, string>;
+        if (f.type === "hello") {
+          if (!tokens.has(f.token ?? "")) {
+            send(ws, { type: "error", code: "unauthorized", message: "Gadget desconhecido" });
+            return;
+          }
+          ws.data.token = f.token;
+          send(ws, {
+            type: "ready",
+            person: "Pessoa de teste",
+            org: "Workspace de teste",
+            agents: FAKE_AGENTS,
+            listen: ["opus"],
+          });
+        } else if (f.type === "select") ws.data.agentId = f.agentId;
+        else if (f.type === "talk.start") ws.data.talkBytes = 0;
+        else if (f.type === "talk.end" && ws.data.agentId) {
+          send(ws, { type: "sent", agentId: ws.data.agentId });
+          void reply(ws, ws.data.agentId);
+        } else if (f.type === "ping") send(ws, { type: "pong" });
+      },
+    },
+  });
+  return server;
+}
+
+if (import.meta.main) {
+  const i = process.argv.indexOf("--port");
+  const port = i > 0 ? Number(process.argv[i + 1]) : 3390;
+  startFakeServer(port);
+  console.log(`servidor de teste em http://127.0.0.1:${port}`);
+}

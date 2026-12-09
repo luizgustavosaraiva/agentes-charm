@@ -1,0 +1,51 @@
+# Toda PR: o núcleo continua sem nada de placa, todas as placas compilam e o gadget virtual passa nos testes de cada
+# perfil, contra o servidor de teste do repositório (sem lab, sem conta, sem rede além do GitHub).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  boards:
+    name: Placas
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar todas as placas
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          IDF_EXPORT="$IDF_PATH/export.sh" firmware/tools/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware/build/*/agentes_gadget.bin
+
+  simulator:
+    name: Gadget virtual
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Dependências
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libopus-dev
+      - name: Núcleo sem nada de placa
+        run: firmware/tools/check_core.sh
+      - name: Compilar o simulador
+        run: sim/build.sh
+      - name: Testes de cada placa
+        run: |
+          for b in $(ls firmware/boards); do
+            bun sim/test.ts --fake --board "$b" --out "sim/out/$b"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: sim/out/

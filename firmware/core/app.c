@@ -560,7 +560,7 @@ static void decision_talk(bool by_touch) {
   talk_by(by_touch);
 }
 
-typedef enum { OPEN_NOTHING, OPEN_WIFI, OPEN_PAIRING, OPEN_UPDATE, OPEN_SHUTDOWN } settings_exit_t;
+typedef enum { OPEN_NOTHING, OPEN_WIFI, OPEN_PAIRING, OPEN_UPDATE, OPEN_SELFTEST, OPEN_SHUTDOWN } settings_exit_t;
 
 static void settings_changed(int sel) {
   if (sel == SET_VOLUME) {
@@ -605,7 +605,7 @@ static bool wants_back(int ms) {
   return g == TOUCH_NONE && e.pressed && e.button == BTN_PWR;
 }
 
-static bool is_action(int sel) { return sel == SET_WIFI || sel == SET_SERVER || sel == SET_UPDATE || sel == SET_SHUTDOWN; }
+static bool is_action(int sel) { return sel == SET_WIFI || sel == SET_SERVER || sel == SET_UPDATE || sel == SET_SELFTEST || sel == SET_SHUTDOWN; }
 
 // Ajustes. Botões: PLUS desce, BOOT entra, PWR sai. Toque: deslizar para baixo desce e para cima sobe, tocar entra,
 // deslizar para a direita sai; editando, direita aumenta e esquerda diminui, dois toques ou segurar salva.
@@ -646,7 +646,9 @@ static settings_exit_t settings_screen(void) {
             continue;
           }
         }
-        open = sel == SET_WIFI ? OPEN_WIFI : sel == SET_SERVER ? OPEN_PAIRING : sel == SET_UPDATE ? OPEN_UPDATE : OPEN_SHUTDOWN;
+        open = sel == SET_WIFI ? OPEN_WIFI : sel == SET_SERVER ? OPEN_PAIRING : sel == SET_UPDATE ? OPEN_UPDATE
+               : sel == SET_SELFTEST ? OPEN_SELFTEST
+                                     : OPEN_SHUTDOWN;
         break;
       } else if (enter) editing = true;
       else if (leave) break;
@@ -670,6 +672,134 @@ static settings_exit_t settings_screen(void) {
   LOGI(TAG, "ajustes salvos");
   if (open == OPEN_NOTHING) show_home();
   return open;
+}
+
+// ---- Testar a placa ---------------------------------------------------
+// Separa defeito de firmware de defeito do aparelho: cada parte da placa é testada por si, com a pessoa confirmando o
+// que só ela vê ou ouve. O relatório fica na tela e sai no log numa linha só ("AUTOTESTE ..."), para ir na PR de uma
+// placa nova (CONTRIBUTING.md). Roda igual no simulador, que o confere a cada PR.
+
+typedef enum { ST_SKIP, ST_OK, ST_FAIL } st_result_t;
+
+// Uma pergunta de sim ou não: toque ou BOOT = sim; deslize para o lado ou "+" = não. Sem resposta em 15 s: não.
+static st_result_t st_ask(const char *title, const char *detail) {
+  LOGI(TAG, "autoteste: %s", title);
+  ui_draw_message(fb, title, detail);
+  display_flush(fb);
+  int64_t until = now_ms() + 15000;
+  while (now_ms() < until) {
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 500)) continue;
+    if (g == TOUCH_TAP || (g == TOUCH_NONE && e.pressed && e.button == BTN_BOOT)) return ST_OK;
+    if (g == TOUCH_LEFT || g == TOUCH_RIGHT || (g == TOUCH_NONE && e.pressed && e.button == BTN_PLUS)) return ST_FAIL;
+  }
+  return ST_FAIL;
+}
+
+// Espera um gesto ou um botão pedido (o resto é ignorado), até 10 s.
+static st_result_t st_wait(const char *title, const char *detail, touch_gesture_t want_g, int want_b) {
+  LOGI(TAG, "autoteste: %s", title);
+  ui_draw_message(fb, title, detail);
+  display_flush(fb);
+  int64_t until = now_ms() + 10000;
+  while (now_ms() < until) {
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 500)) continue;
+    if (want_g != TOUCH_NONE && g == want_g) return ST_OK;
+    if (want_b >= 0 && g == TOUCH_NONE && e.pressed && (int)e.button == want_b) return ST_OK;
+  }
+  return ST_FAIL;
+}
+
+static const char *st_mark(st_result_t r) { return r == ST_OK ? "ok" : r == ST_FAIL ? "FALHOU" : "-"; }
+
+static void selftest(void) {
+  const board_info_t *b = board();
+  st_result_t screen, tap = ST_SKIP, swipe = ST_SKIP, boot, plus = ST_SKIP, pwr = ST_SKIP, mic, speaker;
+  touch_set_hold_ms(700);
+  LOGI(TAG, "autoteste: começou (%s)", b->name);
+
+  // Tela: as quatro cores cheias, depois a pergunta.
+  static const uint16_t colors[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
+  for (int i = 0; i < 4; i++) {
+    fill_rect(fb, 0, 0, SCREEN_W, SCREEN_H, colors[i]);
+    display_flush(fb);
+    os_delay_ms(700);
+  }
+  screen = st_ask("Vermelho, verde, azul, branco?", b->touch ? "Toque = sim · deslize = não" : "BOOT = sim · + = não");
+
+  // Botões e toque: a pessoa faz o que a tela pede.
+  boot = st_wait("Aperte BOOT", "o botão de falar", TOUCH_NONE, BTN_BOOT);
+  if (b->plus) plus = st_wait("Aperte +", "o botão dos Ajustes", TOUCH_NONE, BTN_PLUS);
+  if (b->pwr) pwr = st_wait("Aperte PWR", "um toque rápido, sem segurar", TOUCH_NONE, BTN_PWR);
+  if (b->touch) {
+    tap = st_wait("Toque na tela", "um toque rápido", TOUCH_TAP, -1);
+    swipe = st_wait("Deslize para a esquerda", "o dedo de um lado ao outro", TOUCH_LEFT, -1);
+  }
+
+  // Microfone: 2 s de fala; passa quando o pico sai do ruído.
+  LOGI(TAG, "autoteste: Fale por 2 segundos");
+  ui_draw_message(fb, "Fale por 2 segundos", "o microfone está ouvindo");
+  display_flush(fb);
+  int frames = AUDIO_RATE * 2;
+  int16_t *rec = os_big_alloc(frames * sizeof(int16_t));
+  int peak = 0;
+  if (rec) {
+    audio_read(rec, frames);
+    for (int i = 0; i < frames; i++) {
+      int v = rec[i] < 0 ? -rec[i] : rec[i];
+      if (v > peak) peak = v;
+    }
+    os_big_free(rec);
+  }
+  mic = peak > 1500 ? ST_OK : ST_FAIL;
+
+  // Alto-falante: um bipe, depois a pergunta.
+  ui_draw_message(fb, "Ouça o bipe", NULL);
+  display_flush(fb);
+  beep(660, 600);
+  speaker = st_ask("Ouviu o bipe?", b->touch ? "Toque = sim · deslize = não" : "BOOT = sim · + = não");
+
+  power_update();
+  power_t p = power_get();
+  char battery[48];
+  if (p.battery) snprintf(battery, sizeof battery, "%u mV, %u%%%s", p.mv, p.percent, p.usb ? ", no USB" : "");
+  else snprintf(battery, sizeof battery, "sem bateria%s", p.usb ? ", no USB" : "");
+
+  LOGI(TAG, "AUTOTESTE placa=%s firmware=%s tela=%s boot=%s mais=%s pwr=%s toque=%s deslize=%s microfone=%s(pico %d) "
+            "alto-falante=%s bateria=%s",
+       b->name, GADGET_FIRMWARE, st_mark(screen), st_mark(boot), st_mark(plus), st_mark(pwr), st_mark(tap),
+       st_mark(swipe), st_mark(mic), peak, st_mark(speaker), battery);
+
+  // O relatório: só o que a placa tem. Rola com deslizar ou "+"; toque, BOOT ou PWR sai.
+  char mic_text[24];
+  snprintf(mic_text, sizeof mic_text, "%s (pico %d)", st_mark(mic), peak);
+  const char *all_labels[] = {"Tela", "BOOT", "+", "PWR", "Toque", "Deslizar", "Microfone", "Alto-falante", "Bateria"};
+  const st_result_t all[] = {screen, boot, plus, pwr, tap, swipe, ST_OK, speaker, ST_OK};
+  const char *labels[9], *values[9];
+  int n = 0;
+  for (int i = 0; i < 9; i++) {
+    if (all[i] == ST_SKIP) continue;
+    labels[n] = all_labels[i];
+    values[n] = i == 6 ? mic_text : i == 8 ? battery : st_mark(all[i]);
+    n++;
+  }
+  int sel = 0;
+  int64_t until = now_ms() + 120000;
+  while (now_ms() < until) {
+    ui_draw_menu(fb, "Teste da placa", labels, values, n, sel, b->touch ? "deslize rola · toque sai" : "+ rola · BOOT sai");
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) continue;
+    if (g == TOUCH_DOWN || (g == TOUCH_NONE && e.pressed && e.button == BTN_PLUS)) sel = (sel + 1) % n;
+    else if (g == TOUCH_UP) sel = sel > 0 ? sel - 1 : 0;
+    else if (g != TOUCH_NONE || e.pressed) break;
+  }
+  touch_set_hold_ms(home_hold_ms());
+  show_home();
 }
 
 static void wifi_setup_mode(void);
@@ -1492,6 +1622,7 @@ void app_run(void) {
       if (open == OPEN_WIFI) wifi_menu();
       if (open == OPEN_PAIRING) pairing_then_connect();
       if (open == OPEN_UPDATE) update_flow(false);
+      if (open == OPEN_SELFTEST) selftest();
       if (open == OPEN_SHUTDOWN) power_off("Pelos Ajustes");
       last_activity = now_ms();
       continue;
