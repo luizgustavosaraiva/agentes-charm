@@ -205,6 +205,7 @@ async function timeline(since: number) {
   return `${line} (ms)`;
 }
 
+const FAKE_AGENTS_ID = "00000000-0000-4000-8000-000000000001";
 const pergunta = join(here, "fixtures", "pergunta.wav");
 
 mkdirSync(out, { recursive: true });
@@ -545,6 +546,183 @@ try {
     const line = report.text.slice(report.text.indexOf("AUTOTESTE "));
     if (line.includes("FALHOU")) throw new Error(line);
     return line.replace(/^AUTOTESTE /, "");
+  });
+
+  await step("decisions", async () => {
+    // Os pedidos do contrato decisions2, um caso por layout: a tela de cada um (capturas decisoes-*.png) e a resposta
+    // que o Charm manda ao servidor. O servidor falso manda os frames; o de verdade só os que a conta gera.
+    if (!fake) return "só no servidor falso (ele manda qualquer frame do contrato)";
+    const get = async () => (await (await fetch(`${server}/_fake/state`)).json()) as { features: string[]; decides: Record<string, any>[] };
+    if (!(await get()).features.includes("decisions2"))
+      throw new Error(`o hello não anuncia "decisions2" (anunciou: ${(await get()).features.join(",")})`);
+    const sky = { color: "sky", gradient: ["#3FB8C9", "#127A8C"], eyes: "round", accessory: "headset" };
+    const violet = { color: "violet", gradient: ["#7C6CF0", "#4433B0"], eyes: "happy", accessory: "crown" };
+    await swipe(120, 60, 120, 210, 300);  // fecha o que estiver aberto
+    await sleep(400);
+
+    const offer = async (frame: Record<string, unknown>) => {
+      const r = (await (await fetch(`${server}/_fake/decision`, { method: "POST", body: JSON.stringify(frame) })).json()) as { id: string };
+      await sleep(900);  // a tela abre sozinha
+      return r.id;
+    };
+    const answerOf = async (id: string, ms = 5000) =>
+      until(`a resposta ao pedido ${id}`, ms, async () => (await get()).decides.find((d) => d.id === id));
+    const noAnswer = async (id: string) => {
+      await sleep(700);
+      if ((await get()).decides.some((d) => d.id === id)) throw new Error(`o Charm respondeu ao pedido ${id} antes da hora`);
+    };
+    const tap = (x: number, y: number) => swipe(x, y, x, y, 60);
+    const press = async (button: number) => {
+      await api("/api/button", { button, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button, pressed: false });
+      await sleep(400);
+    };
+    // BOOT confirma onde há botões; a tela, onde só há toque. `touch`: onde tocar.
+    const confirm = (touch: [number, number]) => (profile.plus ? press(0) : tap(...touch));
+    const expectAnswer = (got: Record<string, any>, want: Record<string, unknown>) => {
+      for (const [k, v] of Object.entries(want))
+        if (JSON.stringify(got[k]) !== JSON.stringify(v)) throw new Error(`resposta ${JSON.stringify(got)}, esperava ${k}=${JSON.stringify(v)}`);
+    };
+    // Passa o texto página por página até o aceitar valer, com uma captura de cada. Devolve quantas páginas leu. Onde há
+    // botões, BOOT avança e na última aceita; na placa só de toque, o aceitar tocado antes da hora não responde.
+    const readThrough = async (id: string, name: string) => {
+      let pages = 1;
+      if (profile.plus) {
+        for (let i = 0; i < 30 && !(await get()).decides.some((d) => d.id === id); i++) {
+          if (i > 0) await shot(`${name}-${i + 1}`);
+          await press(0);
+          pages = i + 1;
+        }
+      } else {
+        await tap(176, 192);  // aceitar sem ter lido: a tela diz para ler até o fim
+        await noAnswer(id);
+        await shot(`${name}-bloqueado`);
+        for (let i = 0; i < 30 && !(await get()).decides.some((d) => d.id === id); i++) {
+          await tap(120, 110);
+          await shot(`${name}-${i + 2}`);
+          pages = i + 2;
+          await tap(176, 192);
+          await sleep(300);
+        }
+      }
+      return pages;
+    };
+    const done: string[] = [];
+    const finish = async (name: string, id: string, want: Record<string, unknown>) => {
+      expectAnswer(await answerOf(id), want);
+      done.push(name);
+      await sleep(500);
+    };
+
+    // 1. Aprovação simples (frame de sempre, com os campos novos ausentes) respondida pelo toque, nas duas placas.
+    let id = await offer({ kind: "approval", title: "Enviar o relatório semanal?", detail: "Vai para a equipe de vendas hoje, às 9h, com os números fechados de ontem.", yes: "Enviar", no: "Agora não" });
+    await shot("decisoes-1-simples");
+    await tap(176, 192);
+    await finish("simples", id, { answer: "yes" });
+
+    // 2. Comando curto: o comando literal na tela, onde roda, e uma página só (o aceitar já vale).
+    id = await offer({ kind: "approval", title: "Rodar este comando?", detail: "Para conferir a correção das vendas.", yes: "Rodar", no: "Recusar", where: "no computador Mesa · ~/projeto", body: "bun test --filter vendas" });
+    await shot("decisoes-2-comando-curto");
+    await confirm([176, 192]);
+    await finish("comando curto", id, { answer: "yes" });
+
+    // 3. Comando longo: várias páginas; aceitar só depois da última.
+    const script = [
+      "set -euo pipefail",
+      "cd ~/projeto/loja",
+      "git fetch origin main",
+      "git checkout -B release origin/main",
+      "bun install --frozen-lockfile",
+      "bun run lint && bun run typecheck",
+      "bun test --coverage --timeout 20000",
+      "bun run build --minify --sourcemap",
+      "tar czf /tmp/loja-$(date +%F).tgz dist",
+      "scp /tmp/loja-*.tgz deploy@staging.exemplo.com:/srv/loja/",
+      "ssh deploy@staging.exemplo.com 'cd /srv/loja && tar xzf loja-*.tgz && systemctl --user restart loja'",
+      "curl -fsS https://staging.exemplo.com/saude | grep -q ok",
+      "echo 'Publicado em staging, conferir o painel antes de promover'",
+      "rm -f /tmp/loja-*.tgz",
+    ].join("\n");
+    id = await offer({ kind: "approval", title: "Rodar este script?", detail: "Publica a versão em staging.", yes: "Rodar", no: "Recusar", where: "no computador Mesa · ~/projeto/loja", body: script });
+    await shot("decisoes-3-longo-1");
+    const pages = await readThrough(id, "decisoes-3-longo");
+    if (pages < 3) throw new Error(`o comando longo devia ter pelo menos 3 páginas (contei ${pages})`);
+    await finish("comando longo", id, { answer: "yes" });
+
+    // 4. Risco alto: o selo, e a pessoa recusa.
+    id = await offer({ kind: "approval", title: "Rodar este comando?", detail: "Limpa o cache e reinicia o serviço.", yes: "Rodar", no: "Recusar", risk: "high", where: "no computador Mesa · /var/cache", body: "sudo rm -rf /var/cache/app && systemctl restart app" });
+    await shot("decisoes-4-risco-alto");
+    await tap(64, 192);
+    await finish("risco alto", id, { answer: "no" });
+
+    // 5. E-mail: o destinatário em `where`, assunto e corpo no texto.
+    id = await offer({ kind: "approval", title: "Enviar este e-mail?", detail: "Resposta ao pedido de proposta.", yes: "Enviar", no: "Agora não", where: "e-mail para ana.souza@exemplo.com.br", body: "Assunto: Proposta comercial\n\nOi Ana, segue a proposta que combinamos. O prazo de entrega é de 15 dias e o valor fecha em R$ 12.400. Qualquer dúvida, é só falar." });
+    await shot("decisoes-5-email");
+    if ((await readThrough(id, "decisoes-5-email")) < 2) throw new Error("o e-mail devia ter mais de uma página");
+    await finish("e-mail", id, { answer: "yes" });
+
+    // 6. Proposta de agente: miniatura e as linhas do cartão.
+    id = await offer({ kind: "agent", agentId: FAKE_AGENTS_ID, title: "Criar o agente Vital?", detail: "O Lodi quer um agente para o atendimento.", yes: "Criar", no: "Agora não", look: violet, lines: ["@vital · Atendimento ao cliente", "Pensa com OpenCode Go", "No canal #atendimento, #vendas", "+2 apps · e-mail · 1 rotina"] });
+    await shot("decisoes-6-agente");
+    await tap(176, 192);
+    await finish("agente", id, { answer: "yes" });
+
+    // 7. Equipe: a contagem e quem entra.
+    id = await offer({ kind: "team", title: "Criar a equipe Vendas?", detail: "Três agentes trabalhando juntos.", yes: "Criar", no: "Agora não", lines: ["3 agentes", "Vital · atendimento", "Rui · propostas", "+1 outro"] });
+    await shot("decisoes-7-equipe");
+    await confirm([176, 192]);
+    await finish("equipe", id, { answer: "yes" });
+
+    // 8. Mudança de aparência: antes → depois.
+    id = await offer({ kind: "settings", title: "Mudar a aparência do Lodi?", detail: "Pedido por você na conversa de hoje.", yes: "Mudar", no: "Manter", lookFrom: sky, look: violet, lines: ["Cor: azul → roxo", "Olhos: redondos → felizes"] });
+    await shot("decisoes-8-aparencia");
+    await tap(176, 192);
+    await finish("aparência", id, { answer: "yes" });
+
+    // 9. Escolha com 3 opções: PLUS troca e BOOT escolhe; na placa só de toque, toca-se na opção.
+    id = await offer({ kind: "question", title: "Qual horário prefere para a reunião?", detail: "A equipe está livre nestes três.", options: ["Amanhã às 9h", "Amanhã às 14h", "Sexta às 10h"] });
+    await shot("decisoes-9-opcoes-1");
+    if (profile.plus) {
+      await press(1);
+      await shot("decisoes-9-opcoes-2");
+      await press(0);
+    } else {
+      await tap(120, 147);
+    }
+    await finish("opções", id, { choice: 1 });
+
+    // 10. open_app: só avisa; "Entendi" manda "seen".
+    id = await offer({ kind: "notice", title: "Guardar a chave da API", detail: "O Lodi pediu uma chave nova.", yes: "Entendi", no: "Recusar", mode: "open_app", why_app: "Precisa digitar a chave no app. Por segurança ela não passa pelo Charm." });
+    await shot("decisoes-10-abrir-app");
+    await confirm([120, 192]);
+    await finish("abrir no app", id, { answer: "seen" });
+
+    // 11. refuse_only: só Recusar.
+    id = await offer({ kind: "notice", title: "Apagar o agente Rui?", detail: "Some com as conversas dele.", yes: "Apagar", no: "Recusar", mode: "refuse_only", risk: "high", why_app: "Para apagar, abra o app e confirme lá." });
+    await shot("decisoes-11-so-recusar");
+    await confirm([120, 192]);
+    await finish("só recusar", id, { answer: "no" });
+
+    // 12. Vencido: some da fila, com o aviso, sem resposta.
+    const since = Date.now();
+    id = await offer({ kind: "approval", title: "Enviar a proposta agora?", detail: "Vale só até o fim do expediente.", yes: "Enviar", no: "Agora não", expiresAt: new Date(Date.now() + 3000).toISOString() });
+    await shot("decisoes-12-antes-de-vencer");
+    await until("o pedido vencer", 8000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("pedido venceu")));
+    await sleep(500);
+    await shot("decisoes-12-venceu");
+    await noAnswer(id);
+    // Sem pedido na fila: tocar no agente não abre nada, e um frame já vencido nem entra.
+    id = await offer({ kind: "approval", title: "Já passou", yes: "Sim", no: "Não", expiresAt: new Date(Date.now() - 60000).toISOString() });
+    await noAnswer(id);
+    done.push("vencido");
+
+    // 13. Servidor antigo: o frame só com título, motivo e os dois botões.
+    id = await offer({ type: "decision", agentId: FAKE_AGENTS_ID, id: "antigo-1", title: "Apagar os rascunhos antigos?", detail: "São 12 rascunhos de mais de 30 dias.", yes: "Apagar", no: "Manter" });
+    await shot("decisoes-13-frame-antigo");
+    await tap(64, 192);
+    await finish("frame antigo", id, { answer: "no" });
+    return `${done.length} casos ok (${done.join(", ")}); o longo tinha ${pages} páginas`;
   });
 
   await step("ask", async () => {
