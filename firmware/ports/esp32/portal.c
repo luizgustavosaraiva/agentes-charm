@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/inet.h"
+#include "os.h"
 #include "wifi.h"
 
 static const char *TAG = "portal";
@@ -145,7 +146,7 @@ static esp_err_t get_state(httpd_req_t *req) {
 }
 
 static esp_err_t get_scan(httpd_req_t *req) {
-  static wifi_seen_t seen[20];
+  BIG_STATIC static wifi_seen_t seen[20];
   int n = wifi_scan(seen, 20);
   httpd_resp_set_type(req, "application/json");
   httpd_resp_send_chunk(req, "[", 1);

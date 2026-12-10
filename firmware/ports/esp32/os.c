@@ -91,12 +91,32 @@ int os_stack_left(const char *task) {
 }
 size_t os_free_big_kb(void) { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024; }
 
+// O retrato das tarefas para as duas medidas abaixo; só a tarefa principal chama, uma vez por minuto.
+#define MAX_TASKS 40
+BIG_STATIC static TaskStatus_t tasks[MAX_TASKS];
+
+// A folga da pilha de cada tarefa (o IDF conta a pilha em bytes), sem as ociosas, o quanto couber em `out`.
+void os_stack_report(char *out, size_t size) {
+  size_t at = 0;
+  if (size) out[0] = '\0';
+  UBaseType_t n = uxTaskGetSystemState(tasks, MAX_TASKS, NULL);
+  for (UBaseType_t i = 0; i < n && size; i++) {
+    if (strncmp(tasks[i].pcTaskName, "IDLE", 4) == 0) continue;
+    int w = snprintf(out + at, size - at, "%s%s=%u", at ? " " : "", tasks[i].pcTaskName,
+                     (unsigned)tasks[i].usStackHighWaterMark);
+    if (w < 0 || (size_t)w >= size - at) {
+      out[at] = '\0';  // o que não coube fica de fora inteiro
+      break;
+    }
+    at += (size_t)w;
+  }
+}
+
 // O tempo das tarefas ociosas (uma por núcleo) contra o total, entre duas perguntas.
 int os_cpu_percent(void) {
-  static TaskStatus_t tasks[40];
   static uint32_t idle_was, total_was;
   uint32_t total = 0;
-  UBaseType_t n = uxTaskGetSystemState(tasks, 40, &total);
+  UBaseType_t n = uxTaskGetSystemState(tasks, MAX_TASKS, &total);
   uint32_t idle = 0;
   for (UBaseType_t i = 0; i < n; i++)
     if (strncmp(tasks[i].pcTaskName, "IDLE", 4) == 0) idle += tasks[i].ulRunTimeCounter;

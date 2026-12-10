@@ -188,6 +188,9 @@ int os_stack_left(const char *task) {
   (void)task;
   return -1;
 }
+void os_stack_report(char *out, size_t size) {
+  if (size) out[0] = '\0';
+}
 int os_cpu_percent(void) { return -1; }
 
 void os_restart(void) {

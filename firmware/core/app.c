@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "agent.h"
+#include "cJSON.h"
 #include "app.h"
 #include "config.h"
 #include "sound.h"
@@ -79,7 +80,7 @@ static int64_t note_until;
 
 // A tela de resposta aberta e as que esperam a vez.
 static bool reply_open;
-static link_event_t reply_now;
+BIG_STATIC static link_event_t reply_now;
 static agent_t reply_agent;
 static bool has_touch;
 #define CLOCK_HOLD_MS 1500  // segurar o dedo no relógio abre os Ajustes
@@ -88,7 +89,7 @@ static int home_hold_ms(void);
 static int reply_page, reply_pages;
 static bool reply_follow;  // as páginas acompanham a fala até a pessoa navegar
 static int64_t reply_since;
-static link_event_t reply_queue[REPLY_QUEUE];
+BIG_STATIC static link_event_t reply_queue[REPLY_QUEUE];
 static int reply_queued;
 
 // Antes de conhecer os agentes: o braço direito com a cara padrão dele.
@@ -115,7 +116,7 @@ typedef struct {
   char id[40], agent[40], title[200], yes[24], no[24];
   char *detail;
 } decision_t;
-static decision_t decisions[DECISIONS];
+BIG_STATIC static decision_t decisions[DECISIONS];
 static int decision_count;
 static int dec_open = -1;  // qual está na tela
 static char dec_status[96];
@@ -1609,19 +1610,27 @@ static void stats_tick(void) {
                   stat_frames ? (int)(stat_frame_us / stat_frames) : 0, (int)os_min_internal_kb(),
                   (int)os_largest_internal_kb(), (int)os_free_big_kb(), os_stack_left(NULL),
                   os_stack_left("atualizacao"), os_stack_left("tocador"), os_stack_left("wifi"), os_stack_left("fala"),
-                  os_stack_left("websocket_task"), os_stack_left("print")};
+                  os_stack_left("websocket_task"), os_stack_left("print"), os_stack_left("buttons"),
+                  os_stack_left("tiT"), os_stack_left("sys_evt"), os_stack_left("esp_timer")};
   static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
                                      "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
                                      "sentFps", "frameUs", "heapMin", "heapBig", "psram", "stMain",
-                                     "stUpd", "stPlay", "stWifi", "stTalk", "stWs", "stShot"};
+                                     "stUpd", "stPlay", "stWifi", "stTalk", "stWs", "stShot",
+                                     "stBtn", "stNet", "stEvt", "stTmr"};
   link_stats(values, keys, (int)(sizeof keys / sizeof keys[0]));
   LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
            cpu, values[6], values[7], values[9]);
+  char stacks[224];
+  os_stack_report(stacks, sizeof stacks);
+  LOGI(TAG, "memória: RAM interna %d KB livres (mínimo %d, maior bloco %d), PSRAM %d KB; pilhas livres: %s", values[11],
+       values[18], values[19], values[20], stacks);
   stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
 }
 
 void app_run(void) {
   power_latch(true);
+  // Cada mensagem do servidor vira dezenas de nós pequenos de JSON: na PSRAM eles não fragmentam a RAM interna.
+  cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = os_big_alloc, .free_fn = os_big_free});
   anim_start = now_ms();
   LOGI(TAG, "agentes-charm " CHARM_FIRMWARE " na placa %s (%s); PSRAM livre: %u KB", board()->name, board()->title,
        (unsigned)os_free_big_kb());
