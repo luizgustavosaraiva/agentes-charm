@@ -48,6 +48,11 @@ async function api(path: string, body?: unknown) {
 }
 const frames = async () => (await api("/api/frames")) as Frame[];
 const notes = async () => (await api("/api/notes")) as Note[];
+// Os sons do app que o Charm tocou desde `since` (o simulador os registra em /api/state).
+const sounds = async (since: number) =>
+  (((await api("/api/state")) as { sounds: { name: string; at: number }[] }).sounds ?? []).filter((c) => c.at >= since);
+const heardSound = (name: string, since: number, ms = 8000) =>
+  until(`o som "${name}"`, ms, async () => (await sounds(since)).find((c) => c.name === name));
 
 async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined | null | false>): Promise<T> {
   const end = Date.now() + ms;
@@ -241,8 +246,9 @@ try {
     );
     await sleep(800);
     await shot("3-resposta");
+    await heardSound("send", since);
     const spoke = reply.frame.audio
-      ? await until("a fala tocar", 60000, async () => (await notes()).find((n) => n.at >= since && n.kind === "speech"))
+      ? await until("a fala tocar", 60000, async () => (await notes()).find((n) => n.at >= reply.at && n.kind === "speech"))
       : null;
     return `${ms} ms em ${start.frame.format ?? "pcm"} → ouviu "${heard.frame.text}" → ${agent.name}: "${String(reply.frame.text).slice(0, 60)}"${spoke ? `; fala ${spoke.text.split(" ")[0]} ms` : "; sem fala"}`;
   });
@@ -275,7 +281,37 @@ try {
     );
     await sleep(600);
     await shot("6-aviso");
+    await heardSound("error", since);
     return `${kept.name}: "${kept.noAi}" na tela; ao falar, "${failed.frame.title}: ${String(failed.frame.text).slice(0, 80)}"`;
+  });
+
+  // Os sons do app: o pedido do agente toca "attention" e a voz vem DEPOIS dele, inteira; um pedido de aprovação que
+  // chega com a fala tocando não a corta (fica só na tela); responder "sim" toca "approved".
+  await step("sounds", async () => {
+    if (!fake) return "só no servidor falso (ele manda o pedido sem ninguém falar)";
+    await swipe(120, 60, 120, 210, 300);  // fecha o que estiver aberto
+    await sleep(500);
+    const since = Date.now();
+    const post = (body: object) => fetch(`${server}/_fake/ask`, { method: "POST", body: JSON.stringify(body) });
+    await post({});
+    await post({ decision: true });  // com a voz já a caminho
+    await heardSound("attention", since);
+    const spoke = await until("a fala tocar", 20000, async () =>
+      (await notes()).find((n) => n.at >= since && n.kind === "speech"),
+    );
+    const ms = Number(spoke.text.split(" ")[0]);
+    // O som (0,79 s) e a fala (0,6 s) no mesmo trecho do alto-falante: a fala veio inteira depois do som.
+    if (ms < 1250) throw new Error(`a fala saiu cortada: ${ms} ms (som + fala deviam passar de 1250 ms)`);
+    const attention = (await sounds(since)).filter((c) => c.name === "attention").length;
+    if (attention !== 1) throw new Error(`o pedido de aprovação tocou por cima da fala: ${attention} sons "attention"`);
+    await shot("sons-pergunta");
+    await swipe(120, 60, 120, 210, 300);  // fecha a pergunta: aparece o pedido de aprovação
+    await sleep(600);
+    await shot("sons-aprovacao");
+    const answered = Date.now();
+    await swipe(190, 200, 190, 200, 60);  // "sim"
+    await heardSound("approved", answered);
+    return `attention antes da fala (${ms} ms no total), o pedido silencioso durante a fala, approved ao responder`;
   });
 
   await step("wifi", async () => {
@@ -334,7 +370,8 @@ try {
     await swipe(200, 120, 40, 120);
     await asked("Fale por 2 segundos");
     await api("/api/mic", { wav: pergunta });
-    await asked("Ouviu o bipe?");
+    await heardSound("attention", since);
+    await asked("Ouviu o som?");
     await tap();
     const report = await until("o relatório", 15000, async () =>
       (await notes()).find((n) => n.at >= since && n.text.includes("AUTOTESTE ")),

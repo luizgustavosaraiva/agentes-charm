@@ -166,6 +166,8 @@ async function http(id: number, request: Buffer) {
 let speech: Buffer[] = [];
 let speechTimer: ReturnType<typeof setTimeout> | null = null;
 export const spoken: { file: string; ms: number }[] = [];
+// Os sons do app que o Charm tocou (core/sound.c registra "som: <nome>" ao começar cada um), para os testes.
+export const cues: { name: string; at: number }[] = [];
 
 function wav(pcm: Buffer, rate = 16000) {
   const h = Buffer.alloc(44);
@@ -318,9 +320,13 @@ function drain() {
       case 4:
         http(id, data);
         break;
-      case 5:
-        note("log", data.toString("utf8"));
+      case 5: {
+        const line = data.toString("utf8");
+        const cue = /^I \(\d+\) som: (\w+)$/.exec(line);
+        if (cue) cues.push({ name: cue[1] as string, at: Date.now() }), cues.splice(0, cues.length - 100);
+        note("log", line);
         break;
+      }
       case 6: {
         const event = data.toString("utf8");
         note("event", event);
@@ -385,6 +391,8 @@ servers.push(Bun.serve({
         online: socket?.readyState === WebSocket.OPEN,
         wifi: netUp,
         spoken,
+        sounds: cues,
+        lastSound: cues.at(-1) ?? null,
       });
     if (url.pathname === "/api/frames") return Response.json(frames);
     if (url.pathname === "/api/http") return Response.json(exchanges);

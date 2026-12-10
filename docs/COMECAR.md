@@ -110,7 +110,7 @@ que aquele agente ainda não tem um modelo de IA: resolva no app, em Agentes.
 ## Testar a placa
 
 Ajustes › **Testar a placa** passa por cada parte: as cores da tela, cada botão, o toque, o microfone (fale por 2
-segundos), o alto-falante (um bipe) e a bateria. No fim, mostra o relatório. Se algo falhar, o relatório diz o quê: abra
+segundos), o alto-falante (um som) e a bateria. No fim, mostra o relatório. Se algo falhar, o relatório diz o quê: abra
 uma issue "Algo não funciona" com ele.
 
 ## Atualizar
