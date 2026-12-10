@@ -157,6 +157,8 @@ static void take_agents(const cJSON *list, bool first) {
   LOGI(TAG, "%d agentes; escolhido: %s", agent_count, agent_count ? agents[selected].name : "-");
 }
 
+static char reply_sticker[12];  // o humor da figurinha da resposta que chega (vazio: nenhuma)
+
 static void reply_reset(void) {
   audio_stream_end(reply_stream);  // caiu no meio: toca o que chegou
   reply_stream = NULL;
@@ -165,6 +167,7 @@ static void reply_reset(void) {
   reply_pcm = NULL;
   reply_text = NULL;
   reply_len = reply_cap = 0;
+  reply_sticker[0] = 0;
 }
 
 static void screen_request(void);
@@ -209,6 +212,9 @@ static void on_text(const char *s) {
     reply_ask = kind && strcmp(kind, "ask") == 0;
     const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text"));
     reply_text = strdup(text ? text : "");
+    // Uma figurinha do agente (campo novo e opcional: sem ele, ou num servidor antigo, é só o texto).
+    const char *sticker = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "sticker"));
+    strlcpy(reply_sticker, sticker ? sticker : "", sizeof reply_sticker);
     double bytes = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "audio"));
     const char *format = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "format"));
     reply_opus = format && strcmp(format, "opus") == 0 && opus_ready();
@@ -218,6 +224,7 @@ static void on_text(const char *s) {
       audio_stream_t *st = audio_stream_new(est_ms > 0 ? (size_t)(est_ms * AUDIO_RATE / 1000) : 0);
       link_event_t e = {.type = LINK_REPLY, .ask = reply_ask};
       strlcpy(e.agent, reply_agent, sizeof e.agent);
+      strlcpy(e.sticker, reply_sticker, sizeof e.sticker);
       e.reply.text = reply_text;
       e.reply.stream = st;
       reply_text = NULL;
@@ -234,6 +241,7 @@ static void on_text(const char *s) {
   } else if (strcmp(type, "reply.end") == 0) {
     link_event_t e = {.type = LINK_REPLY, .ask = reply_ask};
     strlcpy(e.agent, reply_agent, sizeof e.agent);
+    strlcpy(e.sticker, reply_sticker, sizeof e.sticker);
     e.reply.text = reply_text;
     e.reply.pcm = (int16_t *)reply_pcm;
     e.reply.frames = reply_len / 2;

@@ -22,7 +22,7 @@ typedef struct {
   bool blink;
   float turn_x, turn_y;  // -1..1: para onde a cabeça vira (a luz do corpo e os olhos acompanham)
   float squash;          // respiração: -1..1 (o corpo achata e alarga)
-  const char *expression;  // "happy", "closed", "wink", "surprised" ou NULL
+  const char *expression;  // "happy", "closed", "wink", "surprised", "dizzy", "heart", "star" ou NULL
   bool active;           // trabalhando: a antena pisca
   float t;               // segundos, para o que pisca
 } agent_pose_t;
@@ -35,3 +35,5 @@ void agent_idle_pose(float t, float seed, bool active, agent_pose_t *out);
 void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent_pose_t *pose);
 // Cor de destaque do agente (base do degradê), em RGB565 do painel.
 uint16_t agent_accent(const agent_t *a);
+// As duas pontas do degradê do corpo (a de cima e a de baixo), em RGB565 do painel.
+void agent_tones(const agent_t *a, uint16_t *top, uint16_t *bottom);

@@ -46,6 +46,7 @@ typedef struct {
   int next_s;      // LINK_WORK: segundos até o próximo update (-1: sem data)
   bool ask;        // LINK_REPLY: um pedido que espera a pessoa (aprovar, ir ao computador)
   bool history;    // LINK_REPLY montado da última conversa (não é uma resposta nova)
+  char sticker[12];  // LINK_REPLY: o humor da figurinha que o agente mandou ("celebrate"…); vazio: não é figurinha
   bool failed;     // LINK_REPLY de um agente que não conseguiu responder: `text` o título, `reply.text` o motivo
   char id[40];     // LINK_DECISION/LINK_DECIDED
   char yes[24], no[24];

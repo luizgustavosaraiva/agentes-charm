@@ -16,6 +16,7 @@
 #include "face.h"
 #include "font.h"
 #include "settings.h"
+#include "sticker.h"
 #include "update.h"
 
 // Cores do tema escuro do agentes.chat (packages/ui/src/styles/tokens.css).
@@ -330,10 +331,10 @@ static int wrap(const font_t *f, const char *text, int width, const char **start
   return count;
 }
 
-int ui_draw_reply(uint16_t *fb, const agent_t *a, const char *subtitle, bool warn, const char *text, int page,
-                  const char *hint) {
+int ui_draw_reply(uint16_t *fb, const agent_t *a, const agent_pose_t *face, const char *subtitle, bool warn,
+                  const char *text, int page, const char *hint) {
   fill_rect(fb, 0, 0, 240, 240, BG);
-  ui_draw_reply_face(fb, a, NULL);
+  ui_draw_reply_face(fb, a, face);
   char line[160];
   fit(&font_title, a->name, 240 - 66 - 24, line, sizeof line);
   text_draw(fb, &font_title, 66, 16, line, INK, ALIGN_LEFT);
@@ -360,6 +361,27 @@ int ui_draw_reply(uint16_t *fb, const agent_t *a, const char *subtitle, bool war
   }
   ui_draw_wifi_badge(fb);
   return pages;
+}
+
+#define STICKER_SIDE 172  // o quadrado da figurinha, no alto da tela
+
+void ui_draw_sticker_frame(uint16_t *fb, const agent_t *a, const char *mood, float t, int *y1) {
+  fill_rect(fb, 0, 0, 240, STICKER_SIDE, BG);
+  sticker_draw(fb, a, mood, t, (240 - STICKER_SIDE) / 2, 0, STICKER_SIDE);
+  ui_draw_wifi_badge(fb);
+  *y1 = STICKER_SIDE;
+}
+
+void ui_draw_sticker(uint16_t *fb, const agent_t *a, const char *mood, float t, const char *caption, const char *hint) {
+  fill_rect(fb, 0, 0, 240, 240, BG);
+  int y1;
+  ui_draw_sticker_frame(fb, a, mood, t, &y1);
+  char line[160];
+  fit(&font_title, a->name, 220, line, sizeof line);
+  text_draw(fb, &font_title, 120, STICKER_SIDE + 2, line, INK, ALIGN_CENTER);
+  fit(&font_small, caption, 220, line, sizeof line);
+  text_draw(fb, &font_small, 120, STICKER_SIDE + 28, line, MUTED, ALIGN_CENTER);
+  if (hint) text_draw(fb, &font_small, 120, 220, hint, FAINT, ALIGN_CENTER);
 }
 
 void ui_draw_reply_face(uint16_t *fb, const agent_t *a, const agent_pose_t *pose) {

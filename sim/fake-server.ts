@@ -5,7 +5,9 @@
 //   bun sim/fake-server.ts [--port 3390]
 //
 // Controle para os testes (só neste servidor): POST /_fake/approve {userCode}, POST /_fake/update {version},
-// GET /_fake/state. Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
+// POST /_fake/say {agentId, sticker?, text?, failed?} (uma figurinha, uma resposta ou um aviso de falha do agente),
+// POST /_fake/done {agentId} (o agente trabalha e termina, sem ninguém olhando), GET /_fake/state.
+// Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
 export const FAKE_AGENTS = [
@@ -149,6 +151,27 @@ export function startFakeServer(port: number) {
           // O aviso de versão nova que o servidor de verdade manda ao conectar e quando sai uma release.
           const { version, important } = await body();
           for (const ws of sockets) send(ws, { type: "offer", version, notes: "Teste", important: !!important });
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "POST /_fake/say": {
+          // O que o servidor de verdade manda quando o agente fala sem a pessoa pedir agora: uma figurinha (`sticker` é o
+          // humor, e o texto o que a acompanha), uma resposta só de texto ou o aviso de que não conseguiu responder.
+          const { agentId, sticker, text, failed } = (await req.json().catch(() => ({}))) as Record<string, any>;
+          for (const ws of sockets) {
+            if (failed) send(ws, { type: "failed", agentId, title: "Não respondeu", text: text ?? "O modelo não respondeu." });
+            else {
+              send(ws, { type: "reply", agentId, kind: "reply", text: text ?? "Mandou uma figurinha", audio: 0, rate: 16000, ...(sticker ? { sticker } : {}) });
+              send(ws, { type: "reply.end", agentId });
+            }
+          }
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "POST /_fake/done": {
+          const { agentId } = await body();
+          for (const ws of sockets) {
+            send(ws, { type: "agent", agentId, state: "thinking" });
+            send(ws, { type: "agent", agentId, state: "idle" });
+          }
           return Response.json({ ok: true, sockets: sockets.size });
         }
         case "GET /_fake/state":

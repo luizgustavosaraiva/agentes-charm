@@ -34,6 +34,7 @@
 #include "server.h"
 #include "power.h"
 #include "settings.h"
+#include "sticker.h"
 #include "touch.h"
 #include "update.h"
 #include "ui.h"
@@ -212,6 +213,8 @@ static void home_pose(agent_pose_t *out) {
   } else if (working) {
     pose.look_x = 0.04f, pose.look_y = -0.05f;  // olhando para cima, pensando
     if (st && st->typing) pose.writing = true;
+  } else if (st && st->done) {
+    pose.expression = "star";  // terminou e há o que ler: olhos de estrela, junto da legenda verde
   }
   *out = pose;
 }
@@ -240,7 +243,29 @@ static void show_home(void) {
   display_flush(fb);
 }
 
+// O rosto pequeno da tela de resposta: a vida de quem fala, e tonto de quem não conseguiu responder.
+static void reply_face_pose(agent_pose_t *pose) {
+  *pose = (agent_pose_t){0};
+  agent_idle_pose(anim_t(), 1, false, pose);
+  if (reply_now.failed) pose->expression = "dizzy";
+  if (audio_playing()) {  // falando: o rosto alterna feliz e aberto no ritmo das sílabas
+    pose->expression = ((int)(anim_t() * 5)) % 2 ? "happy" : NULL;
+    pose->squash = sinf(anim_t() * 9) * 0.5f;
+  }
+}
+
+static bool reply_is_sticker(void) { return sticker_known(reply_now.sticker); }
+
 static void show_reply(void) {
+  if (reply_is_sticker()) {  // a figurinha ocupa a tela; embaixo, quem mandou e o que acompanha
+    const char *hint = board()->pwr ? "PWR sai" : "Deslize p/ baixo sai";
+    ui_draw_sticker(fb, &reply_agent, reply_now.sticker, anim_t(), reply_now.reply.text, hint);
+    reply_pages = 1;
+    display_flush(fb);
+    return;
+  }
+  agent_pose_t face;
+  reply_face_pose(&face);
   const char *sub = reply_now.failed    ? reply_now.text
                     : reply_now.history ? "Última conversa"
                     : reply_now.ask     ? "Precisa de você"
@@ -248,7 +273,7 @@ static void show_reply(void) {
   bool app = reply_now.ask || reply_now.failed;  // o que resolve está no app
   const char *hint = board()->pwr ? (app ? "Resolva no app · PWR sai" : "Toque avança · PWR sai")
                                    : (app ? "Resolva no app · deslize p/ baixo sai" : "Toque avança · deslize p/ baixo sai");
-  reply_pages = ui_draw_reply(fb, &reply_agent, sub, app, reply_now.reply.text, reply_page, hint);
+  reply_pages = ui_draw_reply(fb, &reply_agent, &face, sub, app, reply_now.reply.text, reply_page, hint);
   display_flush(fb);
 }
 
@@ -492,6 +517,7 @@ static void open_next_reply(void) {
   if (!screen_on) set_screen(true);
   LOGI(TAG, "%s %s: %s", reply_agent.name,
            reply_now.failed ? "não respondeu" : reply_now.ask ? "pede" : "respondeu", reply_now.reply.text);
+  if (reply_is_sticker()) LOGI(TAG, "figurinha de %s: %s", reply_agent.name, reply_now.sticker);
   show_reply();
   if (reply_now.ask) {
     beep(1175, 90);
@@ -1728,13 +1754,13 @@ void app_run(void) {
           ui_draw_home_agent(fb, agent_count ? &agents[current] : &PLACEHOLDER, done, &pose, &y0, &y1);
           flush_changed(y0, y1);
         }
+      } else if (reply_is_sticker()) {
+        int y1;
+        ui_draw_sticker_frame(fb, &reply_agent, reply_now.sticker, anim_t(), &y1);
+        flush_changed(0, y1);
       } else {
-        agent_pose_t pose = {0};
-        agent_idle_pose(anim_t(), 1, false, &pose);
-        if (audio_playing()) {  // falando: o rosto alterna feliz e aberto no ritmo das sílabas
-          pose.expression = ((int)(anim_t() * 5)) % 2 ? "happy" : NULL;
-          pose.squash = sinf(anim_t() * 9) * 0.5f;
-        }
+        agent_pose_t pose;
+        reply_face_pose(&pose);
         ui_draw_reply_face(fb, &reply_agent, &pose);
         display_flush(fb);
       }

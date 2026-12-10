@@ -15,6 +15,7 @@
 
 #define BODY_RADIUS 0.29f
 #define BODY_CUT 0.054f
+#define POLY_MAX 40  // vértices de um polígono de olho (o coração tem 28)
 
 static const float BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
@@ -48,6 +49,12 @@ static void gradient_of(const agent_t *a, rgb_t *top, rgb_t *bottom) {
     if (color && strcmp(color, AGENT_COLORS[i].name) == 0) found = &AGENT_COLORS[i];
   *top = rgb_of(found->top);
   *bottom = rgb_of(found->bottom);
+}
+
+void agent_tones(const agent_t *a, uint16_t *top, uint16_t *bottom) {
+  rgb_t t, b;
+  gradient_of(a, &t, &b);
+  *top = to565(t), *bottom = to565(b);
 }
 
 uint16_t agent_accent(const agent_t *a) {
@@ -111,7 +118,84 @@ static const eye_style_t EXPRESSION_LIST[] = {
     {"happy", 0.17f, 0.1f, 0.45f, EYE_ARC},
     {"surprised", 0.17f, 0.23f, 0.46f, EYE_RING},
     {"wink", 0.093f, 0.27f, 0.465f, EYE_PILL},  // o direito fecha (abaixo)
+    {"dizzy", 0.23f, 0.23f, 0.465f, EYE_SPIRAL},
+    {"heart", 0.2f, 0.19f, 0.465f, EYE_HEART},
+    {"star", 0.22f, 0.22f, 0.465f, EYE_STAR},
 };
+
+// Preenche um polígono (regra par-ímpar) com vértices em pixels, amostrando o centro de cada pixel.
+static void fill_poly(uint16_t *fb, const float *vx, const float *vy, int n, uint16_t c) {
+  float y_min = vy[0], y_max = vy[0];
+  for (int i = 1; i < n; i++) y_min = fminf(y_min, vy[i]), y_max = fmaxf(y_max, vy[i]);
+  for (int y = (int)floorf(y_min); y <= (int)ceilf(y_max); y++) {
+    float yc = y + 0.5f, xs[POLY_MAX];
+    int k = 0;
+    for (int i = 0, j = n - 1; i < n; j = i++) {
+      if ((vy[i] > yc) == (vy[j] > yc)) continue;
+      xs[k++] = vx[i] + (yc - vy[i]) / (vy[j] - vy[i]) * (vx[j] - vx[i]);
+    }
+    for (int a = 1; a < k; a++)  // poucos cruzamentos: ordena por inserção
+      for (int b = a; b > 0 && xs[b] < xs[b - 1]; b--) {
+        float tmp = xs[b];
+        xs[b] = xs[b - 1], xs[b - 1] = tmp;
+      }
+    for (int a = 0; a + 1 < k; a += 2)
+      for (int x = (int)ceilf(xs[a] - 0.5f); x < (int)ceilf(xs[a + 1] - 0.5f); x++) put(fb, x, y, c);
+  }
+}
+
+// Traço de (x0, y0) a (x1, y1) de espessura `lw` com pontas redondas.
+static void stroke_line(uint16_t *fb, float x0, float y0, float x1, float y1, float lw, uint16_t c) {
+  float r = lw / 2, dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+  for (int y = (int)floorf(fminf(y0, y1) - r); y <= (int)ceilf(fmaxf(y0, y1) + r); y++)
+    for (int x = (int)floorf(fminf(x0, x1) - r); x <= (int)ceilf(fmaxf(x0, x1) + r); x++) {
+      float px = x + 0.5f - x0, py = y + 0.5f - y0;
+      float k = len2 > 0 ? fmaxf(0, fminf(1, (px * dx + py * dy) / len2)) : 0;
+      float ex = px - k * dx, ey = py - k * dy;
+      if (ex * ex + ey * ey <= r * r) put(fb, x, y, c);
+    }
+}
+
+// Espiral (@) do engine: uma volta e meia a partir de um núcleo pequeno, traço mais fino para ficar aberta.
+static void draw_spiral(uint16_t *fb, float cx, float cy, float w, float h, float lw, uint16_t c) {
+  const int steps = 48;
+  float r = fminf(w, h) / 2 - lw / 2, px = 0, py = 0;
+  for (int i = 0; i <= steps; i++) {
+    float a = (float)i / steps * 1.6f * 2 * (float)M_PI, rr = r * (0.18f + 0.82f * i / steps);
+    float x = cx + cosf(a) * rr, y = cy + sinf(a) * rr;
+    if (i) stroke_line(fb, px, py, x, y, lw * 0.75f, c);
+    px = x, py = y;
+  }
+}
+
+// Coração do engine: duas curvas de Bézier a partir da ponta de baixo, achatadas em segmentos.
+static void draw_heart(uint16_t *fb, float ex, float ey, float w, float h, uint16_t c) {
+  const int steps = 14;
+  float cx = ex + w / 2, vx[2 * steps + 1], vy[2 * steps + 1];
+  const float p[2][4][2] = {
+      {{cx, ey + h}, {ex - w * 0.1f, ey + h * 0.55f}, {ex, ey - h * 0.1f}, {cx, ey + h * 0.3f}},
+      {{cx, ey + h * 0.3f}, {ex + w, ey - h * 0.1f}, {ex + w * 1.1f, ey + h * 0.55f}, {cx, ey + h}},
+  };
+  int n = 0;
+  for (int s = 0; s < 2; s++)
+    for (int i = (s ? 1 : 0); i <= steps; i++, n++) {
+      float t = (float)i / steps, u = 1 - t;
+      float a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+      vx[n] = a * p[s][0][0] + b * p[s][1][0] + d * p[s][2][0] + e * p[s][3][0];
+      vy[n] = a * p[s][0][1] + b * p[s][1][1] + d * p[s][2][1] + e * p[s][3][1];
+    }
+  fill_poly(fb, vx, vy, n - 1, c);  // o último ponto repete o primeiro
+}
+
+// Estrela de quatro pontas do engine: oito vértices, pontas no raio inteiro e dobras em 32%.
+static void draw_star(uint16_t *fb, float cx, float cy, float w, float h, uint16_t c) {
+  float r = fminf(w, h) / 2, vx[8], vy[8];
+  for (int i = 0; i < 8; i++) {
+    float a = (float)i / 8 * 2 * (float)M_PI - (float)M_PI / 2, rr = i % 2 ? r * 0.32f : r;
+    vx[i] = cx + cosf(a) * rr, vy[i] = cy + sinf(a) * rr;
+  }
+  fill_poly(fb, vx, vy, 8, c);
+}
 
 static void draw_eyes(uint16_t *fb, int bx, int by, int s, const char *style, const agent_pose_t *p) {
   static const float EYE_X[2] = {0.375f, 0.625f};
@@ -153,6 +237,15 @@ static void draw_eyes(uint16_t *fb, int bx, int by, int s, const char *style, co
         break;
       case EYE_RING:
         stroke_ellipse(fb, cx, cy, w / 2 - lw / 2, h / 2 - lw / 2, lw, 0, white);
+        break;
+      case EYE_SPIRAL:  // tonto: @
+        draw_spiral(fb, cx, cy, w, h, lw, white);
+        break;
+      case EYE_HEART:  // apaixonado
+        draw_heart(fb, ex, ey, w, h, white);
+        break;
+      case EYE_STAR:  // encantado
+        draw_star(fb, cx, cy, w, h, white);
         break;
       default: {  // pílula
         int r = (int)fminf(w, h) / 2;

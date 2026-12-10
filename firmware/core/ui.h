@@ -29,8 +29,14 @@ void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const ui
                   const char *caption, bool warn);
 // Tela de uma resposta: quem respondeu (rosto pequeno e nome), uma linha abaixo do nome e o texto, página `page`.
 // Devolve quantas páginas o texto tem.
-int ui_draw_reply(uint16_t *fb, const agent_t *a, const char *subtitle, bool warn, const char *text, int page,
-                  const char *hint);
+// `face` é o rosto pequeno (NULL: parado).
+int ui_draw_reply(uint16_t *fb, const agent_t *a, const agent_pose_t *face, const char *subtitle, bool warn,
+                  const char *text, int page, const char *hint);
+// Tela de uma figurinha que o agente mandou: ela em cima, o nome de quem mandou e uma linha embaixo (`caption`),
+// no quadro do instante `t` (segundos).
+void ui_draw_sticker(uint16_t *fb, const agent_t *a, const char *mood, float t, const char *caption, const char *hint);
+// Só o quadro da figurinha (para animar sem redesenhar os textos); `*y1` é onde ele termina.
+void ui_draw_sticker_frame(uint16_t *fb, const agent_t *a, const char *mood, float t, int *y1);
 // Só o rosto pequeno da tela de resposta (para animar sem redesenhar o texto).
 void ui_draw_reply_face(uint16_t *fb, const agent_t *a, const agent_pose_t *pose);
 

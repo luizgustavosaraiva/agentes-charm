@@ -7,7 +7,7 @@ typedef struct {
   uint32_t top, bottom;  // degradê do corpo, 0xRRGGBB
 } agent_color_t;
 
-typedef enum { EYE_PILL, EYE_ARC, EYE_LID, EYE_CUP, EYE_RING, EYE_CROSS, EYE_SLANT } eye_kind_t;
+typedef enum { EYE_PILL, EYE_ARC, EYE_LID, EYE_CUP, EYE_RING, EYE_CROSS, EYE_SLANT, EYE_SPIRAL, EYE_HEART, EYE_STAR } eye_kind_t;
 
 typedef struct {
   const char *name;

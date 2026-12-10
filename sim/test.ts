@@ -258,6 +258,56 @@ try {
     return "deslizar para baixo fechou a resposta";
   });
 
+  await step("expressions", async () => {
+    // As expressões e figurinhas do agente: o que o servidor manda de um agente que fala sem ser pedido. Só no
+    // servidor falso, que dispara cada uma; o de verdade manda o `sticker` quando um agente manda uma figurinha.
+    if (!fake) return "pulado: só no servidor falso";
+    const say = (body: Record<string, unknown>) =>
+      fetch(`${server}/_fake/say`, { method: "POST", body: JSON.stringify(body) });
+    const lodi = await choose(agentName);
+    const closed = async (what: string) => {
+      const since = Date.now();
+      await swipe(120, 60, 120, 210, 300);
+      await until(`fechar ${what}`, 5000, async () =>
+        (await notes()).find((n) => n.at >= since && n.text.includes("resposta fechada pelo toque")),
+      );
+    };
+    // Cada figurinha abre com o rosto e o nome de quem mandou, e se mexe.
+    for (const mood of ["celebrate", "love", "deal", "thinking", "wow", "dizzy", "wave"]) {
+      const since = Date.now();
+      await say({ agentId: lodi.id, sticker: mood });
+      await until(`a figurinha ${mood}`, 5000, async () =>
+        (await notes()).find((n) => n.at >= since && n.text.includes(`figurinha de ${lodi.name}: ${mood}`)),
+      );
+      await sleep(600);
+      await shot(`9-figurinha-${mood}`);
+      if (mood === "celebrate") {
+        const first = Buffer.from((await api("/api/screen.png")) as ArrayBuffer);
+        await sleep(350);
+        const next = Buffer.from((await api("/api/screen.png")) as ArrayBuffer);
+        if (first.equals(next)) throw new Error("a figurinha ficou parada (devia se mexer)");
+      }
+      await closed(`a figurinha ${mood}`);
+    }
+    // Quem não conseguiu responder fica tonto (olhos em espiral) ao lado do motivo.
+    let since = Date.now();
+    await say({ agentId: lodi.id, failed: true, text: "O computador onde eu rodo está desligado." });
+    await until("o aviso", 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("não respondeu")));
+    await sleep(600);
+    await shot("10-tonto");
+    await closed("o aviso");
+    // Terminou o trabalho e a pessoa ainda não leu: olhos de estrela na tela principal.
+    const other = (await agents()).find((a) => a.id !== lodi.id);
+    if (!other) throw new Error("preciso de um segundo agente para o trabalho terminar sem ninguém olhando");
+    await choose(other.name);
+    await fetch(`${server}/_fake/done`, { method: "POST", body: JSON.stringify({ agentId: lodi.id }) });
+    await sleep(600);
+    await choose(lodi.name);
+    await sleep(800);
+    await shot("11-estrela");
+    return "7 figurinhas (cada uma com o nome de quem mandou e movimento), espiral no aviso de falha e estrela no trabalho terminado";
+  });
+
   await step("no-ai", async () => {
     // Um agente que não atende esta pessoa (sem IA, ou plano só do dono): o motivo aparece embaixo dele, e falar
     // com ele volta com o aviso na tela em vez de ficar pensando.
