@@ -9,6 +9,11 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## Próxima
+
+- O aviso de versão nova cabe numa linha da tela ("Nova 0.18.2 · Ajustes > Atualizar"); antes o caminho era cortado.
+- Simulador: o servidor falso manda o aviso (`/_fake/offer`) e o teste tira a foto dele (`4-versao-nova`).
+
 ## 0.18.1 · 2026-12-09 · O headset do Lodi como no app
 
 - O headset segue o desenho atual do agentes.chat no tema escuro: a haste e a borda do fone em cinza-claro, que não

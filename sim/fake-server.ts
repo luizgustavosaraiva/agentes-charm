@@ -129,6 +129,12 @@ export function startFakeServer(port: number) {
           for (const ws of sockets) send(ws, { type: "update", version });
           return Response.json({ ok: true, sockets: sockets.size });
         }
+        case "POST /_fake/offer": {
+          // O aviso de versão nova que o servidor de verdade manda ao conectar e quando sai uma release.
+          const { version, important } = await body();
+          for (const ws of sockets) send(ws, { type: "offer", version, notes: "Teste", important: !!important });
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
         case "GET /_fake/state":
           return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size });
       }

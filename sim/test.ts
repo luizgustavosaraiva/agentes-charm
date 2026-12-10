@@ -211,6 +211,15 @@ try {
     return `código ${code} aceito (${org}); ${ready.frame.agents.length} agentes, sobe em ${ready.frame.listen?.join(",") || "pcm"}`;
   });
 
+  await step("offer", async () => {
+    // Versão nova no servidor: o Charm avisa na tela uma vez, sem instalar nada sozinho.
+    if (!fake) return "pulado: só no servidor falso";
+    await fetch(`${server}/_fake/offer`, { method: "POST", body: JSON.stringify({ version: "99.0.0" }) });
+    await sleep(1200);
+    await shot("4-versao-nova");
+    return "aviso de 99.0.0 na tela";
+  });
+
   await step("talk", async () => {
     const agent = await choose(agentName);
     const since = Date.now();

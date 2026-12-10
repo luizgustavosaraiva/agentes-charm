@@ -1148,9 +1148,12 @@ static void handle_link(link_event_t *e) {
       LOGI(TAG, "versão %s disponível%s", e->text, e->live ? " (importante)" : "");
       // Diz uma vez por versão, só com o Charm parado: nunca no meio de uma conversa ou de uma decisão.
       if (fresh && mood == MOOD_IDLE && !reply_open && dec_open < 0) {
+        // Curta para caber numa linha da tela de 240 px: a versão completa fica em Ajustes > Atualizar.
         char line[80];
-        snprintf(line, sizeof line, "%s %.23s · Ajustes > Atualizar",
-                 e->live ? "Atualização importante" : "Versão nova", e->text);
+        if (e->live)
+          strlcpy(line, "Importante: Ajustes > Atualizar", sizeof line);
+        else
+          snprintf(line, sizeof line, "Nova %.12s · Ajustes > Atualizar", e->text);
         show_note(line, false, 4000);
       }
       break;
