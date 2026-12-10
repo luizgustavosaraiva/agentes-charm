@@ -303,6 +303,16 @@ static void on_text(const char *s) {
     strlcpy(e.text, version ? version : "", sizeof e.text);
     e.live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "important"));
     if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
+  } else if (strcmp(type, "find") == 0) {
+    // "Encontrar dispositivo": soa até a pessoa achar. `who` é o primeiro nome de quem pede, `seconds` o limite.
+    link_event_t e = {.type = LINK_FIND, .next_s = 0};
+    const char *who = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "who"));
+    const cJSON *seconds = cJSON_GetObjectItemCaseSensitive(o, "seconds");
+    strlcpy(e.text, who ? who : "", sizeof e.text);
+    if (cJSON_IsNumber(seconds)) e.next_s = (int)seconds->valuedouble;
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
+  } else if (strcmp(type, "find.stop") == 0) {
+    post(LINK_FIND_STOP, NULL);
   } else if (strcmp(type, "error") == 0) {
     const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "code"));
     if (code && strcmp(code, "unauthorized") == 0) post(LINK_UNAUTHORIZED, NULL);
@@ -328,6 +338,8 @@ static void on_event(const ws_event_t *d) {
       cJSON *formats = cJSON_AddArrayToObject(o, "formats");  // a fala pode vir em Opus (um décimo do PCM)
       cJSON_AddItemToArray(formats, cJSON_CreateString("pcm16"));
       cJSON_AddItemToArray(formats, cJSON_CreateString("opus"));
+      cJSON *features = cJSON_AddArrayToObject(o, "features");  // o que este firmware sabe além do básico
+      cJSON_AddItemToArray(features, cJSON_CreateString("find"));  // Encontrar dispositivo
       send_json(o);
       break;
     }
@@ -633,6 +645,16 @@ void link_update_status(const char *state, const char *text) {
   cJSON_AddStringToObject(o, "state", state);
   cJSON_AddStringToObject(o, "text", text ? text : "");
   send_json(o);
+}
+
+bool link_find_status(const char *state, const char *by) {
+  if (!online) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "find.status");
+  cJSON_AddStringToObject(o, "state", state);
+  if (by) cJSON_AddStringToObject(o, "by", by);
+  send_json(o);
+  return true;
 }
 
 void link_decide(const char *id, bool yes) {

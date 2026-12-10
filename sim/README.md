@@ -51,6 +51,7 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | Passo | O que confere |
 |---|---|
 | `pair` | o código aparece, a conta aceita, o Charm entra no workspace (e sobe a fala em Opus, se o servidor aceita) |
+| `find` | "Encontrar dispositivo": o pedido do app acorda a tela e o Charm diz quem procura; toca no volume máximo e alto; para pelo toque, por um botão, pelo Parar do app e (no servidor falso) sozinho no limite, e cada parada chega ao servidor, menos a do app |
 | `talk` | escolhe o agente (`--agent`, padrão Lodi) deslizando, fala `fixtures/pergunta.wav` segurando BOOT, o servidor transcreve, a resposta abre na tela e a fala toca |
 | `swipe-close` | deslizar para baixo fecha a resposta |
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |

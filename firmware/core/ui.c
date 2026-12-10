@@ -8,6 +8,7 @@
 #define HINT_UPDATE (board()->pwr ? "BOOT atualiza  ·  PWR cancela" : "Toque atualiza  ·  deslize p/ cancelar")
 #define HINT_PAIR (board()->plus ? "BOOT pede  ·  PLUS QR  ·  PWR sai" : "Toque num botão  ·  deslize p/ sair")
 #define HINT_PAIR_QR (board()->plus ? "PLUS volta ao código  ·  PWR sai" : "Toque para voltar ao código")
+#define HINT_FIND (board()->plus ? "Toque na tela ou\naperte qualquer botão" : "Toque na tela ou\naperte o botão BOOT")
 #define HINT_DECISION (board()->plus ? "BOOT sim · PLUS não · segure e fale" : "Toque sim ou não · segure e fale")
 
 #include <stdio.h>
@@ -442,6 +443,64 @@ void ui_draw_decision(uint16_t *fb, const agent_t *a, const char *title, const c
   text_draw(fb, &font_small, 120, 218, status && status[0] ? status : HINT_DECISION,
             status && status[0] ? (warn ? WARN : MUTED) : FAINT, ALIGN_CENTER);
   ui_draw_wifi_badge(fb);
+}
+
+// A cor entre o fundo e a do agente: `k` 0..255 (0 = fundo).
+static uint16_t fade_to_agent(int k) {
+  const int bg[3] = {0x0f, 0x0f, 0x0e}, fg[3] = {0x5a, 0xa8, 0xff};
+  int c[3];
+  for (int i = 0; i < 3; i++) c[i] = bg[i] + (fg[i] - bg[i]) * k / 255;
+  return rgb565((uint8_t)c[0], (uint8_t)c[1], (uint8_t)c[2]);
+}
+
+void ui_draw_find(uint16_t *fb, const char *who, int seconds_left, float t) {
+  fill_rect(fb, 0, 0, 240, 240, BG);
+  // Três ondas saindo do centro, a mais nova forte e a mais velha quase apagada. Da maior para a menor: o miolo de
+  // cada anel apaga o que está dentro dele, e as menores ficam por cima.
+  const int cx = 120, cy = 50, start = 13, reach = 38, thick = 3;
+  float phase = t * 0.8f - (int)(t * 0.8f);
+  int radius[3], fade[3];
+  for (int i = 0; i < 3; i++) {
+    float p = phase + i / 3.0f;
+    if (p >= 1) p -= 1;
+    radius[i] = start + (int)(p * reach);
+    fade[i] = (int)((1 - p) * 255);
+  }
+  for (int done = 0; done < 3; done++) {
+    int big = -1;
+    for (int i = 0; i < 3; i++)
+      if (radius[i] > 0 && (big < 0 || radius[i] > radius[big])) big = i;
+    int r = radius[big];
+    fill_round(fb, cx - r, cy - r, 2 * r, 2 * r, r, fade_to_agent(fade[big]));
+    fill_round(fb, cx - r + thick, cy - r + thick, 2 * (r - thick), 2 * (r - thick), r - thick, BG);
+    radius[big] = -1;
+  }
+  fill_round(fb, cx - 11, cy - 11, 22, 22, 11, AGENT);
+
+  // O motivo: quem procura (ou "Alguém"), em até duas linhas.
+  char title[96], line[96];
+  snprintf(title, sizeof title, "%.30s está procurando este Charm", who && who[0] ? who : "Alguém");
+  static const char *starts[8];
+  static int lens[8];
+  int n = wrap(&font_title, title, 240 - 28, starts, lens, 8);
+  int y = 104;
+  for (int i = 0; i < n && i < 2; i++, y += font_title.line_height) {
+    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
+    memcpy(line, starts[i], len);
+    line[len] = 0;
+    text_draw(fb, &font_title, 120, y, line, INK, ALIGN_CENTER);
+  }
+  // Como parar, e quando para sozinho.
+  y += 6;
+  n = wrap(&font_small, HINT_FIND, 240 - 28, starts, lens, 8);
+  for (int i = 0; i < n && i < 2; i++, y += font_small.line_height) {
+    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
+    memcpy(line, starts[i], len);
+    line[len] = 0;
+    text_draw(fb, &font_small, 120, y, line, AGENT, ALIGN_CENTER);
+  }
+  snprintf(line, sizeof line, "Para sozinho em %d:%02d", seconds_left / 60, seconds_left % 60);
+  text_draw(fb, &font_small, 120, 214, line, FAINT, ALIGN_CENTER);
 }
 
 // Ainda não conectado, como uma TV que pede para ser ligada a uma conta: o código sempre na tela, o que fazer com ele

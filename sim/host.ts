@@ -186,7 +186,15 @@ function wav(pcm: Buffer, rate = 16000) {
   return Buffer.concat([h, pcm]);
 }
 
-function speaker(pcm: Buffer) {
+// O que o alto-falante recebeu desde que ligou (para os testes): quantos bytes, o volume do último pedaço, a amplitude
+// mais alta e quando chegou o último.
+export const speakerStats = { bytes: 0, volume: 0, peak: 0, at: 0 };
+
+function speaker(pcm: Buffer, volume: number) {
+  speakerStats.bytes += pcm.length;
+  speakerStats.volume = volume;
+  speakerStats.at = Date.now();
+  for (let i = 0; i + 1 < pcm.length; i += 2) speakerStats.peak = Math.max(speakerStats.peak, Math.abs(pcm.readInt16LE(i)));
   speech.push(pcm);
   if (speechTimer) clearTimeout(speechTimer);
   speechTimer = setTimeout(() => {
@@ -334,7 +342,7 @@ function drain() {
         break;
       }
       case 7:
-        speaker(data);
+        speaker(data, op);
         break;
     }
   }
@@ -393,6 +401,7 @@ servers.push(Bun.serve({
         spoken,
         sounds: cues,
         lastSound: cues.at(-1) ?? null,
+        speaker: speakerStats,
       });
     if (url.pathname === "/api/frames") return Response.json(frames);
     if (url.pathname === "/api/http") return Response.json(exchanges);

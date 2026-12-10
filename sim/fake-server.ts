@@ -7,7 +7,8 @@
 // Controle para os testes (só neste servidor): POST /_fake/approve {userCode}, POST /_fake/update {version},
 // POST /_fake/say {agentId, sticker?, text?, failed?} (uma figurinha, uma resposta ou um aviso de falha do agente),
 // POST /_fake/done {agentId} (o agente trabalha e termina, sem ninguém olhando),
-// POST /_fake/ask {agentId, decision} (pergunta com voz, ou um pedido de aprovação), GET /_fake/state.
+// POST /_fake/ask {agentId, decision} (pergunta com voz, ou um pedido de aprovação),
+// POST /_fake/find {who, seconds} e /_fake/find-stop (Encontrar dispositivo, como o app), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -46,6 +47,9 @@ export function startFakeServer(port: number) {
   let waiting: string | null = null;
   let firmware: { version: string; bytes: Uint8Array; board: string } | null = null;
   let seq = 0;
+  // O que o Charm disse no hello (`features`) e os `find.status` que mandou, para os testes conferirem.
+  let features: string[] = [];
+  const finds: { state: string; by?: string }[] = [];
 
   const send = (ws: Socket, frame: Record<string, unknown>) => ws.send(JSON.stringify(frame));
   const tokenOf = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
@@ -193,8 +197,18 @@ export function startFakeServer(port: number) {
           }
           return Response.json({ ok: true, sockets: sockets.size });
         }
+        case "POST /_fake/find": {
+          // "Encontrar dispositivo" no app: o Charm toca até alguém parar (o limite é o que o servidor de verdade manda).
+          const { who, seconds } = (await req.json().catch(() => ({}))) as { who?: string; seconds?: number };
+          for (const ws of sockets) send(ws, { type: "find", who: who ?? "", seconds: seconds ?? 120 });
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "POST /_fake/find-stop": {
+          for (const ws of sockets) send(ws, { type: "find.stop" });
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
         case "GET /_fake/state":
-          return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size });
+          return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size, features, finds });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
     },
@@ -218,6 +232,7 @@ export function startFakeServer(port: number) {
             return;
           }
           ws.data.token = f.token;
+          features = (f as unknown as { features?: string[] }).features ?? [];
           send(ws, {
             type: "ready",
             person: "Pessoa de teste",
@@ -230,7 +245,8 @@ export function startFakeServer(port: number) {
         else if (f.type === "talk.end" && ws.data.agentId) {
           send(ws, { type: "sent", agentId: ws.data.agentId });
           void reply(ws, ws.data.agentId);
-        } else if (f.type === "ping") send(ws, { type: "pong" });
+        } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
+        else if (f.type === "ping") send(ws, { type: "pong" });
       },
     },
   });
