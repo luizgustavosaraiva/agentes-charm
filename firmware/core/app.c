@@ -972,7 +972,8 @@ static void publish_outcome(const char *state, const pair_code_t *code) {
 
 // O que a pessoa pediu na tela de conectar. Botões: BOOT pede, PLUS troca o QR e o código, PWR sai. Toque: um botão
 // da tela (com o QR, qualquer toque volta ao código), deslizar para baixo ou para a direita sai.
-typedef enum { PAIR_INPUT_NONE, PAIR_INPUT_ASK, PAIR_INPUT_QR, PAIR_INPUT_BACK } pair_input_t;
+// PAIR_INPUT_OTHER: um toque ou botão que não pede nada (só acende a tela apagada).
+typedef enum { PAIR_INPUT_NONE, PAIR_INPUT_ASK, PAIR_INPUT_QR, PAIR_INPUT_BACK, PAIR_INPUT_OTHER } pair_input_t;
 
 static pair_input_t pairing_input(int ms, bool showing_qr) {
   button_event_t e;
@@ -984,13 +985,14 @@ static pair_input_t pairing_input(int ms, bool showing_qr) {
     int x, y;
     touch_where(&x, &y);
     ui_pairing_hit_t hit = ui_pairing_hit(x, y);
-    return hit == PAIRING_HIT_ASK ? PAIR_INPUT_ASK : hit == PAIRING_HIT_QR ? PAIR_INPUT_QR : PAIR_INPUT_NONE;
+    return hit == PAIRING_HIT_ASK ? PAIR_INPUT_ASK : hit == PAIRING_HIT_QR ? PAIR_INPUT_QR : PAIR_INPUT_OTHER;
   }
-  if (g != TOUCH_NONE || !e.pressed) return PAIR_INPUT_NONE;
+  if (g != TOUCH_NONE) return PAIR_INPUT_OTHER;
+  if (!e.pressed) return PAIR_INPUT_NONE;
   if (e.button == BTN_PWR) return PAIR_INPUT_BACK;
   if (e.button == BTN_PLUS) return PAIR_INPUT_QR;
   if (e.button == BTN_BOOT) return showing_qr ? PAIR_INPUT_QR : PAIR_INPUT_ASK;
-  return PAIR_INPUT_NONE;
+  return PAIR_INPUT_OTHER;
 }
 
 // "Pedir para conectar": manda o pedido e diz na tela o que deu, e o que fazer quando não deu. false: o código venceu.
@@ -1033,7 +1035,11 @@ static void pairing_mode(void) {
   set_screen(true);
   touch_set_hold_ms(700);
   for (;;) {  // um código novo a cada volta (o anterior venceu, ou chegou outro servidor pelo cabo)
-    if (__atomic_exchange_n(&connect_pending, false, __ATOMIC_ACQ_REL)) connect_publish = true;
+    if (__atomic_exchange_n(&connect_pending, false, __ATOMIC_ACQ_REL)) {
+      connect_publish = true;
+      set_screen(true);  // pelo cabo: a pessoa está olhando para o Charm
+      last_activity = now_ms();
+    }
     ui_draw_message(fb, "Conectando…", "Pedindo um código ao servidor");
     display_flush(fb);
     pair_code_t code;
@@ -1059,6 +1065,14 @@ static void pairing_mode(void) {
           redraw = false;
         }
         pair_input_t in = pairing_input(100, show_qr);
+        // A tela apaga no tempo dos Ajustes, como nas outras: uma imagem parada no brilho cheio por muito tempo fica
+        // marcada no painel. O código continua valendo; qualquer toque ou botão só acende a tela de novo.
+        if (in != PAIR_INPUT_NONE && !screen_on) {
+          set_screen(true);
+          redraw = true;
+          continue;
+        }
+        if (screen_on && settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL) set_screen(false);
         if (in == PAIR_INPUT_BACK) cancel = true;
         else if (in == PAIR_INPUT_QR) show_qr = !show_qr, redraw = true;
         else if (in == PAIR_INPUT_ASK) {
@@ -1071,10 +1085,10 @@ static void pairing_mode(void) {
       if (cancel || again || st == PAIR_EXPIRED) break;
       st = server_pair_poll(&code);
       if (st == PAIR_ERROR) st = PAIR_WAITING;  // uma falha de rede: tenta de novo
-      last_activity = now_ms();  // a tela fica acesa enquanto espera
     }
     if (cancel) break;
     if (again || st == PAIR_EXPIRED) continue;
+    set_screen(true);  // o resultado aparece mesmo com a tela apagada
     if (st == PAIR_DONE) {
       server_pairing_t p;
       server_pairing(&p);

@@ -9,6 +9,13 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.20.2 · 2026-12-10 · A tela de conectar apaga como as outras
+
+- A tela "Não conectado" ficava acesa no brilho cheio enquanto esperava, com a mesma imagem parada. Em painéis IPS
+  isso deixa a imagem marcada por um tempo (os botões e o texto apareciam, fracos, atrás do rosto do agente). Agora
+  ela apaga no tempo de "Tela acesa" dos Ajustes, como as outras; o código continua valendo, e qualquer toque ou botão
+  acende de novo, sem fazer nada. O servidor mandado pelo cabo acende a tela, porque a pessoa está olhando.
+
 ## 0.20.1 · 2026-12-10 · Pedir para conectar numa casa com IPv6
 
 - **"Pedir para conectar" chega também numa casa com IPv6.** O computador chegava ao servidor por IPv6 e o Charm só
