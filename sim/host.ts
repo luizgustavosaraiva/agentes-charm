@@ -332,6 +332,8 @@ function drain() {
         const line = data.toString("utf8");
         const cue = /^I \(\d+\) som: (\w+)$/.exec(line);
         if (cue) cues.push({ name: cue[1] as string, at: Date.now() }), cues.splice(0, cues.length - 100);
+        // O primeiro pedaço de uma fala no alto-falante (o núcleo diz; os sons do app não contam): sim/test.ts mede com ele.
+        if (line.endsWith("som: fala: primeiro áudio")) note("event", "fala: primeiro áudio");
         note("log", line);
         break;
       }

@@ -17,6 +17,7 @@ void audio_stop(void);
 bool audio_playing(void);  // qualquer som, ou uma fala à espera de um som
 bool audio_speaking(void);  // uma fala (não um som do app)
 float audio_play_progress(void);  // 0..1
+int64_t audio_first_sound_us(void);  // quando (os_us) a última fala começou a sair no alto-falante; 0: nenhuma
 
 // Um som do app (sounds.h), tocado da flash em segundo plano, no volume dos Ajustes. Não corta uma fala: com uma
 // fala tocando (ou à espera) não toca, e devolve false. A fala que chega com um som tocando espera o fim dele.

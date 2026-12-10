@@ -118,6 +118,15 @@ static volatile bool play_stop, play_owned, play_cue;  // owned: o tocador liber
 static audio_stream_t *volatile next_stream;
 static int16_t *volatile next_pcm;
 static volatile size_t next_frames;
+static volatile int64_t first_sound_us;  // quando a última fala começou a sair no alto-falante
+
+int64_t audio_first_sound_us(void) { return first_sound_us; }
+
+// A fala começou a sair no alto-falante: a hora fica para as estatísticas, e o log diz (o simulador mede por ele).
+static void mark_first_sound(void) {
+  first_sound_us = os_us();
+  LOGI("som", "fala: primeiro áudio");
+}
 
 static void play_streamed(int16_t *buf) {
   audio_stream_t *st = play_stream;
@@ -136,6 +145,7 @@ static void play_streamed(int16_t *buf) {
       audio_touch();
       continue;
     }
+    if (play_at == 0) mark_first_sound();
     audio_write(buf, n);
     play_at += n;
   }
@@ -166,6 +176,7 @@ static void player_task(void *arg) {
       } else {
         while (play_pcm && play_at < play_frames && !play_stop) {
           size_t n = play_frames - play_at < CHUNK_FRAMES ? play_frames - play_at : CHUNK_FRAMES;
+          if (play_at == 0 && !play_cue) mark_first_sound();  // um som do app não é a fala
           audio_write(play_pcm + play_at, n);
           play_at += n;
         }

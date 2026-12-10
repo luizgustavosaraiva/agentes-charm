@@ -82,10 +82,12 @@ async function swipe(x0: number, y0: number, x1: number, y1: number, ms = 250) {
   await sleep(400);
 }
 
+// Devolve o horário em que o BOOT foi solto: dali a pessoa espera a resposta.
 async function pressBoot(ms: number) {
   await api("/api/button", { button: 0, pressed: true });
   await sleep(ms);
   await api("/api/button", { button: 0, pressed: false });
+  return Date.now();
 }
 
 async function step(name: string, fn: () => Promise<string>) {
@@ -180,8 +182,27 @@ async function choose(name: string) {
 // Fala o WAV segurando BOOT, como uma pessoa: o microfone toca o arquivo enquanto o botão está apertado.
 async function talk(wav: string) {
   const { ms } = (await api("/api/mic", { wav })) as { ms: number };
-  await pressBoot(ms + 400);
+  releasedAt = await pressBoot(ms + 400);
   return ms;
+}
+// Quando o BOOT da última fala foi solto (a medição da espera começa aí).
+let releasedAt = 0;
+
+// Para onde vai a espera de uma fala: ms desde que o BOOT foi solto até cada marco (quadros do servidor, a fala tocada).
+async function timeline(since: number) {
+  const fs = (await frames()).filter((f) => f.at >= since);
+  const first = (pick: (f: Frame) => boolean) => fs.find(pick)?.at;
+  const marks: [string, number | undefined][] = [
+    ["talk.end", first((f) => !!f.frame.sent && f.frame.type === "talk.end")],
+    ["sent", first((f) => f.frame.type === "sent")],
+    ["heard", first((f) => f.frame.type === "heard")],
+    ["agente pensa", first((f) => f.frame.type === "agent" && f.frame.state !== "idle")],
+    ["texto", first((f) => f.frame.type === "reply")],
+    ["1º áudio", (await notes()).find((n) => n.at >= since && n.text === "fala: primeiro áudio")?.at],
+    ["fim", first((f) => f.frame.type === "reply.end")],
+  ];
+  const line = marks.flatMap(([name, at]) => (at ? [`${name} +${at - releasedAt}`] : [])).join(", ");
+  return `${line} (ms)`;
 }
 
 const pergunta = join(here, "fixtures", "pergunta.wav");
@@ -342,7 +363,8 @@ try {
     const spoke = reply.frame.audio
       ? await until("a fala tocar", 60000, async () => (await notes()).find((n) => n.at >= reply.at && n.kind === "speech"))
       : null;
-    return `${ms} ms em ${start.frame.format ?? "pcm"} → ouviu "${heard.frame.text}" → ${agent.name}: "${String(reply.frame.text).slice(0, 60)}"${spoke ? `; fala ${spoke.text.split(" ")[0]} ms` : "; sem fala"}`;
+    const wait = await timeline(since);
+    return `${ms} ms em ${start.frame.format ?? "pcm"} → ouviu "${heard.frame.text}" → ${agent.name}: "${String(reply.frame.text).slice(0, 60)}"${spoke ? `; fala ${spoke.text.split(" ")[0]} ms` : "; sem fala"}; espera após soltar o BOOT: ${wait}`;
   });
 
   await step("swipe-close", async () => {

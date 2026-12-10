@@ -23,6 +23,24 @@ servidor.
 - Agente: 2,5 s (Claude Code, resposta curta) a 8 s (Lodi, modelo).
 - Voz: primeira sílaba pronta 0,8 s depois da resposta escrita; 3,9 s de áudio em 11 KB (23 kbps).
 
+## Onde vai a espera (2026-12-10, lab local, Wi-Fi de casa, Claude Code Sonnet, voz local)
+
+Medida pelo simulador (`bun sim/test.ts ... --only pair,talk` imprime a linha "espera após soltar o BOOT"), em ms
+desde que o BOOT foi solto. Fala de 5,7 s, resposta de uma palavra, 5 execuções:
+
+| Marco | Faixa | O que há nele |
+|---|---|---|
+| `talk.end` enviado | +35 a +50 | codificar e subir (no simulador o Opus é instantâneo: na placa é medido, ver abaixo) |
+| `heard` (palavras de volta) | +860 a +960 | fila do job, leitura do áudio, transcrição local |
+| agente pensando | junto do `heard` | a mensagem já abriu a execução, sem roteador (DM) |
+| texto da resposta | +2 500 a +5 500 | modelo; a execução fria do Claude Code custa até 3 s a mais que a quente |
+| 1º áudio tocando | texto +650 a +700 | síntese em fluxo (0,5 s) e meio segundo de reserva no tocador |
+
+No servidor, cada etapa tem a sua linha de log: `voice transcribed` (fila, leitura, transcrição, postagem),
+`gadget turn` (tudo desde a soltura do botão até a voz) e `gadget voice` (primeiro pedaço da síntese).
+Na placa, as estatísticas do minuto trazem a última conversa: `tSent` (codificou e subiu), `tHeard`, `tText` e
+`tPlay` (primeiro som no alto-falante), todos em ms desde a soltura do botão (-1: ainda não houve).
+
 ## Achados
 
 1. **A subida da fala não era comprimida** (resolvido na 0.17.2). Antes, PCM cru: 256 kbps, cerca de 96 KB numa
