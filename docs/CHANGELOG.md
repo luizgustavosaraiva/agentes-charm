@@ -9,6 +9,29 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.21.0 · 2026-12-10 · Expressões, sons do app, encontrar o Charm e mais memória
+
+- **Expressões e figurinhas.** Os olhos de estrela, coração e espiral, portados do engine dos agentes. Quando um agente
+  manda uma figurinha na conversa, ela aparece animada com o rosto dele, o nome de quem mandou e uma linha curta (as 7
+  figurinhas do app). Um GIF vira uma linha com o título. Quem não conseguiu responder fica de olhos em espiral; quem
+  terminou um trabalho que você ainda não leu fica de olhos de estrela. O campo `sticker` do servidor é opcional.
+- **Sons do agentes.chat no lugar dos bipes.** Os mesmos do app (estilo madeira), gerados pelo `synth.ts` do app
+  (`firmware/tools/gen_sounds.ts`) e guardados na flash (cerca de 88 KiB, nada na RAM). Tocam em pedido do agente e
+  de aprovação, resposta sem voz, falha, início e envio da fala, fala cancelada, "sim" e "não" num pedido, conexão
+  feita, ligar no USB, bateria cheia ou fraca e mudança de volume. Um som nunca corta a fala, e seguem o volume dos
+  Ajustes. O autoteste diz "Ouça o som".
+- **Encontrar dispositivo.** No app, em Configurações › Dispositivos, o menu ⋯ do Charm tem "Encontrar dispositivo": o
+  Charm acorda a tela, mostra "<Nome> está procurando este Charm" com o jeito de parar e toca alto até alguém achá-lo.
+  O volume sobe ao máximo só enquanto procura. Para com um toque, qualquer botão, o Parar do app ou sozinho em
+  2 minutos (dito na tela). O Charm anuncia `features:["find"]`; para versões antigas o app diz para atualizar.
+- **Mais 25 KB de RAM interna.** Buffers que só a CPU usa foram para a PSRAM, o JSON também, e as interrupções do SPI,
+  do I2C e do GDMA saíram da IRAM. A DRAM estática caiu de 119,5 para 94,0 KB. O log traz, a cada minuto, a folga de
+  pilha de todas as tarefas (`memória: …`), e as estatísticas ganham `stBtn`, `stNet`, `stEvt` e `stTmr`: com esses
+  números, a próxima versão ajusta o tamanho de cada pilha.
+- **O agente fica pronto enquanto você fala.** O Charm avisa o servidor (`talk.begin`) quando o botão desce, e o
+  servidor prepara o agente e o motor de fala. As estatísticas trazem o tempo até o envio, as palavras, o texto e o
+  primeiro som da última fala (`tSent`, `tHeard`, `tText`, `tPlay`), e o log uma linha "espera: …".
+
 ## 0.20.2 · 2026-12-10 · A tela de conectar apaga como as outras
 
 - A tela "Não conectado" ficava acesa no brilho cheio enquanto esperava, com a mesma imagem parada. Em painéis IPS
