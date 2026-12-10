@@ -15,6 +15,7 @@ void audio_play(int16_t *pcm, size_t frames);
 void audio_stop(void);
 bool audio_playing(void);
 float audio_play_progress(void);  // 0..1
+int64_t audio_first_sound_us(void);  // quando (os_us) a última fala começou a sair no alto-falante; 0: nenhuma
 
 // Uma fala que chega aos pedaços: a conexão escreve (audio_stream_write) e termina (audio_stream_end); o tocador lê
 // enquanto chega (audio_play_stream). Nasce com duas referências: a de quem escreve e a de quem toca.

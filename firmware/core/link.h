@@ -71,6 +71,9 @@ int link_selected(void);
 // Escolhe o agente: o próximo áudio vai para a DM dele. Fica salvo para o próximo boot.
 void link_select(int index);
 
+// Avisa que a pessoa começou a falar: o servidor já prepara o agente que vai responder (um servidor antigo ignora).
+void link_talk_begin(void);
+
 // Manda uma fala gravada (mono 16 kHz) ao agente escolhido.
 bool link_talk(const int16_t *pcm, size_t frames);
 

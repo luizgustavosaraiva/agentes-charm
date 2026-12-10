@@ -110,6 +110,9 @@ static audio_stream_t *volatile play_stream;
 static int16_t *volatile play_pcm;
 static volatile size_t play_frames, play_at;
 static volatile bool play_stop;
+static volatile int64_t first_sound_us;  // quando a última fala começou a sair no alto-falante
+
+int64_t audio_first_sound_us(void) { return first_sound_us; }
 
 static void play_streamed(int16_t *buf) {
   audio_stream_t *st = play_stream;
@@ -128,6 +131,7 @@ static void play_streamed(int16_t *buf) {
       audio_touch();
       continue;
     }
+    if (play_at == 0) first_sound_us = os_us();
     audio_write(buf, n);
     play_at += n;
   }
@@ -146,6 +150,7 @@ static void player_task(void *arg) {
     }
     while (play_pcm && play_at < play_frames && !play_stop) {
       size_t n = play_frames - play_at < CHUNK_FRAMES ? play_frames - play_at : CHUNK_FRAMES;
+      if (play_at == 0) first_sound_us = os_us();
       audio_write(play_pcm + play_at, n);
       play_at += n;
     }

@@ -185,6 +185,8 @@ function wav(pcm: Buffer, rate = 16000) {
 }
 
 function speaker(pcm: Buffer) {
+  // O primeiro pedaço de uma fala é o que a pessoa espera ouvir: o horário dele fica nas notas (sim/test.ts mede com ele).
+  if (speech.length === 0) note("event", "fala: primeiro áudio");
   speech.push(pcm);
   if (speechTimer) clearTimeout(speechTimer);
   speechTimer = setTimeout(() => {

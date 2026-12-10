@@ -556,6 +556,13 @@ static bool talk_opus(const int16_t *pcm, size_t frames) {
   return talk_job.ok;
 }
 
+void link_talk_begin(void) {
+  if (!online) return;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "talk.begin");
+  send_json(o);
+}
+
 bool link_talk(const int16_t *pcm, size_t frames) {
   if (!online) return false;
   os_take(send_lock, OS_FOREVER);

@@ -399,6 +399,15 @@ static void choose(int index) {
   set_mood(MOOD_IDLE);
 }
 
+// Para onde vai a espera de uma fala, em ms desde que a pessoa soltou o botão (0: ainda não aconteceu). A última
+// conversa fica nas estatísticas do minuto, para ler na placa de verdade o que o simulador só estima.
+static struct {
+  int64_t released, sent, heard, text;
+} turn;
+
+// Ms desde a soltura do botão até `at` (ms), ou -1 se ainda não houve.
+static int since_release(int64_t at) { return turn.released && at > turn.released ? (int)(at - turn.released) : -1; }
+
 // Grava enquanto BOOT estiver apertado e manda ao agente escolhido.
 static void talk_by(bool by_touch) {
   if (!link_online()) {
@@ -413,6 +422,7 @@ static void talk_by(bool by_touch) {
   fast(true);
   listen_touch = by_touch;
   set_mood(MOOD_LISTEN);
+  link_talk_begin();  // enquanto fala, o servidor deixa o agente pronto
   int frames = 0;
   bool held = true, cancelled = false;
   int start_x = 0, start_y = 0;
@@ -448,6 +458,7 @@ static void talk_by(bool by_touch) {
   }
   fast(false);
   talking_now = false;
+  const int64_t released = now_ms();
   if (cancelled) {
     apply_radio_sleep();
     listen_level = 0;
@@ -468,7 +479,9 @@ static void talk_by(bool by_touch) {
   audio_normalize(voice, n);
   set_mood(MOOD_SENDING);
   LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
+  turn = (typeof(turn)){.released = released};
   if (!link_talk(voice, n)) show_note("Não deu para enviar", true, 2500);
+  else turn.sent = now_ms();
 }
 
 static void talk(void) { talk_by(false); }
@@ -1164,6 +1177,7 @@ static void handle_link(link_event_t *e) {
       set_mood(MOOD_IDLE);
       break;
     case LINK_HEARD:
+      if (turn.released && !turn.heard) turn.heard = now_ms();
       if (!e->text[0]) show_note("Não entendi. Tente de novo.", true, 2500);
       else {
         LOGI(TAG, "ouvido: %s", e->text);
@@ -1199,6 +1213,12 @@ static void handle_link(link_event_t *e) {
       if (!reply_open) show_home();
       break;
     case LINK_REPLY:
+      // A primeira resposta depois da fala (uma que o agente mandou sozinho, bem depois, não conta).
+      if (turn.released && !turn.text && !e->history && now_ms() - turn.released < 120000) {
+        turn.text = now_ms();
+        LOGI(TAG, "espera: enviou +%d ms, ouviu +%d, texto +%d", since_release(turn.sent), since_release(turn.heard),
+             since_release(turn.text));
+      }
       if (reply_queued == REPLY_QUEUE) {  // fila cheia: a mais antiga sai
         link_event_free(&reply_queue[0]);
         memmove(reply_queue, reply_queue + 1, (REPLY_QUEUE - 1) * sizeof(link_event_t));
@@ -1613,11 +1633,14 @@ static void stats_tick(void) {
                   stat_frames ? (int)(stat_frame_us / stat_frames) : 0, (int)os_min_internal_kb(),
                   (int)os_largest_internal_kb(), (int)os_free_big_kb(), os_stack_left(NULL),
                   os_stack_left("atualizacao"), os_stack_left("tocador"), os_stack_left("wifi"), os_stack_left("fala"),
-                  os_stack_left("websocket_task"), os_stack_left("print")};
+                  os_stack_left("websocket_task"), os_stack_left("print"),
+                  since_release(turn.sent), since_release(turn.heard), since_release(turn.text),
+                  since_release(audio_first_sound_us() / 1000)};
   static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
                                      "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
                                      "sentFps", "frameUs", "heapMin", "heapBig", "psram", "stMain",
-                                     "stUpd", "stPlay", "stWifi", "stTalk", "stWs", "stShot"};
+                                     "stUpd", "stPlay", "stWifi", "stTalk", "stWs", "stShot",
+                                     "tSent", "tHeard", "tText", "tPlay"};
   link_stats(values, keys, (int)(sizeof keys / sizeof keys[0]));
   LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
            cpu, values[6], values[7], values[9]);
