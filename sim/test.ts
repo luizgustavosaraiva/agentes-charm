@@ -343,6 +343,55 @@ try {
     return line.replace(/^AUTOTESTE /, "");
   });
 
+  await step("invite", async () => {
+    // "Conectar um Charm" no app: um convite; a página de instalação manda servidor e convite pelo cabo. O Charm sai
+    // da conta, pede um código com o convite e a tela diz para quem o pedido foi; a pessoa aceita no app.
+    await login();
+    const invite = fake
+      ? ((await (await fetch(`${server}/_fake/invite`, { method: "POST" })).json()) as { code: string }).code
+      : ((await app("POST", `/organizations/${orgId}/gadgets/invites`)) as { code: string }).code;
+    const readyBefore = (await frames()).filter((f) => f.frame.type === "ready").length;
+    const sent = (await api("/api/connect", { server, invite })) as { ok: boolean };
+    if (!sent.ok) throw new Error("o Charm recusou o servidor ou o convite");
+    const got = await until("o pedido com o convite", 30000, async () => {
+      const r = (await api("/api/connect-result", {})) as { ready: boolean; state: string; name: string; code: string };
+      return r.ready ? r : null;
+    });
+    if (got.state !== "asked") throw new Error(`o servidor respondeu ${got.state} ao convite`);
+    await sleep(500);
+    await shot("convite-pedido");
+    const code = got.code.replace("·", "");
+    if (fake) {
+      await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: code }) });
+    } else {
+      const paired = (await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(code)}/confirm`)) as {
+        id: string;
+      };
+      gadgetId = paired.id;
+    }
+    await until("o Charm voltar ao workspace", 30000, async () =>
+      (await frames()).filter((f) => f.frame.type === "ready").length > readyBefore,
+    );
+    // Uma segunda vez, o mesmo convite já não vale: a tela diz e mostra o QR.
+    await api("/api/connect", { server, invite });
+    const again = await until("a resposta ao convite usado", 30000, async () => {
+      const r = (await api("/api/connect-result", {})) as { ready: boolean; state: string; code: string };
+      return r.ready ? r : null;
+    });
+    if (again.state !== "invalid") throw new Error(`convite usado: esperava invalid, veio ${again.state}`);
+    await sleep(500);
+    await shot("convite-vencido");
+    // Volta ao workspace pelo QR, como a pessoa faria, para os passos seguintes.
+    const readyAgain = (await frames()).filter((f) => f.frame.type === "ready").length;
+    const qr = again.code.replace("·", "");
+    if (fake) await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: qr }) });
+    else gadgetId = ((await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(qr)}/confirm`)) as { id: string }).id;
+    await until("o Charm voltar pelo QR", 30000, async () =>
+      (await frames()).filter((f) => f.frame.type === "ready").length > readyAgain,
+    );
+    return `pedido enviado a ${got.name} (${got.code}), aceito; o convite usado de novo: vencido`;
+  });
+
   await step("ota", async () => {
     if (fake) {
       const since = Date.now();

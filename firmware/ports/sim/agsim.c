@@ -1,6 +1,7 @@
 #include "agsim.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,3 +86,12 @@ static void core_task(void *arg) {
 }
 
 void agsim_start(void) { os_task_start(core_task, "nucleo", 65536, 5, NULL, 0); }
+
+int agsim_connect(const char *server, const char *invite) { return app_connect(server, invite) ? 1 : 0; }
+
+int agsim_connect_result(char *out, int cap) {
+  app_connect_outcome_t o;
+  if (!app_connect_result(&o)) return 0;
+  snprintf(out, (size_t)cap, "%s\t%s\t%s", o.state, o.name, o.code);
+  return 1;
+}

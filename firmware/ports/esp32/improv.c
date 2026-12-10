@@ -2,9 +2,14 @@
 // Wi-Fi pelo cabo USB logo depois de gravar, sem a pessoa trocar de rede no celular. Funciona a qualquer momento: no
 // modo de configuração termina o portal como se a pessoa tocasse em "Concluir"; fora dele salva a rede e entra nela.
 // Depois de conectar, devolve o link de parear (o mesmo do QR na tela), e a página oferece abrir esse link.
+//
+// Um comando nosso, fora dos do protocolo (0x20, que o ESP Web Tools não usa): o servidor agentes.chat e o convite
+// da pessoa, na etapa "Conectar ao agentes.chat" da página. O Charm pede um código com eles e responde com o que deu
+// (app_connect_outcome_t): para quem o pedido foi, convite vencido, sem Wi-Fi ou servidor fora do ar.
 #include <stdio.h>
 #include <string.h>
 
+#include "app.h"
 #include "board_info.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
@@ -19,7 +24,7 @@ static const char *TAG = "improv";
 enum { T_STATE = 1, T_ERROR = 2, T_RPC = 3, T_RESULT = 4 };
 enum { S_READY = 2, S_PROVISIONING = 3, S_PROVISIONED = 4 };
 enum { E_NONE = 0, E_BAD_PACKET = 1, E_UNKNOWN_RPC = 2, E_NO_CONNECT = 3 };
-enum { C_WIFI = 1, C_STATE = 2, C_INFO = 3, C_SCAN = 4 };
+enum { C_WIFI = 1, C_STATE = 2, C_INFO = 3, C_SCAN = 4, C_CONNECT = 0x20 };
 
 void portal_finish(void);  // portal.c: o mesmo efeito de "Concluir" na página
 
@@ -99,6 +104,30 @@ static void provision(const uint8_t *d, int len) {
   send_url(C_WIFI);
 }
 
+// Textos com o tamanho na frente, como no Wi-Fi: o endereço do servidor e o convite (pode vir vazio).
+static void connect_server(const uint8_t *d, int len) {
+  char server[128] = "", invite[20] = "";
+  int at = 0;
+  char *outs[] = {server, invite};
+  const int caps[] = {sizeof server, sizeof invite};
+  for (int i = 0; i < 2; i++) {
+    if (at >= len) return send_error(E_BAD_PACKET);
+    int l = d[at++];
+    if (at + l > len || l >= caps[i]) return send_error(E_BAD_PACKET);
+    memcpy(outs[i], d + at, l);
+    outs[i][l] = 0;
+    at += l;
+  }
+  if (!app_connect(server, invite)) {
+    const char *texts[] = {"invalid_input"};
+    return send_result(C_CONNECT, texts, 1);
+  }
+  app_connect_outcome_t got;
+  app_connect_wait(&got, 25000);
+  const char *texts[] = {got.state, got.name, got.code};
+  send_result(C_CONNECT, texts, 3);
+}
+
 static void rpc(const uint8_t *d, int len) {
   if (len < 2 || d[1] + 2 > len) return send_error(E_BAD_PACKET);
   send_error(E_NONE);
@@ -127,6 +156,9 @@ static void rpc(const uint8_t *d, int len) {
       send_result(C_SCAN, NULL, 0);  // a lista acabou
       break;
     }
+    case C_CONNECT:
+      connect_server(d + 2, d[1]);
+      break;
     default:
       send_error(E_UNKNOWN_RPC);
   }

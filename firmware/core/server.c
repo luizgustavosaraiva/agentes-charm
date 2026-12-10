@@ -62,9 +62,14 @@ static void copy_str(const cJSON *obj, const char *key, char *out, size_t size) 
 // ---- pareamento -----------------------------------------------------------
 
 bool server_pair_start(pair_code_t *code) {
-  char resp[512];
-  char body[160];
-  snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\"}", board()->title);
+  char resp[640];
+  char body[192], invite[20];
+  config_invite(invite, sizeof invite);  // só letras, números e hífen (config_set_invite): cabe no JSON como está
+  if (invite[0])
+    snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\",\"invite\":\"%s\"}",
+             board()->title, invite);
+  else snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\"}", board()->title);
+  memset(code, 0, sizeof *code);
   int status = post_json("/api/gadgets/pair", body, resp, sizeof resp);
   if (status != 200) {
     LOGW(TAG, "pedido de código falhou (HTTP %d)", status);
@@ -77,7 +82,14 @@ bool server_pair_start(pair_code_t *code) {
   copy_str(j, "deviceCode", code->device_code, sizeof code->device_code);
   const cJSON *iv = cJSON_GetObjectItemCaseSensitive(j, "interval");
   code->interval_s = cJSON_IsNumber(iv) && iv->valueint > 0 ? iv->valueint : 3;
+  copy_str(j, "invite", code->invite, sizeof code->invite);
+  copy_str(j, "askedName", code->asked_name, sizeof code->asked_name);
   cJSON_Delete(j);
+  // O convite vale uma vez: respondido, sai daqui (pedido feito, ou vencido).
+  if (invite[0]) {
+    config_clear_invite();
+    LOGI(TAG, "convite: %s", code->invite[0] ? code->invite : "o servidor não conhece convites");
+  }
   bool ok = code->user_code[0] && code->device_code[0];
   if (ok) LOGI(TAG, "código de pareamento recebido");
   return ok;

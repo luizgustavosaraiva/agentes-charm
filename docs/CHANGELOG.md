@@ -13,6 +13,15 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 - O aviso de versão nova cabe numa linha da tela ("Nova 0.18.2 · Ajustes > Atualizar"); antes o caminho era cortado.
 - Simulador: o servidor falso manda o aviso (`/_fake/offer`) e o teste tira a foto dele (`4-versao-nova`).
+- **Conectar sem QR code.** A página de instalação passa, pelo cabo, o endereço do servidor e o convite que o app
+  fez ("Conectar um dispositivo" › Agentes Charm). O Charm pede o código com o convite, e só a pessoa do convite
+  recebe o pedido no app, com som, para conferir o código e aceitar. A tela diz para quem o pedido foi ("Aceite no
+  app: pedido enviado a Ana"), ou "Convite vencido: leia o QR" quando ele já foi usado ou passou de 30 minutos; o QR
+  continua na tela nos dois casos. Um QR que já estava na tela (o Wi-Fi entrou antes) dá lugar ao código novo.
+- O comando é nosso, fora dos do Improv (`0x20`, servidor e convite), e responde com o que aconteceu: `asked` e o
+  nome, `invalid`, `qr`, `nowifi` ou `offline`. Um Charm já conectado sai da conta antiga e passa para a nova.
+- Simulador: `/api/connect` faz o papel do cabo, o servidor falso faz convites (`/_fake/invite`) e o passo `invite`
+  confere o pedido, a recusa do convite usado e as duas telas.
 
 ## 0.18.1 · 2026-12-09 · O headset do Lodi como no app
 

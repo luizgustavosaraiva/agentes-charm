@@ -38,6 +38,8 @@ export function startFakeServer(port: number) {
   const pairs = new Map<string, { userCode: string; approved: boolean; board: string; model: string }>();
   const tokens = new Map<string, { board: string; firmware: string; gadgetId: string }>();
   const sockets = new Set<Socket>();
+  // Convites de "Conectar um Charm": cada um vale uma vez.
+  const invites = new Set<string>();
   let firmware: { version: string; bytes: Uint8Array; board: string } | null = null;
   let seq = 0;
 
@@ -83,7 +85,10 @@ export function startFakeServer(port: number) {
           const deviceCode = crypto.randomUUID();
           const userCode = `T${String(++seq).padStart(5, "0")}`;
           pairs.set(deviceCode, { userCode, approved: false, board: url.searchParams.get("board") ?? "", model: b.model ?? "" });
+          const code = (b.invite ?? "").toUpperCase();
+          const invite = !code ? {} : invites.delete(code) ? { invite: "asked", askedName: "Ana" } : { invite: "invalid" };
           return Response.json({
+            ...invite,
             deviceCode,
             userCode,
             verificationUrl: `http://127.0.0.1:${port}/g/${userCode}`,
@@ -118,6 +123,11 @@ export function startFakeServer(port: number) {
           if (!pair) return new Response("código desconhecido", { status: 404 });
           pair.approved = true;
           return Response.json({ ok: true });
+        }
+        case "POST /_fake/invite": {
+          const code = `T${String(++seq).padStart(3, "0")}-INVT`;
+          invites.add(code);
+          return Response.json({ code });
         }
         case "POST /_fake/update": {
           // Uma imagem "nova" para a placa pedida: só o que o Charm confere (o nome da placa dentro, o tamanho e o

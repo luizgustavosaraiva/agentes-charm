@@ -33,6 +33,10 @@ typedef struct {
   char url[160];       // link do QR code
   char device_code[96];
   int interval_s;
+  // Com um convite: "asked" (o pedido foi para a pessoa do convite, `asked_name`) ou "invalid" (vencido ou já usado:
+  // vale o QR). Vazio sem convite.
+  char invite[8];
+  char asked_name[48];
 } pair_code_t;
 
 // Pede um código novo ao servidor configurado.

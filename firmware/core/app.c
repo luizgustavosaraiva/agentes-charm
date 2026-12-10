@@ -19,6 +19,7 @@
 
 #include "agent.h"
 #include "app.h"
+#include "config.h"
 #include "sound.h"
 #include "board_info.h"
 #include "ota.h"
@@ -927,6 +928,52 @@ static void wifi_setup_mode(void) {
   show_home();
 }
 
+// ---- conectar pelo cabo -----------------------------------------------------------------------------------------
+// A página de instalação manda o servidor e o convite pela serial (outra tarefa). O laço principal, com o Wi-Fi no
+// ar, para o que estiver fazendo e pede um código com eles; um QR já na tela dá lugar a um código novo.
+static bool connect_pending;
+static bool connect_publish;  // o próximo pedido de código responde a app_connect_wait
+static bool outcome_ready;
+static app_connect_outcome_t outcome;
+
+bool app_connect(const char *server, const char *invite) {
+  if (!config_set_server(server)) return false;
+  if (invite && invite[0] && !config_set_invite(invite)) return false;
+  server_forget_pairing();  // conectado a outra conta ou a outro servidor: passa a ser deste
+  __atomic_store_n(&outcome_ready, false, __ATOMIC_RELEASE);
+  __atomic_store_n(&connect_pending, true, __ATOMIC_RELEASE);
+  LOGI(TAG, "conectar pelo cabo: pedindo um código novo");
+  return true;
+}
+
+bool app_connect_result(app_connect_outcome_t *out) {
+  if (!__atomic_load_n(&outcome_ready, __ATOMIC_ACQUIRE)) return false;
+  *out = outcome;
+  return true;
+}
+
+void app_connect_wait(app_connect_outcome_t *out, int timeout_ms) {
+  for (int waited = 0; waited < timeout_ms; waited += 200) {
+    if (app_connect_result(out)) return;
+    os_delay_ms(200);
+  }
+  if (app_connect_result(out)) return;
+  memset(out, 0, sizeof *out);
+  strlcpy(out->state, wifi_status().state == WIFI_CONNECTED ? "offline" : "nowifi", sizeof out->state);
+}
+
+static void publish_outcome(const char *state, const pair_code_t *code) {
+  if (!connect_publish) return;
+  connect_publish = false;
+  memset(&outcome, 0, sizeof outcome);
+  strlcpy(outcome.state, state, sizeof outcome.state);
+  if (code) {
+    strlcpy(outcome.name, code->asked_name, sizeof outcome.name);
+    snprintf(outcome.code, sizeof outcome.code, "%.3s·%s", code->user_code, code->user_code + 3);
+  }
+  __atomic_store_n(&outcome_ready, true, __ATOMIC_RELEASE);
+}
+
 // Pareamento: código e QR code na tela até a pessoa aceitar no celular.
 static void pairing_mode(void) {
   if (wifi_status().state != WIFI_CONNECTED) {
@@ -937,31 +984,45 @@ static void pairing_mode(void) {
     return;
   }
   set_screen(true);
-  for (;;) {  // um código novo a cada volta (o anterior venceu)
+  for (;;) {  // um código novo a cada volta (o anterior venceu, ou chegou outro servidor pelo cabo)
+    if (__atomic_exchange_n(&connect_pending, false, __ATOMIC_ACQ_REL)) connect_publish = true;
     ui_draw_message(fb, "Conectando…", "Pedindo um código ao servidor");
     display_flush(fb);
     pair_code_t code;
     if (!server_pair_start(&code)) {
+      publish_outcome("offline", NULL);
       ui_draw_message(fb, "Servidor fora do ar", "Confira o endereço nos Ajustes > Wi-Fi");
       display_flush(fb);
       os_delay_ms(3000);
       break;
     }
-    ui_draw_pairing(fb, code.user_code, code.url);
+    char note[96];
+    const char *line = NULL;
+    if (!strcmp(code.invite, "asked")) {
+      snprintf(note, sizeof note, "Aceite no app: pedido enviado a %s", code.asked_name[0] ? code.asked_name : "você");
+      line = note;
+    } else if (!strcmp(code.invite, "invalid")) {
+      line = "Convite vencido: leia o QR";
+    }
+    publish_outcome(code.invite[0] ? code.invite : "qr", &code);
+    ui_draw_pairing(fb, code.user_code, code.url, line);
     display_flush(fb);
     wifi_setup_next_url(code.url);  // quem configurou pelo USB recebe o mesmo link na página de instalação
     pair_state_t st = PAIR_WAITING;
-    bool cancel = false;
-    while (st == PAIR_WAITING && !cancel) {
+    bool cancel = false, again = false;
+    while (st == PAIR_WAITING && !cancel && !again) {
       int64_t until = now_ms() + code.interval_s * 1000LL;
-      while (now_ms() < until && !cancel) cancel = wants_back(100);
-      if (cancel) break;
+      while (now_ms() < until && !cancel && !again) {
+        cancel = wants_back(100);
+        again = __atomic_load_n(&connect_pending, __ATOMIC_ACQUIRE);
+      }
+      if (cancel || again) break;
       st = server_pair_poll(&code);
       if (st == PAIR_ERROR) st = PAIR_WAITING;  // uma falha de rede: tenta de novo
       last_activity = now_ms();  // a tela fica acesa enquanto espera
     }
     if (cancel) break;
-    if (st == PAIR_EXPIRED) continue;
+    if (again || st == PAIR_EXPIRED) continue;
     if (st == PAIR_DONE) {
       server_pairing_t p;
       server_pairing(&p);
@@ -1674,6 +1735,14 @@ void app_run(void) {
       }
       shown_wifi = ws;
       redraw();
+    }
+    // Servidor e convite chegaram pelo cabo: sai da conta atual e pede um código com eles.
+    if (ws == WIFI_CONNECTED && __atomic_load_n(&connect_pending, __ATOMIC_ACQUIRE)) {
+      if (reply_open) close_reply();
+      link_stop();
+      pairing_then_connect();
+      redraw();
+      continue;
     }
 
     touch_gesture_t g = TOUCH_NONE;

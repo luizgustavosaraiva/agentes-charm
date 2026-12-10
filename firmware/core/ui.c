@@ -150,7 +150,9 @@ void ui_draw_wifi_badge(uint16_t *fb) {
 }
 
 // Pareamento: QR code do link de confirmação e o código para comparar.
-void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url) {
+static void fit(const font_t *f, const char *in, int width, char *out, size_t size);
+
+void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, const char *note) {
   fill_rect(fb, 0, 0, 240, 240, BG);
   text_draw(fb, &font_body, 120, 8, "Conectar ao agentes.chat", INK, ALIGN_CENTER);
   qr(fb, url, 30, 136);
@@ -158,7 +160,9 @@ void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url) {
   char shown[16];
   snprintf(shown, sizeof shown, "%.3s·%s", user_code, user_code + 3);
   text_draw(fb, &font_title, 120, 176, shown, AGENT, ALIGN_CENTER);
-  text_draw(fb, &font_small, 120, 204, "Leia o QR e confira este código", MUTED, ALIGN_CENTER);
+  char line[96];
+  fit(&font_small, note ? note : "Leia o QR e confira este código", 232, line, sizeof line);
+  text_draw(fb, &font_small, 120, 204, line, note ? INK : MUTED, ALIGN_CENTER);
   text_draw(fb, &font_small, 120, 220, HINT_CANCEL, FAINT, ALIGN_CENTER);
 }
 
