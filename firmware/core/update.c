@@ -173,23 +173,37 @@ void update_offered(const char *version) {
   if (version && version[0] && strcmp(version, CHARM_FIRMWARE) != 0) strlcpy(pending, version, sizeof pending);
 }
 
-static void watch_task(void *arg) {
-  os_delay_ms(20000);
-  for (;;) {
-    if (is_online && is_online()) {
-      update_info_t info;
-      char why[96];
-      update_check_t r = update_check(&info, why, sizeof why);
-      if (r == UPDATE_AVAILABLE) strlcpy(pending, info.version, sizeof pending);
-      else if (r == UPDATE_NONE) pending[0] = 0;
-      os_delay_ms(6 * 3600 * 1000);
-    } else {
-      os_delay_ms(30000);
-    }
-  }
+// A checagem de fundo dura segundos a cada 6 horas: a tarefa (12 KB de RAM interna, pois lê a flash e abre HTTPS)
+// existe só enquanto checa. Antes ela ficava parada o tempo todo, segurando a pilha.
+static volatile bool checking;
+static int64_t next_check_us;
+
+static void check_task(void *arg) {
+  update_info_t info;
+  char why[96];
+  update_check_t r = update_check(&info, why, sizeof why);
+  if (r == UPDATE_AVAILABLE) strlcpy(pending, info.version, sizeof pending);
+  else if (r == UPDATE_NONE) pending[0] = 0;
+  // Deu erro: tenta de novo em 30 min, não em 6 horas.
+  next_check_us = os_us() + (r == UPDATE_ERROR ? 30LL * 60 : 6LL * 3600) * 1000000;
+  checking = false;
+  os_task_exit();
 }
 
 void update_watch(bool (*online)(void)) {
   is_online = online;
-  os_task_start(watch_task, "atualizacao", 12288, 2, NULL, 0);
+  next_check_us = os_us() + 20LL * 1000000;
+}
+
+void update_tick(void) {
+  if (checking || !is_online || os_us() < next_check_us) return;
+  if (!is_online()) {
+    next_check_us = os_us() + 30LL * 1000000;
+    return;
+  }
+  checking = true;
+  if (!os_task_start(check_task, "atualizacao", 12288, 2, NULL, 0)) {
+    checking = false;
+    next_check_us = os_us() + 60LL * 1000000;
+  }
 }

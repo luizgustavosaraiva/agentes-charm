@@ -9,6 +9,19 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.18.0 · 2026-12-09 · Mais 30 KB de RAM interna
+
+- **18 KB a menos de RAM interna fixa** (137,4 → 119,1 KB): o código do Wi-Fi e do FreeRTOS sai da IRAM para a
+  flash (`CONFIG_ESP_WIFI_IRAM_OPT`, `CONFIG_ESP_WIFI_RX_IRAM_OPT`, `CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH`). O
+  ESP-IDF deixa esse código na RAM para vazão máxima de rede; o Charm troca poucos kbit/s de Opus.
+- **12 KB que voltam quase sempre:** a checagem de versão a cada 6 horas não é mais uma tarefa parada o dia todo. Ela
+  nasce na hora de checar e termina em seguida (ela lê a flash e abre HTTPS, então a pilha não pode ir para a PSRAM).
+  Erro de rede tenta de novo em 30 minutos.
+- **Medidas novas:** as estatísticas de minuto trazem a folga da pilha do websocket (`stWs`, onde o Opus decodifica) e
+  da foto da tela (`stShot`), para dimensionar as pilhas pelo uso real.
+- Os recursos (fontes, emojis, rostos) já ficam na flash, não na RAM: não ocupam o fôlego. A partição `storage`
+  (7,9 MB livres) fica para animações e sons maiores, quando vierem.
+
 ## 0.17.11 · 2026-12-09 · Aviso de versão nova na hora
 
 - **O servidor avisa quando sai uma versão:** com `GADGET_FIRMWARE_REPO`, o agentes.chat lê as releases deste

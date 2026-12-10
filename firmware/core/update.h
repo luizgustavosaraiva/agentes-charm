@@ -24,3 +24,5 @@ const char *update_pending(void);
 void update_offered(const char *version);
 // Procura em segundo plano: pouco depois de conectar e a cada 6 horas. Nunca instala.
 void update_watch(bool (*online)(void));
+// Chamada a cada volta da tarefa principal: começa a checagem de fundo quando é a hora.
+void update_tick(void);

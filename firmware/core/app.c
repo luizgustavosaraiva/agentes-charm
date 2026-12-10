@@ -1482,12 +1482,13 @@ static void stats_tick(void) {
                   link_drops(), (int)(doze_taken_ms() / 1000), (int)(stat_sent * 1000LL / span),
                   stat_frames ? (int)(stat_frame_us / stat_frames) : 0, (int)os_min_internal_kb(),
                   (int)os_largest_internal_kb(), (int)os_free_big_kb(), os_stack_left(NULL),
-                  os_stack_left("atualizacao"), os_stack_left("tocador"), os_stack_left("wifi"), os_stack_left("fala")};
+                  os_stack_left("atualizacao"), os_stack_left("tocador"), os_stack_left("wifi"), os_stack_left("fala"),
+                  os_stack_left("websocket_task"), os_stack_left("print")};
   static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
                                      "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
                                      "sentFps", "frameUs", "heapMin", "heapBig", "psram", "stMain",
-                                     "stUpd", "stPlay", "stWifi", "stTalk"};
-  link_stats(values, keys, 26);
+                                     "stUpd", "stPlay", "stWifi", "stTalk", "stWs", "stShot"};
+  link_stats(values, keys, (int)(sizeof keys / sizeof keys[0]));
   LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
            cpu, values[6], values[7], values[9]);
   stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
@@ -1557,6 +1558,7 @@ void app_run(void) {
     reply_follow_tick();
     stats_tick();
     trial_tick();
+    update_tick();
     // Animação: ~12 quadros por segundo com a tela acesa. Na resposta, só o rosto pequeno (falando).
     // Animação: ~10 quadros por segundo quando algo acontece, ~7 parado. Na tela principal só a área do agente é
     // redesenhada e enviada; a tela inteira a cada 10 s (relógio, bateria) ou 1 s carregando.

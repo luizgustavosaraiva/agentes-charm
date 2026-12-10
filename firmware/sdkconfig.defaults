@@ -43,3 +43,9 @@ CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 # O Wi-Fi acorda a cada beacon pelo relógio lento: este oscilador desvia menos que o RC de 150 kHz.
 # CONFIG_RTC_CLK_SRC_INT_RC is not set
 CONFIG_RTC_CLK_SRC_INT_8MD256=y
+
+# RAM interna (0.18.0): o código do Wi-Fi e do FreeRTOS sai da IRAM para a flash. Por padrão o ESP-IDF o deixa na
+# RAM interna para vazão máxima; o Charm troca poucos kbit/s (Opus), e os ~25 KB voltam para o heap.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
