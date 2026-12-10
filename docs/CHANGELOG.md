@@ -9,6 +9,29 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.22.0 · 2026-12-10 · Decisões completas no Charm
+
+O trabalho não para quando a pessoa só está com o Charm: tudo o que um agente espera dela chega à tela, com o que ela
+precisa ver para decidir. Quando não é seguro decidir ali, o Charm diz o motivo e manda abrir o app.
+
+- O Charm anuncia `decisions2` no `hello`. Um servidor novo manda então o pedido completo; um servidor antigo continua
+  mandando o pedido de sempre, que segue funcionando.
+- A tela de decisão usa o degradê do agente que pede, no cabeçalho e no botão de aceitar.
+- Selo "Risco alto" para merge, deploy, apagar, pagamento e comandos que o servidor não sabe classificar.
+- Mostra onde o pedido roda ou para quem vai (o computador e a pasta, o destinatário do e-mail).
+- Mostra o conteúdo literal (o comando, o e-mail) paginado com 1/N. O aceitar só libera depois da última página, e a
+  tela diz isso. Recusar sempre vale.
+- Proposta de agente com a miniatura do agente proposto (cor, olhos e acessório), o @handle, o papel, "Pensa com…", o
+  canal e o que o "Criar" concede. Equipe com a contagem, os nomes e os papéis.
+- Mudança de aparência com as duas miniaturas, antes → depois. Os acessórios nunca saem do cartão.
+- Escolhas de 2 a 4 opções (perguntas do agente, decisões de missão, enquetes): toque na opção, ou PLUS troca e BOOT
+  escolhe.
+- Pedidos que só o app resolve (digitar uma chave, ajudar no navegador, conectar um app) mostram o motivo e "Entendi",
+  ou só "Recusar" quando dá para recusar daqui.
+- Pedido vencido sai da fila com o aviso "O pedido venceu" (com o relógio acertado).
+- O texto dos pedidos fica na PSRAM: a RAM interna subiu 256 bytes.
+- Simulador: passo `decisions` com um caso por layout e todos os acessórios nas miniaturas.
+
 ## 0.21.0 · 2026-12-10 · Expressões, sons do app, encontrar o Charm e mais memória
 
 - **Expressões e figurinhas.** Os olhos de estrela, coração e espiral, portados do engine dos agentes. Quando um agente
