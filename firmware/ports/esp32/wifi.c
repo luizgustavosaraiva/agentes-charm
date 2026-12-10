@@ -209,7 +209,10 @@ void wifi_connect_to(const char *ssid) {
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
-  if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+  if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+    // IPv6 da rede de casa (SLAAC), além do IPv4: "Pedir para conectar" sai por ele quando há (net_has_ipv6).
+    esp_netif_create_ip6_linklocal(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"));
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
     wifi_event_sta_disconnected_t *d = data;
     ESP_LOGW(TAG, "fora da rede (motivo %d, %d dBm)", d->reason, d->rssi);
     if (status.state == WIFI_CONNECTED) drops++, last_reason = d->reason;  // caiu de uma rede em que estava

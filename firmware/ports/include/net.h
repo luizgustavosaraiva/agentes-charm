@@ -41,6 +41,15 @@ int ws_send_bin(const void *data, size_t len, int ms);
 typedef struct http_req *http_t;
 http_t http_open(const char *url, const char *method, const char *const *headers, const void *body, size_t len,
                  int timeout_ms);
+
+// Por qual família de endereço um pedido sai: a que o nome do servidor der primeiro, só IPv4 ou só IPv6. O servidor
+// vê o Charm pelo endereço de onde o pedido veio: em casa com IPv6, o computador chega a ele por IPv6, e "Pedir para
+// conectar" precisa sair pela mesma família para os dois parecerem da mesma internet.
+typedef enum { NET_ANY, NET_IPV4, NET_IPV6 } net_family_t;
+http_t http_open_via(net_family_t family, const char *url, const char *method, const char *const *headers,
+                     const void *body, size_t len, int timeout_ms);
+// O Charm tem um endereço IPv6 global (dado pela rede de casa) para sair por ele.
+bool net_has_ipv6(void);
 int http_status(http_t h);
 // O tamanho anunciado (Content-Length), ou -1.
 long http_length(http_t h);

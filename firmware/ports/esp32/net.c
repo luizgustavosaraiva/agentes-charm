@@ -5,6 +5,7 @@
 
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_websocket_client.h"
@@ -88,8 +89,23 @@ struct http_req {
 
 http_t http_open(const char *url, const char *method, const char *const *headers, const void *body, size_t len,
                  int timeout_ms) {
+  return http_open_via(NET_ANY, url, method, headers, body, len, timeout_ms);
+}
+
+bool net_has_ipv6(void) {
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  esp_ip6_addr_t ip6[LWIP_IPV6_NUM_ADDRESSES];
+  int n = sta ? esp_netif_get_all_ip6(sta, ip6) : 0;
+  for (int i = 0; i < n; i++)
+    if (esp_netif_ip6_get_addr_type(&ip6[i]) == ESP_IP6_ADDR_IS_GLOBAL) return true;
+  return false;
+}
+
+http_t http_open_via(net_family_t family, const char *url, const char *method, const char *const *headers,
+                     const void *body, size_t len, int timeout_ms) {
   esp_http_client_config_t cfg = {
       .url = url,
+      .addr_type = family == NET_IPV6 ? HTTP_ADDR_TYPE_INET6 : family == NET_IPV4 ? HTTP_ADDR_TYPE_INET : HTTP_ADDR_TYPE_UNSPEC,
       .timeout_ms = timeout_ms,
       .buffer_size = 4096,
       .crt_bundle_attach = esp_crt_bundle_attach,

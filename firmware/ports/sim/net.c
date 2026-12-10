@@ -66,6 +66,16 @@ static pthread_mutex_t slots_lock = PTHREAD_MUTEX_INITIALIZER;
 static http_t slots[SLOTS];
 static int next_id = 1;
 
+// O simulador sai pela rede do computador, que escolhe a família: uma só tentativa (o Charm virtual não tem IPv6
+// próprio).
+bool net_has_ipv6(void) { return false; }
+
+http_t http_open_via(net_family_t family, const char *url, const char *method, const char *const *headers,
+                     const void *body, size_t len, int timeout_ms) {
+  (void)family;
+  return http_open(url, method, headers, body, len, timeout_ms);
+}
+
 http_t http_open(const char *url, const char *method, const char *const *headers, const void *body, size_t len,
                  int timeout_ms) {
   http_t h = calloc(1, sizeof *h);

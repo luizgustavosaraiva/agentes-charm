@@ -9,6 +9,13 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.20.1 · 2026-12-10 · Pedir para conectar numa casa com IPv6
+
+- **"Pedir para conectar" chega também numa casa com IPv6.** O computador chegava ao servidor por IPv6 e o Charm só
+  por IPv4: para o servidor eram duas internets, e a tela dizia "Ninguém com Conectar um Charm aberto nesta internet"
+  com a janela aberta ao lado. Agora o Charm pega o IPv6 da rede de casa (SLAAC) e pede por ele, e pelo IPv4 se lá não
+  achou ninguém; o servidor compara o IPv6 pela rede (/64), porque cada aparelho da casa escolhe o próprio endereço.
+
 ## 0.20.0 · 2026-12-10 · Conectar como uma TV
 
 - **Uma tela de "não conectado" que diz o que fazer.** Sem conta, o Charm mostra "Não conectado ao agentes.chat", o
