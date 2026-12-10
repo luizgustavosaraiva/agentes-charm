@@ -16,6 +16,9 @@ void ui_draw_message(uint16_t *fb, const char *title, const char *detail);
 void ui_draw_setup(uint16_t *fb);
 // Indicador de Wi-Fi sobre o rosto.
 void ui_draw_wifi_badge(uint16_t *fb);
+// Encontrar dispositivo: alguém procura este Charm e ele toca até ser achado. Ondas que saem do centro (`t`, em
+// segundos), quem procura (`who`, pode ser vazio), como parar e quanto falta para parar sozinho (`seconds_left`).
+void ui_draw_find(uint16_t *fb, const char *who, int seconds_left, float t);
 // Ainda não conectado: o código de 6 letras, o que fazer com ele e os botões "Pedir para conectar" e "Ver QR Code"
 // (`show_qr`: o QR do link no lugar). `note`: o que deu o último pedido, no lugar da instrução (`warn`: não deu certo).
 void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, bool show_qr, const char *note, bool warn);

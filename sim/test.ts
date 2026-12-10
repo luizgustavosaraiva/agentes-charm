@@ -223,6 +223,98 @@ try {
     return "aviso de 99.0.0 na tela";
   });
 
+  await step("find", async () => {
+    // "Encontrar dispositivo" do app: o Charm acorda, diz quem procura e como parar, toca alto e para pelo toque, por
+    // um botão, pelo Parar do app e sozinho no limite; cada parada chega ao servidor, menos a do próprio app.
+    const finds = () => (frames().then((all) => all.filter((f) => f.frame.sent && f.frame.type === "find.status")));
+    const stateOf = async () =>
+      (await api("/api/state")) as { backlight: number; speaker: { bytes: number; volume: number; peak: number } };
+    const start = async (seconds?: number) => {
+      const since = Date.now();
+      if (fake) await fetch(`${server}/_fake/find`, { method: "POST", body: JSON.stringify({ who: "Ana", seconds }) });
+      else await app("POST", `/organizations/${orgId}/gadgets/${gadgetId}/find`);
+      await until("o Charm confirmar que toca", 10000, async () =>
+        (await finds()).find((f) => f.at >= since && f.frame.state === "ringing"),
+      );
+      return since;
+    };
+    // O som anda enquanto procura, no volume máximo e alto; depois de parar, nada mais chega ao alto-falante.
+    const sounding = async () => {
+      const a = (await stateOf()).speaker.bytes;
+      await sleep(1000);
+      return (await stateOf()).speaker.bytes > a;
+    };
+    const stoppedBy = async (since: number, by: string) =>
+      until(`o Charm dizer que parou (${by})`, 10000, async () =>
+        (await finds()).find((f) => f.at >= since && f.frame.state === "stopped" && f.frame.by === by),
+      );
+    const silent = async () => {
+      await sleep(1500);  // o que já estava no codec acaba
+      const a = (await stateOf()).speaker.bytes;
+      await sleep(1500);
+      return (await stateOf()).speaker.bytes === a;
+    };
+    if (fake) {
+      const { features } = (await (await fetch(`${server}/_fake/state`)).json()) as { features: string[] };
+      if (!features.includes("find")) throw new Error(`o hello não anuncia "find" (anunciou: ${features.join(",") || "nada"})`);
+    }
+
+    // Com a tela apagada (onde há PWR para apagar): o pedido acende o painel.
+    if (profile.pwr) {
+      await api("/api/button", { button: 2, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button: 2, pressed: false });
+      await until("a tela apagar", 5000, async () => (await stateOf()).backlight === 0 || undefined);
+    }
+    let since = await start();
+    const first = await stateOf();
+    if (first.backlight < 100) throw new Error(`a tela não acendeu no brilho máximo (${first.backlight})`);
+    await sleep(700);
+    await shot("find-1-procurando");
+    if (!(await sounding())) throw new Error("nada chegou ao alto-falante");
+    const loud = await stateOf();
+    if (loud.speaker.volume !== 100 || loud.speaker.peak < 25000)
+      throw new Error(`o som não está alto: volume ${loud.speaker.volume}, pico ${loud.speaker.peak}`);
+    const said = (await notes()).find((n) => n.at >= since && n.text.includes("procurando este Charm a pedido de Ana"));
+    if (!said) throw new Error("o Charm não registrou quem procura");
+
+    // Um toque para.
+    await api("/api/touch", { down: true, x: 120, y: 150 });
+    await sleep(60);
+    await api("/api/touch", { down: false, x: 120, y: 150 });
+    await stoppedBy(since, "touch");
+    if (!(await silent())) throw new Error("o som seguiu depois do toque");
+    await sleep(300);
+    await shot("find-2-parou-pelo-toque");
+
+    // Um botão (BOOT) para.
+    since = await start();
+    await sleep(500);
+    await pressBoot(120);
+    await stoppedBy(since, "button");
+    if (!(await silent())) throw new Error("o som seguiu depois do botão");
+
+    // O Parar do app: o Charm para sem avisar de volta (o app já sabe).
+    since = await start();
+    await sleep(500);
+    if (fake) await fetch(`${server}/_fake/find-stop`, { method: "POST" });
+    else await app("DELETE", `/organizations/${orgId}/gadgets/${gadgetId}/find`);
+    await until("a tela sair da procura", 5000, async () => (await sounding()) === false || undefined);
+    if ((await finds()).some((f) => f.at >= since && f.frame.state === "stopped"))
+      throw new Error("o Charm avisou o app de uma parada que foi do próprio app");
+
+    // Sozinho no limite (o servidor falso diz 3 s; o de verdade diz 120).
+    let limit = "";
+    if (fake) {
+      since = await start(3);
+      await stoppedBy(since, "timeout");
+      if (!(await silent())) throw new Error("o som seguiu depois do limite");
+      limit = ", sozinho no limite";
+    }
+    await shot("find-3-fim");
+    return `acordou a tela (brilho 100), volume 100 e pico ${loud.speaker.peak}; parou pelo toque, pelo botão e pelo app${limit}`;
+  });
+
   await step("talk", async () => {
     const agent = await choose(agentName);
     const since = Date.now();

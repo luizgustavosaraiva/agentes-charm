@@ -121,6 +121,21 @@ static char dec_status[96];
 static bool dec_warn;
 static int64_t dec_sent_at;  // esperando o servidor confirmar
 
+// ---- Encontrar dispositivo ----
+// O app (Dispositivos › ⋯ › Encontrar dispositivo) manda o Charm tocar alto até a pessoa achá-lo (na mochila, numa
+// gaveta). A tela diz por quê e como parar, e o som passa por cima do volume dos Ajustes só enquanto procura. Para com
+// o toque, qualquer botão, o Parar do app ou sozinho depois de FIND_MAX_S (dito na tela).
+#define FIND_MAX_S 120
+typedef enum { FIND_TOUCH, FIND_BUTTON, FIND_TIMEOUT, FIND_APP } find_end_t;
+static bool finding;
+static int64_t find_until;
+static char find_who[40];
+static bool find_was_off;              // a tela estava apagada: ao parar sem ninguém por perto, apaga de novo
+static const char *find_unreported;  // como parou sem conexão: o app fica sabendo quando ela voltar
+static void show_find(void);
+static void find_start(const char *who, int seconds);
+static void find_stop(find_end_t by);
+
 static int decision_of_agent(int agent) {
   if (agent < 0 || agent >= agent_count) return -1;
   for (int i = 0; i < decision_count; i++)
@@ -217,6 +232,7 @@ static void home_pose(agent_pose_t *out) {
 }
 
 static void show_decision(void) {
+  if (finding) return show_find();  // quem procura o Charm vem antes de tudo
   const decision_t *d = &decisions[dec_open];
   int i = link_agent_index(d->agent);
   update_status();
@@ -225,6 +241,7 @@ static void show_decision(void) {
 }
 
 static void show_home(void) {
+  if (finding) return show_find();
   if (dec_open >= 0) return show_decision();  // o pedido fica por cima da tela principal até ser fechado
   agent_pose_t pose;
   home_pose(&pose);
@@ -241,6 +258,7 @@ static void show_home(void) {
 }
 
 static void show_reply(void) {
+  if (finding) return show_find();
   const char *sub = reply_now.failed    ? reply_now.text
                     : reply_now.history ? "Última conversa"
                     : reply_now.ask     ? "Precisa de você"
@@ -477,6 +495,7 @@ static int home_hold_ms(void) { return settings.touch_talk ? TALK_HOLD_MS : CLOC
 
 // Abre a próxima resposta da fila, se houver.
 static void open_next_reply(void) {
+  if (finding) return;  // as respostas esperam: nada toca por cima do som de quem procura o Charm
   if (reply_open || !reply_queued) return;
   reply_now = reply_queue[0];
   memmove(reply_queue, reply_queue + 1, (reply_queued - 1) * sizeof(link_event_t));
@@ -1146,6 +1165,11 @@ static void handle_link(link_event_t *e) {
         link_update_status("failed", update_failed);
         update_failed[0] = 0;
       }
+      if (find_unreported) {  // parou sem conexão: o app ainda mostra "Tocando"
+        link_find_status("stopped", find_unreported);
+        find_unreported = NULL;
+      }
+      if (finding) link_find_status("ringing", NULL);  // a conexão caiu e voltou no meio da procura
       // O servidor manda de novo o que ainda espera; o que foi decidido no app enquanto estava fora some daqui.
       while (decision_count) decision_remove(0);
       refresh_agents();
@@ -1260,10 +1284,16 @@ static void handle_link(link_event_t *e) {
       LOGI(TAG, "pedido: %s", decisions[at].title);
       beep(1175, 90);
       beep(1175, 90);
-      if (!reply_open && dec_open < 0) open_decision(at);
+      if (!reply_open && dec_open < 0 && !finding) open_decision(at);
       else if (!screen_on) set_screen(true);
       break;
     }
+    case LINK_FIND:
+      find_start(e->text, e->next_s);
+      break;
+    case LINK_FIND_STOP:
+      find_stop(FIND_APP);
+      break;
     case LINK_UPDATE:
       LOGI(TAG, "o app pediu a atualização para %s", e->text);
       update_flow(true);
@@ -1310,6 +1340,7 @@ static void handle_link(link_event_t *e) {
       break;
     case LINK_UNAUTHORIZED:
       LOGW(TAG, "o Charm foi removido no agentes.chat");
+      find_stop(FIND_APP);  // quem o procurava já não pode parar o som pelo app
       link_stop();
       server_forget_pairing();
       agent_count = 0;
@@ -1360,8 +1391,8 @@ typedef struct {
   int hz, ms, gap;
 } tone_t;
 
-static void play_tones(const tone_t *tones, int count) {
-  if (!settings.volume || audio_playing()) return;
+// Toca a sequência com a altura `amp` (até 32000); quem chama decide se o volume dos Ajustes vale.
+static void tones_play(const tone_t *tones, int count, int amp) {
   size_t frames = 0;
   for (int i = 0; i < count; i++) frames += (tones[i].ms + tones[i].gap) * AUDIO_RATE / 1000;
   int16_t *pcm = os_big_calloc(frames, sizeof(int16_t));
@@ -1371,11 +1402,68 @@ static void play_tones(const tone_t *tones, int count) {
     int n = tones[i].ms * AUDIO_RATE / 1000, edge = AUDIO_RATE / 200;  // 5 ms de rampa: sem estalo
     for (int k = 0; k < n; k++) {
       float env = k < edge ? (float)k / edge : k > n - edge ? (float)(n - k) / edge : 1;
-      pcm[at + k] = (int16_t)(12000 * env * sinf(2 * (float)M_PI * tones[i].hz * k / AUDIO_RATE));
+      pcm[at + k] = (int16_t)(amp * env * sinf(2 * (float)M_PI * tones[i].hz * k / AUDIO_RATE));
     }
     at += n + tones[i].gap * AUDIO_RATE / 1000;
   }
   audio_play(pcm, frames);
+}
+
+static void play_tones(const tone_t *tones, int count) {
+  if (!settings.volume || audio_playing()) return;
+  tones_play(tones, count, 12000);
+}
+
+// O som de quem procura: quatro notas agudas (as que o alto-falante pequeno mais entrega) e uma pausa, no máximo de
+// altura e de volume.
+static const tone_t TONES_FIND[] = {{2093, 130, 40}, {2637, 130, 40}, {2093, 130, 40}, {2637, 130, 520}};
+
+static void show_find(void) {
+  int left = (int)((find_until - now_ms() + 999) / 1000);
+  ui_draw_find(fb, find_who, left < 0 ? 0 : left, anim_t());
+  display_flush(fb);
+}
+
+static void find_start(const char *who, int seconds) {
+  strlcpy(find_who, who, sizeof find_who);
+  find_until = now_ms() + (seconds > 0 && seconds < FIND_MAX_S ? seconds : FIND_MAX_S) * 1000LL;
+  if (!finding) {
+    finding = true;
+    find_was_off = !screen_on;
+    audio_stop();  // uma fala que toca cede
+    audio_volume(100);
+    LOGI(TAG, "procurando este Charm%s%s", who[0] ? " a pedido de " : "", who);
+  }
+  last_activity = now_ms();
+  set_screen(true);  // acorda o painel (e o chip, se cochilava)
+  display_backlight(100);
+  show_find();
+  link_find_status("ringing", NULL);
+}
+
+static void find_stop(find_end_t by) {
+  if (!finding) return;
+  static const char *const why[] = {"touch", "button", "timeout", "app"};
+  finding = false;
+  audio_stop();
+  audio_volume(settings.volume);
+  LOGI(TAG, "parou de procurar: %s", why[by]);
+  // O app já sabe quando foi ele que parou; nos outros casos conta, e sem conexão conta ao voltar.
+  if (by != FIND_APP && !link_find_status("stopped", why[by])) find_unreported = why[by];
+  if (by == FIND_TOUCH || by == FIND_BUTTON) last_activity = now_ms();  // a pessoa achou: a tela segue o tempo normal
+  else if (find_was_off) set_screen(false);  // ninguém olhando: não gasta bateria com a tela acesa
+  if (screen_on) display_backlight(settings.brightness);
+  if (reply_open) show_reply();
+  else {
+    open_next_reply();  // o que chegou durante a procura
+    if (!reply_open) show_home();
+  }
+}
+
+static void find_tick(void) {
+  if (!finding) return;
+  if (now_ms() >= find_until) return find_stop(FIND_TIMEOUT);
+  if (!audio_playing()) tones_play(TONES_FIND, 4, 30000);
 }
 
 static const tone_t TONES_LOW[] = {{880, 120, 80}, {660, 180, 0}};
@@ -1685,6 +1773,7 @@ void app_run(void) {
     }
     if (mood == MOOD_NOTE && now_ms() > note_until) set_mood(MOOD_IDLE);
     power_tick();
+    find_tick();
     reply_follow_tick();
     stats_tick();
     trial_tick();
@@ -1703,7 +1792,9 @@ void app_run(void) {
       last_frame = now_ms();
       fast(true);
       int64_t frame_t0 = os_us();
-      if (now_ms() < charging_until) {
+      if (finding) {
+        show_find();
+      } else if (now_ms() < charging_until) {
         power_t p = power_get();
         ui_draw_charging(fb, &p, anim_t(), charging_line);
         display_flush(fb);
@@ -1764,7 +1855,7 @@ void app_run(void) {
       if (screen_on && agent_count && states[current].work_live) show_home();
     }
 
-    if (plus_down >= 0 && t - plus_down >= LONG_PRESS_MS) {
+    if (plus_down >= 0 && !finding && t - plus_down >= LONG_PRESS_MS) {
       plus_down = -1;
       if (reply_open) close_reply();
       settings_exit_t open = settings_screen();
@@ -1776,7 +1867,7 @@ void app_run(void) {
       last_activity = now_ms();
       continue;
     }
-    if (pwr_down >= 0 && t - pwr_down >= 800) {  // segurando PWR: a tela conta até desligar
+    if (pwr_down >= 0 && !finding && t - pwr_down >= 800) {  // segurando PWR: a tela conta até desligar
       int left = (int)((PWR_HOLD_MS - (t - pwr_down) + 999) / 1000);
       if (left <= 0) power_off("PWR segurado");
       if (left != pwr_shown) {
@@ -1822,6 +1913,10 @@ void app_run(void) {
     if (has_touch && screen_on) {
       g = touch_poll();
       if (g != TOUCH_NONE) last_activity = t;
+      if (finding && g != TOUCH_NONE) {  // um toque: a pessoa achou o Charm
+        find_stop(FIND_TOUCH);
+        continue;
+      }
       int tx, ty;
       touch_where(&tx, &ty);
       if (!reply_open && dec_open >= 0 && g != TOUCH_NONE) {
@@ -1864,15 +1959,15 @@ void app_run(void) {
 
     if (!got) {
       int64_t idle = t - last_activity;
-      bool busy = mood == MOOD_SENDING || anyone_busy() || reply_open || dec_open >= 0;
+      bool busy = mood == MOOD_SENDING || anyone_busy() || reply_open || dec_open >= 0 || finding;
       // A resposta fica aberta até PWR; a tela só apaga depois da fala, como em qualquer outra tela.
-      if (screen_on && !audio_playing() && settings.screen_s && idle > settings.screen_s * 1000LL) set_screen(false);
+      if (screen_on && !finding && !audio_playing() && settings.screen_s && idle > settings.screen_s * 1000LL) set_screen(false);
       // Escurece nos últimos 8 s antes de apagar (qualquer toque ou botão volta ao brilho).
       static bool dimmed;
-      bool dim = screen_on && !audio_playing() && settings.screen_s >= 15 && idle > settings.screen_s * 1000LL - 8000;
+      bool dim = screen_on && !finding && !audio_playing() && settings.screen_s >= 15 && idle > settings.screen_s * 1000LL - 8000;
       if (dim != dimmed) {
         dimmed = dim;
-        if (screen_on) display_backlight(dim ? (settings.brightness / 4 > 5 ? settings.brightness / 4 : 5) : settings.brightness);
+        if (screen_on) display_backlight(dim ? (settings.brightness / 4 > 5 ? settings.brightness / 4 : 5) : finding ? 100 : settings.brightness);
       }
       if (!busy && !power_get().usb && settings.power_s && idle > settings.power_s * 1000LL) {
         power_off("Sem uso pelo tempo dos Ajustes");
@@ -1882,6 +1977,12 @@ void app_run(void) {
 
     last_activity = t;
     LOGI(TAG, "botão %s %s", button_name(e.button), e.pressed ? "apertado" : "solto");
+    if (finding) {  // qualquer botão para o som; o aperto não vira mais nada
+      plus_down = pwr_down = -1;
+      pwr_shown = -1;
+      if (e.pressed) find_stop(FIND_BUTTON);
+      continue;
+    }
     if (!screen_on) {  // com a tela apagada, o primeiro aperto só acende
       if (e.pressed) set_screen(true);
       plus_down = -1;

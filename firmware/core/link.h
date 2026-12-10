@@ -29,6 +29,8 @@ typedef enum {
   LINK_DECIDED,       // a decisão `id` foi tomada (`live` = fechou; senão `text` diz por que não deu)
   LINK_UPDATE,        // a pessoa tocou em Atualizar no app (Dispositivos): `text` a versão
   LINK_OFFER,         // saiu uma versão nova para esta placa: `text` a versão, `live` = importante (min-version)
+  LINK_FIND,          // a pessoa tocou em Encontrar dispositivo no app: `text` quem pede (pode ser vazio), `next_s` o limite
+  LINK_FIND_STOP,     // ... e tocou em Parar no app
 } link_event_type_t;
 
 typedef struct {
@@ -86,3 +88,6 @@ int link_drops(void);
 void link_decide(const char *id, bool yes);
 // Diz ao app como vai a atualização pedida por ele: `state` "installing", "failed" ou "busy"; `text` o motivo.
 void link_update_status(const char *state, const char *text);
+// Diz ao app como vai o Encontrar dispositivo: `state` "ringing" (começou a tocar) ou "stopped" (`by`: "touch",
+// "button", "timeout" ou "app"). Devolve false se não deu para dizer (sem conexão): quem chama tenta de novo ao voltar.
+bool link_find_status(const char *state, const char *by);
