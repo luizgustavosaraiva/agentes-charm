@@ -73,12 +73,19 @@ Para trocar depois: Ajustes › Wi-Fi no Charm (veja como abrir os Ajustes na pr
 
 ## Conectar à sua conta
 
-Com Wi-Fi, o Charm pede um código ao servidor e mostra o código e um QR.
+Com Wi-Fi e ainda sem conta, o Charm mostra **Não conectado ao agentes.chat**, um código de seis letras e dois botões,
+como uma TV que se liga a uma conta.
 
-1. Leia o QR com o celular (ou, se configurou pelo cabo, use o botão **Visit Device** da página de instalação).
-2. Entre na sua conta do agentes.chat, se pedir.
-3. Confira se o código é o mesmo da tela do Charm e aceite. Só aceite um código que está na sua frente: ele liga o
-   aparelho à sua conta.
+1. No agentes.chat, abra **Dispositivos › Conectar um dispositivo › Agentes Charm** e digite o código da tela.
+2. Ou, com essa janela aberta, toque em **Pedir para conectar** no Charm (na Waveshare, aperte BOOT). O pedido chega
+   para você no app, no computador e no celular, com o código: confira se é o mesmo da tela.
+   "Pedir para conectar" só chega a quem está na mesma internet que o Charm. Se ninguém estiver, a tela diz para
+   digitar o código.
+3. Ou toque em **Ver QR Code** (na Waveshare, aperte +) e leia o QR com o celular.
+4. Dê um nome ao Charm, escolha o workspace e aceite. Só aceite um código que está na sua frente: ele liga o aparelho à
+   sua conta.
+
+Se você sair dessa tela, ela volta pelos Ajustes › agentes.chat.
 
 O Charm entra no workspace e mostra os agentes com quem você pode falar. Ele aparece em Configurações › Dispositivos ›
 Charms, onde você vê a versão, atualiza, vê a tela dele ou o remove.

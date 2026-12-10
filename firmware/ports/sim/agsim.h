@@ -28,7 +28,7 @@ void agsim_button(int button, int pressed);  // 0 BOOT, 1 PLUS, 2 PWR
 void agsim_mic(const int16_t *pcm, int frames);  // entra na fila do microfone
 void agsim_wifi(int connected);
 void agsim_power(int mv, int percent, int charging, int usb);
-// O cabo da página de instalação (o comando Improv 0x20): servidor e convite. 0 se inválidos.
-int agsim_connect(const char *server, const char *invite);
-// O que o pedido de código deu, como "estado\tnome\tcódigo" em `out`; 0 enquanto não aconteceu.
+// O cabo da página de instalação (o comando Improv 0x20): o servidor. 0 se inválido.
+int agsim_connect(const char *server);
+// O que o pedido de código deu, como "estado\tcódigo" em `out`; 0 enquanto não aconteceu.
 int agsim_connect_result(char *out, int cap);

@@ -5,6 +5,8 @@
 #define HINT_CANCEL (board()->pwr ? "PWR cancela" : "Deslize para baixo para cancelar")
 #define HINT_SETUP (board()->pwr ? "Leia com a câmera  ·  PWR cancela" : "Leia com a câmera  ·  deslize p/ sair")
 #define HINT_UPDATE (board()->pwr ? "BOOT atualiza  ·  PWR cancela" : "Toque atualiza  ·  deslize p/ cancelar")
+#define HINT_PAIR (board()->plus ? "BOOT pede  ·  PLUS QR  ·  PWR sai" : "Toque num botão  ·  deslize p/ sair")
+#define HINT_PAIR_QR (board()->plus ? "PLUS volta ao código  ·  PWR sai" : "Toque para voltar ao código")
 #define HINT_DECISION (board()->plus ? "BOOT sim · PLUS não · segure e fale" : "Toque sim ou não · segure e fale")
 
 #include <stdio.h>
@@ -147,23 +149,6 @@ void ui_draw_wifi_badge(uint16_t *fb) {
   wifi_status_t s = wifi_status();
   uint16_t c = s.state == WIFI_CONNECTED ? OK : s.state == WIFI_NO_NETWORKS ? FAINT : WARN;
   fill_round(fb, 216, 14, 10, 10, 5, c);
-}
-
-// Pareamento: QR code do link de confirmação e o código para comparar.
-static void fit(const font_t *f, const char *in, int width, char *out, size_t size);
-
-void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, const char *note) {
-  fill_rect(fb, 0, 0, 240, 240, BG);
-  text_draw(fb, &font_body, 120, 8, "Conectar ao agentes.chat", INK, ALIGN_CENTER);
-  qr(fb, url, 30, 136);
-  // K7Q·4ZP, como a página mostra.
-  char shown[16];
-  snprintf(shown, sizeof shown, "%.3s·%s", user_code, user_code + 3);
-  text_draw(fb, &font_title, 120, 176, shown, AGENT, ALIGN_CENTER);
-  char line[96];
-  fit(&font_small, note ? note : "Leia o QR e confira este código", 232, line, sizeof line);
-  text_draw(fb, &font_small, 120, 204, line, note ? INK : MUTED, ALIGN_CENTER);
-  text_draw(fb, &font_small, 120, 220, HINT_CANCEL, FAINT, ALIGN_CENTER);
 }
 
 #define BODY 116
@@ -434,4 +419,50 @@ void ui_draw_decision(uint16_t *fb, const agent_t *a, const char *title, const c
   text_draw(fb, &font_small, 120, 218, status && status[0] ? status : HINT_DECISION,
             status && status[0] ? (warn ? WARN : MUTED) : FAINT, ALIGN_CENTER);
   ui_draw_wifi_badge(fb);
+}
+
+// Ainda não conectado, como uma TV que pede para ser ligada a uma conta: o código sempre na tela, o que fazer com ele
+// e dois botões, "Pedir para conectar" (o pedido vai a quem está com o agentes.chat aberto nesta internet) e "Ver QR
+// Code". Com `show_qr`, o QR do link de confirmação no lugar das instruções. `note` diz o que deu o último pedido
+// (`warn`: não deu certo, e o que fazer).
+void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, bool show_qr, const char *note, bool warn) {
+  fill_rect(fb, 0, 0, 240, 240, BG);
+  char shown[16], line[160];
+  snprintf(shown, sizeof shown, "%.3s·%s", user_code, user_code + 3);  // K7Q·4ZP, como o app mostra
+  if (show_qr) {
+    text_draw(fb, &font_body, 120, 8, "Leia com a câmera do celular", INK, ALIGN_CENTER);
+    qr(fb, url, 30, 136);
+    text_draw(fb, &font_title, 120, 172, shown, AGENT, ALIGN_CENTER);
+    text_draw(fb, &font_small, 120, 200, "Confira este código no celular", MUTED, ALIGN_CENTER);
+    text_draw(fb, &font_small, 120, 220, HINT_PAIR_QR, FAINT, ALIGN_CENTER);
+    return;
+  }
+  text_draw(fb, &font_body, 120, 8, "Não conectado ao agentes.chat", INK, ALIGN_CENTER);
+  text_draw(fb, &font_title, 120, 32, shown, AGENT, ALIGN_CENTER);
+  // A instrução, ou o que deu o pedido: até 5 linhas pequenas, acima dos botões.
+  static const char *starts[16];
+  static int lens[16];
+  const char *text = note && note[0] ? note : "No agentes.chat, abra Dispositivos > Conectar > Agentes Charm e digite este código. Ou peça daqui:";
+  uint16_t color = note && note[0] ? (warn ? WARN : OK) : MUTED;
+  int n = wrap(&font_small, text, 240 - 24, starts, lens, 16);
+  int y = 64;
+  for (int i = 0; i < n && y + font_small.line_height <= 146; i++, y += font_small.line_height) {
+    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
+    memcpy(line, starts[i], len);
+    line[len] = 0;
+    text_draw(fb, &font_small, 120, y, line, color, ALIGN_CENTER);
+  }
+  // Dois botões, um sobre o outro (o toque acerta a faixa inteira de cada um): ui_pairing_hit.
+  fill_round(fb, 12, 148, 216, 32, 10, AGENT);
+  text_draw(fb, &font_body, 120, 155, "Pedir para conectar", ON_AGENT, ALIGN_CENTER);
+  fill_round(fb, 12, 186, 216, 30, 10, LINE);
+  text_draw(fb, &font_body, 120, 192, "Ver QR Code", INK, ALIGN_CENTER);
+  text_draw(fb, &font_small, 120, 222, HINT_PAIR, FAINT, ALIGN_CENTER);
+}
+
+ui_pairing_hit_t ui_pairing_hit(int x, int y) {
+  if (x < 4 || x > 236) return PAIRING_HIT_NONE;
+  if (y >= 142 && y < 183) return PAIRING_HIT_ASK;
+  if (y >= 183 && y < 220) return PAIRING_HIT_QR;
+  return PAIRING_HIT_NONE;
 }

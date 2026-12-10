@@ -63,12 +63,8 @@ static void copy_str(const cJSON *obj, const char *key, char *out, size_t size) 
 
 bool server_pair_start(pair_code_t *code) {
   char resp[640];
-  char body[192], invite[20];
-  config_invite(invite, sizeof invite);  // só letras, números e hífen (config_set_invite): cabe no JSON como está
-  if (invite[0])
-    snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\",\"invite\":\"%s\"}",
-             board()->title, invite);
-  else snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\"}", board()->title);
+  char body[160];
+  snprintf(body, sizeof body, "{\"model\":\"%s\",\"firmware\":\"" CHARM_FIRMWARE "\"}", board()->title);
   memset(code, 0, sizeof *code);
   int status = post_json("/api/gadgets/pair", body, resp, sizeof resp);
   if (status != 200) {
@@ -82,14 +78,7 @@ bool server_pair_start(pair_code_t *code) {
   copy_str(j, "deviceCode", code->device_code, sizeof code->device_code);
   const cJSON *iv = cJSON_GetObjectItemCaseSensitive(j, "interval");
   code->interval_s = cJSON_IsNumber(iv) && iv->valueint > 0 ? iv->valueint : 3;
-  copy_str(j, "invite", code->invite, sizeof code->invite);
-  copy_str(j, "askedName", code->asked_name, sizeof code->asked_name);
   cJSON_Delete(j);
-  // O convite vale uma vez: respondido, sai daqui (pedido feito, ou vencido).
-  if (invite[0]) {
-    config_clear_invite();
-    LOGI(TAG, "convite: %s", code->invite[0] ? code->invite : "o servidor não conhece convites");
-  }
   bool ok = code->user_code[0] && code->device_code[0];
   if (ok) LOGI(TAG, "código de pareamento recebido");
   return ok;
@@ -123,4 +112,28 @@ pair_state_t server_pair_poll(const pair_code_t *code) {
   }
   cJSON_Delete(j);
   return st;
+}
+
+ask_result_t server_pair_ask(const pair_code_t *code, char *name, int name_size) {
+  char body[160], resp[256];
+  name[0] = 0;
+  snprintf(body, sizeof body, "{\"deviceCode\":\"%s\"}", code->device_code);
+  int status = post_json("/api/gadgets/pair/ask", body, resp, sizeof resp);
+  if (status == 404) return ASK_GONE;
+  if (status == 429) return ASK_LIMIT;
+  if (status != 200) {
+    LOGW(TAG, "pedir para conectar falhou (HTTP %d)", status);
+    return ASK_ERROR;
+  }
+  cJSON *j = cJSON_Parse(resp);
+  if (!j) return ASK_ERROR;
+  const cJSON *asked = cJSON_GetObjectItemCaseSensitive(j, "asked");
+  ask_result_t r = ASK_ERROR;
+  if (cJSON_IsString(asked)) {
+    strlcpy(name, asked->valuestring, name_size);
+    r = ASK_SENT;
+  } else if (cJSON_IsNull(asked)) r = ASK_NOBODY;
+  cJSON_Delete(j);
+  LOGI(TAG, "pedir para conectar: %s", r == ASK_SENT ? "pedido enviado" : r == ASK_NOBODY ? "ninguém esperando nesta rede" : "resposta estranha");
+  return r;
 }

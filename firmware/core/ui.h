@@ -16,9 +16,12 @@ void ui_draw_message(uint16_t *fb, const char *title, const char *detail);
 void ui_draw_setup(uint16_t *fb);
 // Indicador de Wi-Fi sobre o rosto.
 void ui_draw_wifi_badge(uint16_t *fb);
-// Pareamento com o servidor: QR code do link e o código de 6 letras.
-// `note`: a linha sob o código (NULL: "Leia o QR e confira este código"); com um convite, para quem o pedido foi.
-void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, const char *note);
+// Ainda não conectado: o código de 6 letras, o que fazer com ele e os botões "Pedir para conectar" e "Ver QR Code"
+// (`show_qr`: o QR do link no lugar). `note`: o que deu o último pedido, no lugar da instrução (`warn`: não deu certo).
+void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, bool show_qr, const char *note, bool warn);
+// Onde um toque caiu na tela de conectar (sem o QR): num dos dois botões, ou fora deles.
+typedef enum { PAIRING_HIT_NONE, PAIRING_HIT_ASK, PAIRING_HIT_QR } ui_pairing_hit_t;
+ui_pairing_hit_t ui_pairing_hit(int x, int y);
 // Tela principal: o agente escolhido, o nome, uma legenda e os pontos do carrossel (qual dos `count`). `busy[i]`
 // marca os agentes que estão trabalhando agora.
 // `marks[i]`: 0 nada, 1 trabalhando (âmbar), 2 terminou e há o que ler (verde).

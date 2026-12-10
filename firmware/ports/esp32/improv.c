@@ -3,9 +3,9 @@
 // modo de configuração termina o portal como se a pessoa tocasse em "Concluir"; fora dele salva a rede e entra nela.
 // Depois de conectar, devolve o link de parear (o mesmo do QR na tela), e a página oferece abrir esse link.
 //
-// Um comando nosso, fora dos do protocolo (0x20, que o ESP Web Tools não usa): o servidor agentes.chat e o convite
-// da pessoa, na etapa "Conectar ao agentes.chat" da página. O Charm pede um código com eles e responde com o que deu
-// (app_connect_outcome_t): para quem o pedido foi, convite vencido, sem Wi-Fi ou servidor fora do ar.
+// Um comando nosso, fora dos do protocolo (0x20, que o ESP Web Tools não usa): o servidor agentes.chat, na etapa
+// "Servidor do Charm" da página. O Charm pede um código a ele e responde com o que deu (app_connect_outcome_t): o
+// código na tela, sem Wi-Fi ou servidor fora do ar.
 #include <stdio.h>
 #include <string.h>
 
@@ -104,28 +104,23 @@ static void provision(const uint8_t *d, int len) {
   send_url(C_WIFI);
 }
 
-// Textos com o tamanho na frente, como no Wi-Fi: o endereço do servidor e o convite (pode vir vazio).
+// Um texto com o tamanho na frente, como no Wi-Fi: o endereço do servidor. A página de instalação até a 0.19 mandava
+// também um convite depois dele: o que vier além do endereço não é lido. Responde o estado e o código na tela.
 static void connect_server(const uint8_t *d, int len) {
-  char server[128] = "", invite[20] = "";
-  int at = 0;
-  char *outs[] = {server, invite};
-  const int caps[] = {sizeof server, sizeof invite};
-  for (int i = 0; i < 2; i++) {
-    if (at >= len) return send_error(E_BAD_PACKET);
-    int l = d[at++];
-    if (at + l > len || l >= caps[i]) return send_error(E_BAD_PACKET);
-    memcpy(outs[i], d + at, l);
-    outs[i][l] = 0;
-    at += l;
-  }
-  if (!app_connect(server, invite)) {
+  char server[128] = "";
+  if (len < 1) return send_error(E_BAD_PACKET);
+  int l = d[0];
+  if (1 + l > len || l >= (int)sizeof server) return send_error(E_BAD_PACKET);
+  memcpy(server, d + 1, l);
+  server[l] = 0;
+  if (!app_connect(server)) {
     const char *texts[] = {"invalid_input"};
     return send_result(C_CONNECT, texts, 1);
   }
   app_connect_outcome_t got;
   app_connect_wait(&got, 25000);
-  const char *texts[] = {got.state, got.name, got.code};
-  send_result(C_CONNECT, texts, 3);
+  const char *texts[] = {got.state, got.code};
+  send_result(C_CONNECT, texts, 2);
 }
 
 static void rpc(const uint8_t *d, int len) {

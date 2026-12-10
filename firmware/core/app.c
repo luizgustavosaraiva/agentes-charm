@@ -929,16 +929,15 @@ static void wifi_setup_mode(void) {
 }
 
 // ---- conectar pelo cabo -----------------------------------------------------------------------------------------
-// A página de instalação manda o servidor e o convite pela serial (outra tarefa). O laço principal, com o Wi-Fi no
-// ar, para o que estiver fazendo e pede um código com eles; um QR já na tela dá lugar a um código novo.
+// A página de instalação manda o servidor pela serial (outra tarefa). O laço principal, com o Wi-Fi no ar, para o que
+// estiver fazendo e mostra um código desse servidor; um código já na tela dá lugar a um novo.
 static bool connect_pending;
 static bool connect_publish;  // o próximo pedido de código responde a app_connect_wait
 static bool outcome_ready;
 static app_connect_outcome_t outcome;
 
-bool app_connect(const char *server, const char *invite) {
+bool app_connect(const char *server) {
   if (!config_set_server(server)) return false;
-  if (invite && invite[0] && !config_set_invite(invite)) return false;
   server_forget_pairing();  // conectado a outra conta ou a outro servidor: passa a ser deste
   __atomic_store_n(&outcome_ready, false, __ATOMIC_RELEASE);
   __atomic_store_n(&connect_pending, true, __ATOMIC_RELEASE);
@@ -967,23 +966,72 @@ static void publish_outcome(const char *state, const pair_code_t *code) {
   connect_publish = false;
   memset(&outcome, 0, sizeof outcome);
   strlcpy(outcome.state, state, sizeof outcome.state);
-  if (code) {
-    strlcpy(outcome.name, code->asked_name, sizeof outcome.name);
-    snprintf(outcome.code, sizeof outcome.code, "%.3s·%s", code->user_code, code->user_code + 3);
-  }
+  if (code) snprintf(outcome.code, sizeof outcome.code, "%.3s·%s", code->user_code, code->user_code + 3);
   __atomic_store_n(&outcome_ready, true, __ATOMIC_RELEASE);
 }
 
-// Pareamento: código e QR code na tela até a pessoa aceitar no celular.
+// O que a pessoa pediu na tela de conectar. Botões: BOOT pede, PLUS troca o QR e o código, PWR sai. Toque: um botão
+// da tela (com o QR, qualquer toque volta ao código), deslizar para baixo ou para a direita sai.
+typedef enum { PAIR_INPUT_NONE, PAIR_INPUT_ASK, PAIR_INPUT_QR, PAIR_INPUT_BACK } pair_input_t;
+
+static pair_input_t pairing_input(int ms, bool showing_qr) {
+  button_event_t e;
+  touch_gesture_t g;
+  if (!input_wait(&e, &g, ms)) return PAIR_INPUT_NONE;
+  if (g == TOUCH_DOWN || g == TOUCH_RIGHT) return PAIR_INPUT_BACK;
+  if (g == TOUCH_TAP) {
+    if (showing_qr) return PAIR_INPUT_QR;
+    int x, y;
+    touch_where(&x, &y);
+    ui_pairing_hit_t hit = ui_pairing_hit(x, y);
+    return hit == PAIRING_HIT_ASK ? PAIR_INPUT_ASK : hit == PAIRING_HIT_QR ? PAIR_INPUT_QR : PAIR_INPUT_NONE;
+  }
+  if (g != TOUCH_NONE || !e.pressed) return PAIR_INPUT_NONE;
+  if (e.button == BTN_PWR) return PAIR_INPUT_BACK;
+  if (e.button == BTN_PLUS) return PAIR_INPUT_QR;
+  if (e.button == BTN_BOOT) return showing_qr ? PAIR_INPUT_QR : PAIR_INPUT_ASK;
+  return PAIR_INPUT_NONE;
+}
+
+// "Pedir para conectar": manda o pedido e diz na tela o que deu, e o que fazer quando não deu. false: o código venceu.
+static bool ask_to_connect(const pair_code_t *code, char *note, int note_size, bool *warn) {
+  ui_draw_pairing(fb, code->user_code, code->url, false, "Pedindo…", false);
+  display_flush(fb);
+  char name[48];
+  ask_result_t r = server_pair_ask(code, name, sizeof name);
+  *warn = r != ASK_SENT;
+  switch (r) {
+    case ASK_SENT:
+      snprintf(note, note_size, "Pedido enviado a %s. Confira o código no agentes.chat e aceite.", name[0] ? name : "você");
+      beep(988, 90);
+      return true;
+    case ASK_NOBODY:
+      strlcpy(note, "Ninguém com Conectar um Charm aberto nesta internet. Abra no agentes.chat e digite este código.", note_size);
+      return true;
+    case ASK_LIMIT:
+      strlcpy(note, "Pedidos demais desta internet. Espere um minuto e peça de novo, ou digite o código.", note_size);
+      return true;
+    case ASK_GONE:
+      return false;
+    case ASK_ERROR:
+    default:
+      strlcpy(note, "O servidor não respondeu. Confira a internet e peça de novo.", note_size);
+      return true;
+  }
+}
+
+// Ainda não conectado: o código na tela até a pessoa aceitar no agentes.chat, digitando-o, pelo pedido daqui ou
+// pelo QR.
 static void pairing_mode(void) {
   if (wifi_status().state != WIFI_CONNECTED) {
-    ui_draw_message(fb, "Sem Wi-Fi", "Conecte o Wi-Fi antes de parear");
+    ui_draw_message(fb, "Sem Wi-Fi", "Conecte o Wi-Fi antes de conectar ao agentes.chat");
     display_flush(fb);
     os_delay_ms(2500);
     show_home();
     return;
   }
   set_screen(true);
+  touch_set_hold_ms(700);
   for (;;) {  // um código novo a cada volta (o anterior venceu, ou chegou outro servidor pelo cabo)
     if (__atomic_exchange_n(&connect_pending, false, __ATOMIC_ACQ_REL)) connect_publish = true;
     ui_draw_message(fb, "Conectando…", "Pedindo um código ao servidor");
@@ -996,27 +1044,31 @@ static void pairing_mode(void) {
       os_delay_ms(3000);
       break;
     }
-    char note[96];
-    const char *line = NULL;
-    if (!strcmp(code.invite, "asked")) {
-      snprintf(note, sizeof note, "Aceite no app: pedido enviado a %s", code.asked_name[0] ? code.asked_name : "você");
-      line = note;
-    } else if (!strcmp(code.invite, "invalid")) {
-      line = "Convite vencido: leia o QR";
-    }
-    publish_outcome(code.invite[0] ? code.invite : "qr", &code);
-    ui_draw_pairing(fb, code.user_code, code.url, line);
-    display_flush(fb);
+    publish_outcome("code", &code);
     wifi_setup_next_url(code.url);  // quem configurou pelo USB recebe o mesmo link na página de instalação
+    char note[160] = "";
+    bool warn = false, show_qr = false, redraw = true;
     pair_state_t st = PAIR_WAITING;
     bool cancel = false, again = false;
     while (st == PAIR_WAITING && !cancel && !again) {
       int64_t until = now_ms() + code.interval_s * 1000LL;
       while (now_ms() < until && !cancel && !again) {
-        cancel = wants_back(100);
+        if (redraw) {
+          ui_draw_pairing(fb, code.user_code, code.url, show_qr, note, warn);
+          display_flush(fb);
+          redraw = false;
+        }
+        pair_input_t in = pairing_input(100, show_qr);
+        if (in == PAIR_INPUT_BACK) cancel = true;
+        else if (in == PAIR_INPUT_QR) show_qr = !show_qr, redraw = true;
+        else if (in == PAIR_INPUT_ASK) {
+          if (!ask_to_connect(&code, note, sizeof note, &warn)) st = PAIR_EXPIRED;
+          redraw = true;
+          if (st == PAIR_EXPIRED) break;
+        }
         again = __atomic_load_n(&connect_pending, __ATOMIC_ACQUIRE);
       }
-      if (cancel || again) break;
+      if (cancel || again || st == PAIR_EXPIRED) break;
       st = server_pair_poll(&code);
       if (st == PAIR_ERROR) st = PAIR_WAITING;  // uma falha de rede: tenta de novo
       last_activity = now_ms();  // a tela fica acesa enquanto espera
@@ -1032,9 +1084,9 @@ static void pairing_mode(void) {
       beep(1480, 140);
       os_delay_ms(2500);
     } else {  // recusado
-      ui_draw_message(fb, "Não conectado", "Recusado no agentes.chat");
+      ui_draw_message(fb, "Não conectado", "Recusado. Para tentar de novo: Ajustes > agentes.chat");
       display_flush(fb);
-      os_delay_ms(2500);
+      os_delay_ms(3000);
     }
     break;
   }
@@ -1736,7 +1788,7 @@ void app_run(void) {
       shown_wifi = ws;
       redraw();
     }
-    // Servidor e convite chegaram pelo cabo: sai da conta atual e pede um código com eles.
+    // O servidor chegou pelo cabo: sai da conta atual e mostra um código dele.
     if (ws == WIFI_CONNECTED && __atomic_load_n(&connect_pending, __ATOMIC_ACQUIRE)) {
       if (reply_open) close_reply();
       link_stop();

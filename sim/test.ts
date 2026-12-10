@@ -104,7 +104,7 @@ let orgId = "";
 // O Charm deste teste, pelo id que o próprio pareamento devolveu. Nada é pedido a outro Charm da conta: a mesma
 // pessoa pode ter aparelhos de verdade, e uma atualização numa placa real só acontece pelo clique dela.
 let gadgetId = "";
-// Todos os que este teste pareou (o passo do convite pareia de novo): todos saem no fim.
+// Todos os que este teste pareou (o passo "ask" pareia de novo): todos saem no fim.
 const pairedIds = new Set<string>();
 async function login() {
   if (fake) return "servidor de teste";
@@ -129,11 +129,11 @@ async function login() {
   return me.organizations[0].name;
 }
 
-async function app(method: string, path: string) {
+async function app(method: string, path: string, payload: Record<string, unknown> = {}) {
   const res = await fetch(`${server}/api/app${path}`, {
     method,
     headers: { cookie, origin: server, "content-type": "application/json" },
-    body: method === "GET" ? undefined : "{}",
+    body: method === "GET" ? undefined : JSON.stringify(payload),
   });
   const body = await res.text();
   if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${body.slice(0, 200)}`);
@@ -346,57 +346,77 @@ try {
     return line.replace(/^AUTOTESTE /, "");
   });
 
-  await step("invite", async () => {
-    // "Conectar um Charm" no app: um convite; a página de instalação manda servidor e convite pelo cabo. O Charm sai
-    // da conta, pede um código com o convite e a tela diz para quem o pedido foi; a pessoa aceita no app.
+  await step("ask", async () => {
+    // Como uma TV: o Charm sai da conta e mostra um código. "Pedir para conectar" sem ninguém com "Conectar um Charm"
+    // aberto nesta internet: a tela diz para digitar o código. Com a janela aberta (a mesma conta, nesta máquina): o
+    // pedido vai para ela, que aceita dando um nome ao Charm.
     await login();
-    const invite = fake
-      ? ((await (await fetch(`${server}/_fake/invite`, { method: "POST" })).json()) as { code: string }).code
-      : ((await app("POST", `/organizations/${orgId}/gadgets/invites`)) as { code: string }).code;
-    const readyBefore = (await frames()).filter((f) => f.frame.type === "ready").length;
-    const sent = (await api("/api/connect", { server, invite })) as { ok: boolean };
-    if (!sent.ok) throw new Error("o Charm recusou o servidor ou o convite");
-    const got = await until("o pedido com o convite", 30000, async () => {
-      const r = (await api("/api/connect-result", {})) as { ready: boolean; state: string; name: string; code: string };
+    const sent = (await api("/api/connect", { server })) as { ok: boolean };
+    if (!sent.ok) throw new Error("o Charm recusou o servidor");
+    const got = await until("o código novo", 30000, async () => {
+      const r = (await api("/api/connect-result", {})) as { ready: boolean; state: string; code: string };
       return r.ready ? r : null;
     });
-    if (got.state !== "asked") throw new Error(`o servidor respondeu ${got.state} ao convite`);
-    await sleep(500);
-    await shot("convite-pedido");
+    if (got.state !== "code") throw new Error(`o Charm respondeu ${got.state} ao cabo`);
     const code = got.code.replace("·", "");
+    await sleep(500);
+    await shot("conectar-codigo");
+    // Os pedidos feitos desde `since` (o simulador guarda só as últimas trocas: conta pelo horário).
+    const asks = async (since: number) =>
+      ((await api("/api/http")) as { at: number; path: string; status: number; body: string }[]).filter(
+        (e) => e.path === "/api/gadgets/pair/ask" && e.at >= since,
+      );
+    // Pedir: BOOT onde há botões, o botão da tela onde há só o toque.
+    const ask = async () => (profile.plus ? pressBoot(150) : swipe(120, 164, 120, 164, 60));
+    let nobody = "";
     if (fake) {
-      await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: code }) });
-    } else {
-      const paired = (await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(code)}/confirm`)) as {
-        id: string;
-      };
+      const since = Date.now();
+      await ask();
+      const first = await until("o primeiro pedido", 20000, async () => (await asks(since))[0]);
+      if (JSON.parse(first.body).asked !== null) throw new Error(`sem ninguém esperando, veio ${first.body}`);
+      await sleep(400);
+      await shot("conectar-ninguem");
+      nobody = "sem ninguém esperando: digite o código; ";
+    }
+    // Ver o QR e voltar ao código.
+    if (profile.plus) {
+      await api("/api/button", { button: 1, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button: 1, pressed: false });
+    } else await swipe(120, 200, 120, 200, 60);
+    await sleep(500);
+    await shot("conectar-qr");
+    if (profile.plus) {
+      await api("/api/button", { button: 1, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button: 1, pressed: false });
+    } else await swipe(120, 120, 120, 120, 60);
+    await sleep(400);
+    // A janela "Conectar um Charm" aberta, e o pedido.
+    if (fake) await fetch(`${server}/_fake/wait`, { method: "POST" });
+    else await app("POST", `/organizations/${orgId}/gadgets/invites`);
+    const since = Date.now();
+    await ask();
+    const answer = await until("o pedido chegar a alguém", 20000, async () => (await asks(since))[0]);
+    const asked = JSON.parse(answer.body).asked as string | null;
+    if (!asked) throw new Error(`com a janela aberta, o pedido não foi a ninguém (${answer.status} ${answer.body})`);
+    await sleep(400);
+    await shot("conectar-pedido");
+    const readyBefore = (await frames()).filter((f) => f.frame.type === "ready").length;
+    const name = "Charm do teste";
+    if (fake) await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: code }) });
+    else {
+      const paired = (await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(code)}/confirm`, {
+        name,
+      })) as { id: string; name: string };
+      if (paired.name !== name) throw new Error(`o nome dado não ficou: ${paired.name}`);
       gadgetId = paired.id;
       pairedIds.add(gadgetId);
     }
     await until("o Charm voltar ao workspace", 30000, async () =>
       (await frames()).filter((f) => f.frame.type === "ready").length > readyBefore,
     );
-    // Uma segunda vez, o mesmo convite já não vale: a tela diz e mostra o QR.
-    await api("/api/connect", { server, invite });
-    const again = await until("a resposta ao convite usado", 30000, async () => {
-      const r = (await api("/api/connect-result", {})) as { ready: boolean; state: string; code: string };
-      return r.ready ? r : null;
-    });
-    if (again.state !== "invalid") throw new Error(`convite usado: esperava invalid, veio ${again.state}`);
-    await sleep(500);
-    await shot("convite-vencido");
-    // Volta ao workspace pelo QR, como a pessoa faria, para os passos seguintes.
-    const readyAgain = (await frames()).filter((f) => f.frame.type === "ready").length;
-    const qr = again.code.replace("·", "");
-    if (fake) await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: qr }) });
-    else {
-      gadgetId = ((await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(qr)}/confirm`)) as { id: string }).id;
-      pairedIds.add(gadgetId);
-    }
-    await until("o Charm voltar pelo QR", 30000, async () =>
-      (await frames()).filter((f) => f.frame.type === "ready").length > readyAgain,
-    );
-    return `pedido enviado a ${got.name} (${got.code}), aceito; o convite usado de novo: vencido`;
+    return `${nobody}pedido ${got.code} enviado a ${asked}, aceito${fake ? "" : ` como "${name}"`}`;
   });
 
   await step("ota", async () => {
@@ -443,7 +463,10 @@ try {
 } finally {
   // Sai da conta: nenhum Charm virtual fica na lista de Charms da pessoa.
   if (gadgetId) pairedIds.add(gadgetId);
-  for (const id of pairedIds) await app("DELETE", `/organizations/${orgId}/gadgets/${id}`).catch(() => {});
+  for (const id of pairedIds)
+    await app("DELETE", `/organizations/${orgId}/gadgets/${id}`).catch((e) =>
+      console.log(`⚠ o Charm virtual ${id} ficou na conta: ${(e as Error).message}`),
+    );
   // O processo do simulador pode ter sido trocado ao reiniciar (OTA): ele para sozinho sem o terminal.
   host?.kill();
   await fetch(`${sim}/api/quit`, { method: "POST" }).catch(() => {});

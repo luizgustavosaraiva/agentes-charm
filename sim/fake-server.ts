@@ -35,11 +35,12 @@ export const FAKE_REPLY = "banana 👍🙂 ✅ pronto";
 type Socket = { send(data: string | Uint8Array): void; data: { token?: string; agentId?: string; talkBytes: number } };
 
 export function startFakeServer(port: number) {
-  const pairs = new Map<string, { userCode: string; approved: boolean; board: string; model: string }>();
+  const pairs = new Map<string, { userCode: string; approved: boolean; board: string; model: string; asked?: string }>();
   const tokens = new Map<string, { board: string; firmware: string; gadgetId: string }>();
   const sockets = new Set<Socket>();
-  // Convites de "Conectar um Charm": cada um vale uma vez.
-  const invites = new Set<string>();
+  // Alguém com "Conectar um Charm" aberto nesta internet (o servidor de verdade compara o endereço público): o
+  // primeiro nome de quem recebe "Pedir para conectar", ou ninguém.
+  let waiting: string | null = null;
   let firmware: { version: string; bytes: Uint8Array; board: string } | null = null;
   let seq = 0;
 
@@ -85,16 +86,22 @@ export function startFakeServer(port: number) {
           const deviceCode = crypto.randomUUID();
           const userCode = `T${String(++seq).padStart(5, "0")}`;
           pairs.set(deviceCode, { userCode, approved: false, board: url.searchParams.get("board") ?? "", model: b.model ?? "" });
-          const code = (b.invite ?? "").toUpperCase();
-          const invite = !code ? {} : invites.delete(code) ? { invite: "asked", askedName: "Ana" } : { invite: "invalid" };
           return Response.json({
-            ...invite,
             deviceCode,
             userCode,
             verificationUrl: `http://127.0.0.1:${port}/g/${userCode}`,
             expiresIn: 600,
             interval: 1,
           });
+        }
+        case "POST /api/gadgets/pair/ask": {
+          const pair = pairs.get((await body()).deviceCode ?? "");
+          if (!pair) return Response.json({ error: "gadget.code_not_found" }, { status: 404 });
+          if (!pair.asked && waiting) {
+            pair.asked = waiting;
+            waiting = null;  // a janela atende um pedido
+          }
+          return Response.json({ asked: pair.asked ?? null });
         }
         case "POST /api/gadgets/pair/token": {
           const deviceCode = (await body()).deviceCode ?? "";
@@ -124,10 +131,9 @@ export function startFakeServer(port: number) {
           pair.approved = true;
           return Response.json({ ok: true });
         }
-        case "POST /_fake/invite": {
-          const code = `T${String(++seq).padStart(3, "0")}-INVT`;
-          invites.add(code);
-          return Response.json({ code });
+        case "POST /_fake/wait": {
+          waiting = "Ana";
+          return Response.json({ ok: true });
         }
         case "POST /_fake/update": {
           // Uma imagem "nova" para a placa pedida: só o que o Charm confere (o nome da placa dentro, o tamanho e o

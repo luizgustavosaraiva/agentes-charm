@@ -11,8 +11,8 @@
 <!--
   A página de instalação, publicada no GitHub Pages a cada versão (.github/workflows/release.yml). Grava pelo USB com o
   ESP Web Tools (ESPHome, Apache-2.0) e passa o Wi-Fi pelo mesmo cabo (Improv Serial, firmware/ports/esp32/improv.c).
-  A etapa "Conectar ao agentes.chat" manda o servidor e o convite pelo mesmo protocolo (o comando 0x20, nosso), pela
-  Web Serial: o app abre esta página com ?servidor=…&convite=… ("Conectar um dispositivo" › Agentes Charm).
+  A etapa "Servidor do Charm" manda o endereço do servidor pelo mesmo protocolo (o comando 0x20, nosso), pela Web
+  Serial: o app abre esta página com ?servidor=… ("Conectar um dispositivo" › Agentes Charm).
   As cores e os raios são os do kit do agentes.chat, como o portal do aparelho.
 -->
 <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
@@ -66,9 +66,9 @@
     Charm. Sem ele, a placa liga mas não tem com quem falar.
     <a href="https://github.com/luizgustavosaraiva/agentes-charm/blob/main/docs/COMECAR.md#o-servidor">Qual servidor usar</a></div>
 
-  <div class="from" id="from" hidden><b>Você veio do agentes.chat.</b> Instale abaixo e, com o Wi-Fi feito, use
-    <a href="#conectar">Conectar ao agentes.chat</a>: o Charm recebe o servidor <b id="from-server"></b> e o seu convite,
-    e o pedido chega para você no app, sem QR code.</div>
+  <div class="from" id="from" hidden><b>Você veio do agentes.chat.</b> Instale abaixo e, com o Wi-Fi feito, envie o
+    servidor <b id="from-server"></b> ao Charm em <a href="#conectar">Servidor do Charm</a>. Ele mostra um código: digite-o
+    na janela Conectar um Charm, ou toque em Pedir para conectar no próprio Charm.</div>
 
   <h2>O que você precisa</h2>
   <ol>
@@ -84,26 +84,24 @@
   <h2>Depois de gravar</h2>
   <ol>
     <li>A página pergunta o Wi-Fi: o Charm recebe pelo próprio cabo e entra na rede.</li>
-    <li>Conecte à sua conta: com um convite do app, use <a href="#conectar">Conectar ao agentes.chat</a> logo abaixo.
-      Sem convite, o Charm mostra um código e um QR: o botão <b>Visit Device</b> abre a página de conectar já com o
-      código, ou leia o QR com o celular. Confira se o código é o mesmo da tela.</li>
+    <li>Num servidor próprio, envie o endereço dele em <a href="#conectar">Servidor do Charm</a>, logo abaixo (no
+      agentes.chat Cloud não precisa).</li>
+    <li>O Charm mostra um código. No agentes.chat, abra <b>Dispositivos › Conectar um dispositivo › Agentes Charm</b> e
+      digite o código. Ou, com essa janela aberta, toque em <b>Pedir para conectar</b> no Charm: o pedido chega para
+      você, confira o código e aceite. O Charm também mostra um QR, para ler com o celular.</li>
     <li>Segure o botão de falar (ou o dedo no agente), fale e solte. A resposta aparece na tela e em voz alta.</li>
   </ol>
 
-  <h2 id="conectar">Conectar ao agentes.chat</h2>
-  <p class="muted">Com o Charm ainda no cabo e o Wi-Fi feito. O convite sai do app, em Dispositivos › Conectar um
-    dispositivo › Agentes Charm, e vale para um Charm por 30 minutos.</p>
+  <h2 id="conectar">Servidor do Charm</h2>
+  <p class="muted">O Charm usa o agentes.chat Cloud. Para um servidor próprio, com o Charm ainda no cabo e o Wi-Fi
+    feito, envie o endereço por aqui. Também dá para trocar no portal de configuração do Charm (Ajustes › Wi-Fi).</p>
   <form class="card" id="connect" autocomplete="off">
     <div class="field">
       <label for="server">Servidor</label>
       <input id="server" name="server" type="url" inputmode="url" required spellcheck="false" placeholder="https://app.agentes.chat">
     </div>
-    <div class="field">
-      <label for="invite">Convite</label>
-      <input id="invite" name="invite" required spellcheck="false" autocapitalize="characters" placeholder="K7Q4-ZP3M" maxlength="16">
-    </div>
     <div class="acts">
-      <button type="submit" id="go">Conectar o Charm</button>
+      <button type="submit" id="go">Enviar ao Charm</button>
       <span class="muted">O navegador pergunta a porta: escolha a do Charm (USB JTAG/serial).</span>
     </div>
     <div class="state" id="state" role="status" hidden></div>
@@ -134,12 +132,11 @@ try {
 }
 </script>
 <script type="module">
-// "Conectar ao agentes.chat": o comando 0x20 do Improv Serial (firmware/ports/esp32/improv.c) pela Web Serial.
+// "Servidor do Charm": o comando 0x20 do Improv Serial (firmware/ports/esp32/improv.c) pela Web Serial.
 const q = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-const server = $("server"), invite = $("invite"), go = $("go"), state = $("state");
+const server = $("server"), go = $("go"), state = $("state");
 server.value = q.get("servidor") || "https://app.agentes.chat";
-invite.value = q.get("convite") || "";
 if (q.get("servidor")) {
   $("from").hidden = false;
   try { $("from-server").textContent = new URL(q.get("servidor")).host; } catch { $("from").hidden = true; }
@@ -190,14 +187,14 @@ function texts(data) {
 }
 const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(new Error("timeout")), ms));
 
-async function connect(port, url, code) {
+async function connect(port, url) {
   await port.open({ baudRate: 115200 });
   const reader = port.readable.getReader();
   const writer = port.writable.getWriter();
   try {
     const it = frames(reader);
     const next = (ms) => Promise.race([it.next(), timeout(ms)]);
-    await writer.write(rpc(0x20, [url, code]));
+    await writer.write(rpc(0x20, [url]));
     // A placa confirma na hora (um "sem erro"); o resultado vem depois do pedido de código, em até 25 s.
     let acked = false;
     for (;;) {
@@ -207,8 +204,8 @@ async function connect(port, url, code) {
       if (value.type === 2 && value.data[0] === 2) return { state: "old" };
       if (value.type === 2 && value.data[0] !== 0) return { state: "bad_packet" };
       if (value.type === 4 && value.data[0] === 0x20) {
-        const [s, name, shown] = texts(value.data);
-        return { state: s, name, code: shown };
+        const [s, shown] = texts(value.data);
+        return { state: s, code: shown };
       }
     }
   } finally {
@@ -220,14 +217,12 @@ async function connect(port, url, code) {
 }
 
 const OUTCOME = {
-  asked: (r, host) => ["ok", "Pedido enviado.", ` O pedido chegou para ${r.name || "você"} no agentes.chat (${host}). Abra o app, confira se o código ${r.code} é o mesmo da tela do Charm e aceite.`],
-  invalid: (r) => ["bad", "O convite venceu ou já foi usado.", ` Faça outro no app (Dispositivos › Conectar um dispositivo › Agentes Charm) e tente de novo, ou leia o QR na tela do Charm (código ${r.code}).`],
-  qr: (r) => ["ok", "O Charm mostra um QR.", ` Este servidor não usa convites: leia o QR com o celular e confira o código ${r.code}.`],
+  code: (r, host) => ["ok", `O Charm mostra o código ${r.code}.`, ` No agentes.chat (${host}), abra Dispositivos › Conectar um dispositivo › Agentes Charm e digite o código. Ou, com essa janela aberta, toque em Pedir para conectar no Charm.`],
   nowifi: () => ["bad", "O Charm ainda não está no Wi-Fi.", " Faça o Wi-Fi pelo botão Instalar (a página pergunta a rede depois de gravar) ou nos Ajustes do Charm, e tente de novo."],
   offline: (r, host) => ["bad", `O Charm não alcançou ${host}.`, " Confira o endereço do servidor e se ele está no ar. O Charm tenta de novo quando você clicar."],
-  invalid_input: () => ["bad", "O Charm não aceitou o servidor ou o convite.", " O servidor começa com https:// e o convite tem letras, números e hífen, como K7Q4-ZP3M."],
+  invalid_input: () => ["bad", "O Charm não aceitou o servidor.", " O endereço começa com https:// (ou http:// numa rede de casa), como https://app.agentes.chat."],
   old: () => ["bad", "Este Charm tem um firmware sem esta etapa.", " Instale a versão desta página acima e tente de novo."],
-  bad_packet: () => ["bad", "O Charm recebeu a mensagem com defeito.", " Tente de novo. Se repetir, troque o cabo ou a porta USB."],
+  bad_packet: () => ["bad", "O Charm recebeu a mensagem com defeito.", " Tente de novo. Se repetir, instale a versão desta página (acima), ou troque o cabo ou a porta USB."],
 };
 
 $("connect").addEventListener("submit", async (e) => {
@@ -237,14 +232,13 @@ $("connect").addEventListener("submit", async (e) => {
   let url;
   try { url = new URL(server.value.trim()); } catch { return show("bad", "Endereço inválido.", " Use o endereço do servidor, como https://app.agentes.chat."); }
   const base = url.origin;
-  const code = invite.value.trim().toUpperCase();
   let port;
   try { port = await navigator.serial.requestPort(); }
   catch { return show("bad", "Nenhuma porta escolhida.", " Clique de novo e escolha a porta do Charm (USB JTAG/serial)."); }
   go.disabled = true;
-  show("wait", "Conectando…", " O Charm pede um código ao servidor com o seu convite. Leva alguns segundos.");
+  show("wait", "Enviando…", " O Charm guarda o servidor e pede um código a ele. Leva alguns segundos.");
   try {
-    const r = await connect(port, base, code);
+    const r = await connect(port, base);
     const [tone, title, text] = (OUTCOME[r.state] || OUTCOME.bad_packet)(r, url.host);
     show(tone, title, text);
   } catch (err) {

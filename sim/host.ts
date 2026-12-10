@@ -54,7 +54,7 @@ const { symbols: sim } = dlopen(libPath, {
   agsim_mic: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.void },
   agsim_wifi: { args: [FFIType.i32], returns: FFIType.void },
   agsim_power: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
-  agsim_connect: { args: [FFIType.cstring, FFIType.cstring], returns: FFIType.i32 },
+  agsim_connect: { args: [FFIType.cstring], returns: FFIType.i32 },
   agsim_connect_result: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
 });
 
@@ -416,12 +416,12 @@ servers.push(Bun.serve({
         return Response.json({ ok: true });
       // A etapa "Conectar ao agentes.chat" da página de instalação, como o cabo a faz (Improv 0x20).
       case "/api/connect":
-        return Response.json({ ok: sim.agsim_connect(cstr(String(body.server ?? "")), cstr(String(body.invite ?? ""))) === 1 });
+        return Response.json({ ok: sim.agsim_connect(cstr(String(body.server ?? ""))) === 1 });
       case "/api/connect-result": {
         const buf = Buffer.alloc(160);
         if (!sim.agsim_connect_result(ptr(buf), buf.length)) return Response.json({ ready: false });
-        const [state, name, code] = buf.toString("utf8", 0, buf.indexOf(0)).split("\t");
-        return Response.json({ ready: true, state, name, code });
+        const [state, code] = buf.toString("utf8", 0, buf.indexOf(0)).split("\t");
+        return Response.json({ ready: true, state, code });
       }
       case "/api/power":
         sim.agsim_power(Number(body.mv ?? 4000), Number(body.percent ?? 80), body.charging ? 1 : 0, body.usb ? 1 : 0);

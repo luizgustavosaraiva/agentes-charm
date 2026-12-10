@@ -21,20 +21,3 @@ bool config_set_server(const char *url) {
   LOGI("config", "servidor: %s", clean);
   return true;
 }
-
-bool config_set_invite(const char *code) {
-  int n = 0;
-  for (const char *c = code; *c; c++, n++) {
-    bool ok = (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '-';
-    if (!ok || n >= 16) return false;
-  }
-  if (n < 8 || !kv_set_str("gadget", "invite", code)) return false;
-  LOGI("config", "convite guardado para o próximo pedido de código");
-  return true;
-}
-
-void config_invite(char *out, int size) {
-  if (!kv_get_str("gadget", "invite", out, (size_t)size)) out[0] = 0;
-}
-
-void config_clear_invite(void) { kv_erase("gadget", "invite"); }

@@ -6,7 +6,7 @@
 
 #include "board_info.h"
 #ifndef CHARM_FIRMWARE  // o simulador pode se passar por uma versão antiga (para testar a atualização)
-#define CHARM_FIRMWARE "0.19.0"
+#define CHARM_FIRMWARE "0.20.0"
 #endif
 
 typedef struct {
@@ -33,13 +33,21 @@ typedef struct {
   char url[160];       // link do QR code
   char device_code[96];
   int interval_s;
-  // Com um convite: "asked" (o pedido foi para a pessoa do convite, `asked_name`) ou "invalid" (vencido ou já usado:
-  // vale o QR). Vazio sem convite.
-  char invite[8];
-  char asked_name[48];
 } pair_code_t;
 
 // Pede um código novo ao servidor configurado.
 bool server_pair_start(pair_code_t *code);
 // Pergunta uma vez se a pessoa já aceitou. Em PAIR_DONE, o pareamento fica salvo.
 pair_state_t server_pair_poll(const pair_code_t *code);
+
+typedef enum {
+  ASK_SENT,    // o pedido foi para a pessoa com "Conectar um Charm" aberto nesta rede (`name`)
+  ASK_NOBODY,  // ninguém esperando nesta rede: digite o código no agentes.chat
+  ASK_GONE,    // o código venceu ou já foi respondido: peça outro
+  ASK_LIMIT,   // pedidos demais desta rede: espere um pouco
+  ASK_ERROR,   // servidor fora do ar ou resposta estranha
+} ask_result_t;
+
+// "Pedir para conectar": o servidor manda o pedido, com este código, a quem está com a janela "Conectar um Charm"
+// aberta na mesma internet. Em ASK_SENT, `name` é o primeiro nome dela.
+ask_result_t server_pair_ask(const pair_code_t *code, char *name, int name_size);

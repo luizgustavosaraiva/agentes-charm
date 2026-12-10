@@ -9,6 +9,23 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.20.0 · 2026-12-10 · Conectar como uma TV
+
+- **Uma tela de "não conectado" que diz o que fazer.** Sem conta, o Charm mostra "Não conectado ao agentes.chat", o
+  código sempre à vista, onde digitá-lo (Dispositivos › Conectar › Agentes Charm) e dois botões: **Pedir para
+  conectar** e **Ver QR Code**. Na Waveshare, BOOT pede, + mostra o QR e PWR sai; na muma, toque no botão e deslize
+  para sair.
+- **Pedir para conectar**: o Charm chama `POST /api/gadgets/pair/ask` com o próprio código, e o servidor manda o pedido
+  a quem está com a janela "Conectar um Charm" aberta na mesma internet. A tela diz o que deu: "Pedido enviado a Ana.
+  Confira o código no agentes.chat e aceite", ou, sem ninguém esperando nesta internet, para digitar o código; também
+  pedidos demais e servidor fora do ar, cada um com o que fazer. Um código vencido dá lugar a outro.
+- O convite sai: a página de instalação manda só o servidor pelo cabo (`0x20` com um texto; o que vier depois é
+  ignorado) e responde `code` com o código na tela, `nowifi` ou `offline`. A etapa da página vira **Servidor do
+  Charm**, só para servidores próprios.
+- Recusado no app, a tela diz como tentar de novo (Ajustes › agentes.chat).
+- Simulador: o servidor falso responde ao pedido (`/_fake/wait` abre a janela de alguém) e o passo `ask` substitui o
+  `invite`: o pedido sem ninguém, o QR e a volta, o pedido com a janela aberta e o aceite com um nome.
+
 ## 0.19.0 · 2026-12-10 · Conectar sem QR code
 
 - O aviso de versão nova cabe numa linha da tela ("Nova 0.18.2 · Ajustes > Atualizar"); antes o caminho era cortado.
