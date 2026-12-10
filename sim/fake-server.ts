@@ -15,7 +15,7 @@ export const FAKE_AGENTS = [
     color: "sky",
     gradient: ["#3FB8C9", "#127A8C"],
     eyes: "round",
-    accessory: "headphones",
+    accessory: "headset",
     rightHand: true,
   },
   {

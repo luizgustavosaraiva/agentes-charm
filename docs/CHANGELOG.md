@@ -9,6 +9,12 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.18.1 · 2026-12-09 · O headset do Lodi como no app
+
+- O headset segue o desenho atual do agentes.chat no tema escuro: a haste e a borda do fone em cinza-claro, que não
+  somem no fundo do Charm. `tools/gen_agent_art.ts` passa a gerar as cores de fundo escuro (`accessoryInk`).
+- O servidor falso do simulador dá ao Lodi o `headset`, como o servidor de verdade.
+
 ## 0.18.0 · 2026-12-09 · Mais 30 KB de RAM interna
 
 - **18 KB a menos de RAM interna fixa** (137,4 → 119,1 KB): o código do Wi-Fi e do FreeRTOS sai da IRAM para a

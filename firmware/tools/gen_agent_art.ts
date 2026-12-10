@@ -18,7 +18,11 @@ for (const [name, s] of Object.entries(e.EYE_STYLES as Record<string, any>)) {
 }
 c += "};\nconst int EYE_STYLE_COUNT = sizeof(EYE_STYLE_LIST) / sizeof(EYE_STYLE_LIST[0]);\n\n";
 c += "const accessory_color_t ACCESSORY_COLORS[] = {\n";
-for (const [ch, h] of Object.entries(e.ACCESSORY_PALETTE as Record<string, string>)) c += `    {'${ch}', ${hex(h)}},\n`;
+// A tela do Charm é escura: as letras que o app troca no tema escuro (a haste e a borda do headset) vêm nessa cor,
+// senão somem no fundo quase preto.
+const ink = (ch: string, h: string) => (e.accessoryInk ? e.accessoryInk(ch, true) : h);
+for (const [ch, h] of Object.entries(e.ACCESSORY_PALETTE as Record<string, string>))
+  c += `    {'${ch}', ${hex(ink(ch, h))}},\n`;
 c += "    {'A', 0xff6b5e},\n};\nconst int ACCESSORY_COLOR_COUNT = sizeof(ACCESSORY_COLORS) / sizeof(ACCESSORY_COLORS[0]);\n\n";
 c += "const accessory_t ACCESSORY_LIST[] = {\n";
 for (const [name, a] of Object.entries(e.ACCESSORIES as Record<string, any>)) {
