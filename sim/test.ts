@@ -680,6 +680,20 @@ try {
     await tap(176, 192);
     await finish("aparência", id, { answer: "yes" });
 
+    // 8b. Cada acessório (chapéu, coroa, antena, fone…) cabe no cartão sem tocar no título nem sair dele: uma captura
+    // de proposta e uma de antes → depois para cada um.
+    for (const accessory of ["hat", "cap", "headphones", "bow", "crown", "antenna", "headset", "beanie", "party", "flower", "scarf"]) {
+      const look = { ...violet, accessory };
+      id = await offer({ kind: "agent", agentId: FAKE_AGENTS_ID, title: "Criar o agente Vital?", detail: "Teste.", yes: "Criar", no: "Agora não", look, lines: ["@vital · Atendimento", "Pensa com OpenCode Go", "No canal #vendas"] });
+      await shot(`decisoes-6-agente-${accessory}`);
+      await tap(64, 192);
+      await finish(`agente ${accessory}`, id, { answer: "no" });
+      id = await offer({ kind: "settings", title: "Mudar a aparência do Lodi?", detail: "Teste.", yes: "Mudar", no: "Manter", lookFrom: { ...sky, accessory: accessory === "headset" ? "crown" : "headset" }, look });
+      await shot(`decisoes-8-aparencia-${accessory}`);
+      await tap(64, 192);
+      await finish(`aparência ${accessory}`, id, { answer: "no" });
+    }
+
     // 9. Escolha com 3 opções: PLUS troca e BOOT escolhe; na placa só de toque, toca-se na opção.
     id = await offer({ kind: "question", title: "Qual horário prefere para a reunião?", detail: "A equipe está livre nestes três.", options: ["Amanhã às 9h", "Amanhã às 14h", "Sexta às 10h"] });
     await shot("decisoes-9-opcoes-1");

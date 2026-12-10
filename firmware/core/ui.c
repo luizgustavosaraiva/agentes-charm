@@ -605,6 +605,19 @@ static uint16_t on_gradient(uint32_t top, uint32_t bottom) {
   return sum / 1000 > 150 ? rgb565(0x10, 0x16, 0x1d) : rgb565(0xff, 0xff, 0xff);
 }
 
+// Desenha o agente dentro da caixa (bx, by, bw, bh) com o corpo de até `max` px, encolhendo até o acessório (coroa,
+// chapéu, antena, fone…) caber inteiro nela. Fica centrado na caixa.
+static void draw_mini(uint16_t *fb, const agent_t *a, int bx, int by, int bw, int bh, int max) {
+  float l, t, r, b;
+  agent_overhang(a, &l, &t, &r, &b);
+  int s = max;
+  if (bw < s * (1 + l + r)) s = (int)(bw / (1 + l + r));
+  if (bh < s * (1 + t + b)) s = (int)(bh / (1 + t + b));
+  int x = bx + (bw - (int)(s * (1 + l + r))) / 2 + (int)(s * l);
+  int y = by + (bh - (int)(s * (1 + t + b))) / 2 + (int)(s * t);
+  agent_draw(fb, a, x, y, s, NULL);
+}
+
 // Uma seta para a direita (antes → depois), com o centro em (cx, cy).
 static void draw_arrow(uint16_t *fb, int cx, int cy, uint16_t c) {
   fill_rect(fb, cx - 12, cy - 1, 18, 3, c);
@@ -683,8 +696,9 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
       fill_round(fb, 10, p.by, 220, p.bh, 12, RAISED);
       int s = p.bh - 16 > 52 ? 52 : p.bh - 16;
       if (s < 40) s = 40;
-      agent_draw(fb, &x->look, 18, p.by + (p.bh - s) / 2, s, NULL);
-      int tx = 18 + s + 10, tw = 228 - tx, ty = p.by + 6, rows = (p.bh - 10) / font_small.line_height;
+      // A caixa da miniatura cobre o corpo e o que o acessório passa dele.
+      draw_mini(fb, &x->look, 14, p.by + 4, s + 16, p.bh - 8, s);
+      int tx = 14 + s + 16 + 6, tw = 228 - tx, ty = p.by + 6, rows = (p.bh - 10) / font_small.line_height;
       // Cabendo tudo, cada linha quebra como precisar; senão, uma linha só cada uma (com reticências).
       int need = 0;
       for (int i = 0; i < x->line_count; i++) need += count_lines(&font_small, x->lines[i], tw, 3);
@@ -703,16 +717,14 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
     case BLK_CHANGE: {
       // Antes → depois, lado a lado, com a legenda embaixo de cada uma.
       fill_round(fb, 10, p.by, 220, p.bh, 12, RAISED);
-      int s = p.bh - 16 - font_small.line_height;
-      if (s > DEC_MINI_MAX) s = DEC_MINI_MAX;
-      if (s < 32) s = 32;
-      int y = p.by + 8, gap = 44;
-      int x0 = 120 - gap / 2 - s, x1 = 120 + gap / 2;
-      agent_draw(fb, &x->look_from, x0, y, s, NULL);
-      agent_draw(fb, &x->look, x1, y, s, NULL);
-      draw_arrow(fb, 120, y + s / 2, MUTED);
-      text_draw(fb, &font_small, x0 + s / 2, y + s + 2, "Antes", FAINT, ALIGN_CENTER);
-      text_draw(fb, &font_small, x1 + s / 2, y + s + 2, "Depois", INK, ALIGN_CENTER);
+      int bw = 80, gap = 36, bh = p.bh - 8 - font_small.line_height - 2, y = p.by + 4;
+      int x0 = 120 - gap / 2 - bw, x1 = 120 + gap / 2;
+      draw_mini(fb, &x->look_from, x0, y, bw, bh, DEC_MINI_MAX);
+      draw_mini(fb, &x->look, x1, y, bw, bh, DEC_MINI_MAX);
+      draw_arrow(fb, 120, y + bh / 2, MUTED);
+      int ly = y + bh + 1;
+      text_draw(fb, &font_small, x0 + bw / 2, ly, "Antes", FAINT, ALIGN_CENTER);
+      text_draw(fb, &font_small, x1 + bw / 2, ly, "Depois", INK, ALIGN_CENTER);
       break;
     }
     case BLK_LINES: {

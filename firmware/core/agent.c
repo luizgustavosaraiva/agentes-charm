@@ -386,6 +386,20 @@ static bool draw_body_fast(uint16_t *fb, const uint16_t *tones, int bx, int by, 
   return true;
 }
 
+void agent_overhang(const agent_t *a, float *left, float *top, float *right, float *bottom) {
+  *left = *top = *right = *bottom = 0;
+  for (int i = 0; i < ACCESSORY_COUNT; i++) {
+    const accessory_t *acc = &ACCESSORY_LIST[i];
+    if (strcmp(acc->name, a->accessory) != 0) continue;
+    int width = 0;
+    for (int r = 0; r < acc->count; r++) width = (int)strlen(acc->rows[r]) > width ? (int)strlen(acc->rows[r]) : width;
+    if (acc->ox < 0) *left = -acc->ox / 16.0f;
+    if (acc->oy < 0) *top = -acc->oy / 16.0f;
+    if (acc->ox + width > 16) *right = (acc->ox + width - 16) / 16.0f;
+    if (acc->oy + acc->count > 16) *bottom = (acc->oy + acc->count - 16) / 16.0f;
+  }
+}
+
 void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent_pose_t *pose) {
   rgb_t top, bottom;
   gradient_of(a, &top, &bottom);

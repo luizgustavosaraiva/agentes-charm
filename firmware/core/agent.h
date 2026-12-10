@@ -39,3 +39,6 @@ uint16_t agent_accent(const agent_t *a);
 void agent_tones(const agent_t *a, uint16_t *top, uint16_t *bottom);
 // As mesmas duas pontas do degradê, em 0xRRGGBB (para quem mistura as cores, como os cabeçalhos e botões).
 void agent_rgb(const agent_t *a, uint32_t *top, uint32_t *bottom);
+// Quanto o acessório passa do corpo de lado `s`, em frações de `s` (cada lado; 0 sem acessório): para caber um
+// agente num cartão sem o chapéu ou o fone sair dele.
+void agent_overhang(const agent_t *a, float *left, float *top, float *right, float *bottom);
