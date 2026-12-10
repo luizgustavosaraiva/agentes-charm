@@ -115,6 +115,10 @@ static bool anyone_busy(void) {
 typedef struct {
   char id[40], agent[40], title[200], yes[24], no[24];
   char *detail;
+  link_decision_t x;  // os campos de decisions2 (zerado num servidor antigo: decidir sim ou não, sem mais nada)
+  int pages;          // as páginas do `body` na tela
+  int page, seen;     // a página aberta e a última que a pessoa já viu (o aceitar espera a última)
+  int selected;       // a opção realçada
 } decision_t;
 BIG_STATIC static decision_t decisions[DECISIONS];
 static int decision_count;
@@ -143,6 +147,12 @@ static int decision_of_agent(int agent) {
   for (int i = 0; i < decision_count; i++)
     if (strcmp(decisions[i].agent, agents[agent].id) == 0) return i;
   return -1;
+}
+
+// Com o relógio acertado (depois de 2025), o pedido que passou do prazo (`expiresAt`) já não vale.
+static bool decision_expired(const decision_t *d) {
+  time_t now = time(NULL);
+  return d->x.expires_at && now > 1735689600 && d->x.expires_at <= now;
 }
 
 static void decision_remove(int i) {
@@ -235,12 +245,25 @@ static void home_pose(agent_pose_t *out) {
   *out = pose;
 }
 
+// Mais de uma página no `body` e a última ainda sem ver: só se pode recusar, ou ler.
+static bool decision_locked(const decision_t *d) {
+  return d->x.mode == LINK_DEC_DECIDE && d->seen < d->pages - 1;
+}
+
+static void decision_view(const decision_t *d, const agent_t *who, ui_decision_t *v) {
+  *v = (ui_decision_t){.who = who, .title = d->title, .detail = d->detail, .yes = d->yes, .no = d->no, .x = &d->x,
+                       .page = d->page, .selected = d->selected, .locked = decision_locked(d),
+                       .status = dec_status, .warn = dec_warn};
+}
+
 static void show_decision(void) {
   if (finding) return show_find();  // quem procura o Charm vem antes de tudo
   const decision_t *d = &decisions[dec_open];
   int i = link_agent_index(d->agent);
   update_status();
-  ui_draw_decision(fb, i >= 0 ? &agents[i] : &PLACEHOLDER, d->title, d->detail, d->yes, d->no, dec_status, dec_warn);
+  ui_decision_t v;
+  decision_view(d, i >= 0 ? &agents[i] : &PLACEHOLDER, &v);
+  ui_draw_decision(fb, &v);
   display_flush(fb);
 }
 
@@ -601,19 +624,118 @@ static void close_decision(void) {
   show_home();
 }
 
-static void decision_answer(bool yes) {
+// Manda a resposta ao servidor (e diz na tela que mandou). `choice` só vale com LINK_ANSWER_CHOICE.
+static void decision_send(link_answer_t answer, int choice) {
   if (dec_open < 0 || dec_sent_at) return;
+  decision_t *d = &decisions[dec_open];
   if (!link_online()) {
     strlcpy(dec_status, "Sem conexão · tente de novo", sizeof dec_status);
     dec_warn = true;
   } else {
-    link_decide(decisions[dec_open].id, yes);
-    cue(yes ? SND_APPROVED : SND_DISCARD);
-    strlcpy(dec_status, yes ? "Enviando: sim…" : "Enviando: não…", sizeof dec_status);
+    link_decide(d->id, answer, choice);
+    if (answer != LINK_ANSWER_SEEN) cue(answer == LINK_ANSWER_NO ? SND_DISCARD : SND_APPROVED);
+    if (answer == LINK_ANSWER_CHOICE) snprintf(dec_status, sizeof dec_status, "Enviando: %.40s…", d->x.options[choice]);
+    else if (answer == LINK_ANSWER_SEEN) strlcpy(dec_status, "Enviando…", sizeof dec_status);
+    else strlcpy(dec_status, answer == LINK_ANSWER_YES ? "Enviando: sim…" : "Enviando: não…", sizeof dec_status);
     dec_warn = false;
     dec_sent_at = now_ms();
   }
   show_decision();
+}
+
+static void decision_answer(bool yes) {
+  if (dec_open < 0 || dec_sent_at) return;
+  if (yes && decision_locked(&decisions[dec_open])) {  // aceitar o que não leu inteiro: não
+    strlcpy(dec_status, "Leia o texto até o fim para aceitar", sizeof dec_status);
+    dec_warn = true;
+    show_decision();
+    return;
+  }
+  decision_send(yes ? LINK_ANSWER_YES : LINK_ANSWER_NO, 0);
+}
+
+// A próxima página do texto (da última volta à primeira, para reler).
+static void decision_page(void) {
+  decision_t *d = &decisions[dec_open];
+  if (d->pages < 2 || dec_sent_at) return;
+  d->page = (d->page + 1) % d->pages;
+  if (d->page > d->seen) d->seen = d->page;
+  dec_status[0] = 0;
+  dec_warn = false;
+  show_decision();
+}
+
+// Um toque num ponto da tela do pedido (já resolvido por ui_decision_hit).
+static void decision_touched(ui_decision_hit_t hit, int option) {
+  const decision_t *d = &decisions[dec_open];
+  switch (hit) {
+    case DEC_HIT_TEXT:
+      decision_page();
+      break;
+    case DEC_HIT_NO:
+      decision_answer(false);
+      break;
+    case DEC_HIT_YES:  // "Entendi" (só avisa) ou aceitar
+      if (d->x.mode == LINK_DEC_OPEN_APP) decision_send(LINK_ANSWER_SEEN, 0);
+      else decision_answer(true);
+      break;
+    case DEC_HIT_OPTION:
+      decision_send(LINK_ANSWER_CHOICE, option);
+      break;
+    case DEC_HIT_NONE:
+      break;
+  }
+}
+
+// BOOT, um aperto curto: confirma o que está na tela (a opção realçada, "Entendi", recusar, aceitar). Com o texto por
+// ler, avança a página.
+static void decision_boot(void) {
+  decision_t *d = &decisions[dec_open];
+  if (d->x.option_count >= 2) {
+    if (board()->plus) {
+      decision_send(LINK_ANSWER_CHOICE, d->selected);
+    } else {  // sem PLUS não há como trocar a opção por botão: só pelo toque
+      strlcpy(dec_status, "Toque na opção que quer", sizeof dec_status);
+      dec_warn = false;
+      show_decision();
+    }
+  } else if (d->x.mode == LINK_DEC_OPEN_APP) {
+    decision_send(LINK_ANSWER_SEEN, 0);
+  } else if (d->x.mode == LINK_DEC_REFUSE_ONLY) {
+    decision_answer(false);
+  } else if (decision_locked(d)) {
+    decision_page();
+  } else {
+    decision_answer(true);
+  }
+}
+
+// PLUS: troca a opção; nos outros pedidos, recusa.
+static void decision_plus(void) {
+  decision_t *d = &decisions[dec_open];
+  if (d->x.option_count >= 2) {
+    d->selected = (d->selected + 1) % d->x.option_count;
+    dec_status[0] = 0;
+    show_decision();
+  } else if (d->x.mode != LINK_DEC_OPEN_APP) {
+    decision_answer(false);
+  }
+}
+
+// Tira da fila o que passou do prazo, dizendo "O pedido venceu".
+static void decisions_expire(void) {
+  static int64_t last;
+  if (now_ms() - last < 1000) return;
+  last = now_ms();
+  for (int i = decision_count - 1; i >= 0; i--) {
+    if (!decision_expired(&decisions[i])) continue;
+    bool shown = dec_open == i;
+    LOGI(TAG, "pedido venceu: %s", decisions[i].title);
+    decision_remove(i);
+    dec_sent_at = shown ? 0 : dec_sent_at;
+    if (shown || (screen_on && !reply_open && mood == MOOD_IDLE)) show_note("O pedido venceu", false, 3500);
+    else if (!reply_open) show_home();
+  }
 }
 
 // Responder com a voz em vez de sim ou não: a fala vai para a conversa com o agente que pediu.
@@ -1319,6 +1441,10 @@ static void handle_link(link_event_t *e) {
       for (int k = 0; k < decision_count; k++)
         if (strcmp(decisions[k].id, e->id) == 0) at = k;
       if (at >= 0) break;  // já na lista (o servidor manda de novo ao reconectar)
+      if (e->dec && e->dec->expires_at && time(NULL) > 1735689600 && e->dec->expires_at <= time(NULL)) {
+        LOGI(TAG, "pedido já vencido: %s", e->text);
+        break;
+      }
       {
         if (decision_count == DECISIONS) decision_remove(0);  // a mais antiga sai (segue no app)
         at = decision_count++;
@@ -1330,6 +1456,12 @@ static void handle_link(link_event_t *e) {
         strlcpy(d->no, e->no[0] ? e->no : "Não", sizeof d->no);
         d->detail = e->reply.text;
         e->reply.text = NULL;
+        memset(&d->x, 0, sizeof d->x);
+        if (e->dec) d->x = *e->dec;
+        d->page = d->seen = d->selected = 0;
+        ui_decision_t v;
+        decision_view(d, &PLACEHOLDER, &v);
+        d->pages = ui_decision_pages(&v);
       }
       LOGI(TAG, "pedido: %s", decisions[at].title);
       cue(SND_ATTENTION);
@@ -1369,10 +1501,11 @@ static void handle_link(link_event_t *e) {
         if (strcmp(decisions[k].id, e->id) != 0) continue;
         bool shown = dec_open == k;
         if (e->live) {
+          bool only_seen = decisions[k].x.mode == LINK_DEC_OPEN_APP;
           decision_remove(k);
           if (shown) {
             dec_sent_at = 0;
-            show_note(e->text[0] ? e->text : "Decidido", false, 2500);
+            show_note(e->text[0] ? e->text : only_seen ? "Certo · o pedido segue no app" : "Decidido", false, 2500);
           } else if (!reply_open) show_home();
         } else if (shown) {
           strlcpy(dec_status, e->text, sizeof dec_status);
@@ -1826,6 +1959,7 @@ void app_run(void) {
     find_tick();
     reply_follow_tick();
     stats_tick();
+    decisions_expire();
     trial_tick();
     update_tick();
     // Animação: ~12 quadros por segundo com a tela acesa. Na resposta, só o rosto pequeno (falando).
@@ -1970,10 +2104,16 @@ void app_run(void) {
       int tx, ty;
       touch_where(&tx, &ty);
       if (!reply_open && dec_open >= 0 && g != TOUCH_NONE) {
-        // Os botões embaixo: esquerda recusa, direita aceita. Segurar acima deles fala (se "Segurar tela fala").
-        // Só um gesto termina a volta: sem toque, os botões (BOOT, PLUS, PWR) seguem sendo lidos abaixo.
-        if ((g == TOUCH_TAP || g == TOUCH_DOUBLE) && ty >= 150) decision_answer(tx >= 120);
-        else if (g == TOUCH_HOLD && ty < 150 && settings.touch_talk) decision_talk(true);
+        // O toque vale onde caiu: o texto paginado avança, os botões respondem (recusa à esquerda, aceita à direita, ou
+        // a opção tocada). Segurar fora dos botões fala (se "Segurar tela fala"). Só um gesto termina a volta: sem
+        // toque, os botões (BOOT, PLUS, PWR) seguem sendo lidos abaixo.
+        ui_decision_t v;
+        const decision_t *d = &decisions[dec_open];
+        int agent_at = link_agent_index(d->agent), option = 0;
+        decision_view(d, agent_at >= 0 ? &agents[agent_at] : &PLACEHOLDER, &v);
+        ui_decision_hit_t hit = ui_decision_hit(&v, tx, ty, &option);
+        if (g == TOUCH_TAP || g == TOUCH_DOUBLE) decision_touched(hit, option);
+        else if (g == TOUCH_HOLD && (hit == DEC_HIT_NONE || hit == DEC_HIT_TEXT) && settings.touch_talk) decision_talk(true);
         else if (g == TOUCH_DOWN) close_decision();
         continue;
       }
@@ -2040,16 +2180,16 @@ void app_run(void) {
     }
     if (!reply_open && dec_open >= 0 && e.pressed && (e.button == BTN_BOOT || e.button == BTN_PLUS)) {
       if (e.button == BTN_PLUS) {
-        decision_answer(false);
+        decision_plus();
         continue;
       }
-      // BOOT: um toque é sim; segurado, fala a resposta com a voz.
+      // BOOT: um toque confirma; segurado, fala a resposta com a voz.
       bool released = false;
       int64_t from = now_ms();
       button_event_t up;
       while (!released && now_ms() - from < TALK_HOLD_MS)
         if (buttons_wait(&up, 30) && up.button == BTN_BOOT && !up.pressed) released = true;
-      if (released) decision_answer(true);
+      if (released) decision_boot();
       else decision_talk(false);
       last_activity = now_ms();
       continue;

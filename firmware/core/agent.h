@@ -37,3 +37,5 @@ void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent
 uint16_t agent_accent(const agent_t *a);
 // As duas pontas do degradê do corpo (a de cima e a de baixo), em RGB565 do painel.
 void agent_tones(const agent_t *a, uint16_t *top, uint16_t *bottom);
+// As mesmas duas pontas do degradê, em 0xRRGGBB (para quem mistura as cores, como os cabeçalhos e botões).
+void agent_rgb(const agent_t *a, uint32_t *top, uint32_t *bottom);

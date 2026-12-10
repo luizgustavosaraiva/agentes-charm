@@ -57,6 +57,13 @@ void agent_tones(const agent_t *a, uint16_t *top, uint16_t *bottom) {
   *top = to565(t), *bottom = to565(b);
 }
 
+void agent_rgb(const agent_t *a, uint32_t *top, uint32_t *bottom) {
+  rgb_t t, b;
+  gradient_of(a, &t, &b);
+  *top = (uint32_t)t.r << 16 | t.g << 8 | t.b;
+  *bottom = (uint32_t)b.r << 16 | b.g << 8 | b.b;
+}
+
 uint16_t agent_accent(const agent_t *a) {
   rgb_t top, bottom;
   gradient_of(a, &top, &bottom);

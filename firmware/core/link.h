@@ -33,6 +33,32 @@ typedef enum {
   LINK_FIND_STOP,     // ... e tocou em Parar no app
 } link_event_type_t;
 
+// O que um pedido (LINK_DECISION) traz além do básico: os campos de "decisions2" do servidor. Tudo opcional; um
+// servidor antigo manda só título, motivo e os dois botões, e aqui fica o padrão (decidir sim ou não, sem mais nada).
+// As strings têm folga para o UTF-8 (os limites do contrato são em caracteres, não em bytes).
+#define LINK_DEC_LINES 4
+#define LINK_DEC_OPTIONS 4
+#define LINK_DEC_BODY 1536
+typedef enum {
+  LINK_DEC_DECIDE,       // aceitar ou recusar aqui
+  LINK_DEC_REFUSE_ONLY,  // só recusar aqui: aceitar é no app
+  LINK_DEC_OPEN_APP,     // só avisa: a pessoa decide no app
+} link_dec_mode_t;
+typedef struct {
+  link_dec_mode_t mode;
+  bool risk_high;           // o selo "Risco alto"
+  char why_app[160];        // mode ≠ decide: por que é no app
+  char where[112];          // onde roda ou para quem vai
+  char lines[LINK_DEC_LINES][88];
+  int line_count;
+  bool has_look, has_look_from;
+  agent_t look, look_from;  // a aparência proposta e a de antes (só cor, olhos e acessório valem)
+  char options[LINK_DEC_OPTIONS][40];
+  int option_count;         // 0 ou 2..4: com opções, a resposta é uma delas
+  int64_t expires_at;       // segundos desde 1970; 0 = sem prazo
+  char body[LINK_DEC_BODY]; // o conteúdo literal (comando, e-mail…)
+} link_decision_t;
+
 typedef struct {
   char *text;   // resposta em texto (malloc; quem recebe libera com link_event_free)
   int16_t *pcm; // fala da resposta, mono 16 kHz (pode ser NULL)
@@ -53,6 +79,7 @@ typedef struct {
   char id[40];     // LINK_DECISION/LINK_DECIDED
   char yes[24], no[24];
   link_reply_t reply;
+  link_decision_t *dec;  // LINK_DECISION: os campos de decisions2 (os_big_alloc; link_event_free libera; pode ser NULL)
 } link_event_t;
 
 void link_start(void);
@@ -88,8 +115,11 @@ void link_last(int index);
 void link_stats(const int *values, const char *const *keys, int count);
 // Quantas vezes a conexão pronta com o servidor caiu (diagnóstico).
 int link_drops(void);
-// Responde um pedido (LINK_DECISION) com sim ou não; o resultado volta como LINK_DECIDED.
-void link_decide(const char *id, bool yes);
+// Como a pessoa respondeu a um pedido: sim, não, a opção `choice` (de 0) ou "entendi" (só avisa o servidor que
+// o pedido chegou ao Charm; ele segue aberto no app).
+typedef enum { LINK_ANSWER_YES, LINK_ANSWER_NO, LINK_ANSWER_CHOICE, LINK_ANSWER_SEEN } link_answer_t;
+// Responde um pedido (LINK_DECISION); o resultado volta como LINK_DECIDED. `choice` só vale em LINK_ANSWER_CHOICE.
+void link_decide(const char *id, link_answer_t answer, int choice);
 // Diz ao app como vai a atualização pedida por ele: `state` "installing", "failed" ou "busy"; `text` o motivo.
 void link_update_status(const char *state, const char *text);
 // Diz ao app como vai o Encontrar dispositivo: `state` "ringing" (começou a tocar) ou "stopped" (`by`: "touch",

@@ -408,40 +408,373 @@ void ui_draw_update_offer(uint16_t *fb, const char *title, const char *detail, c
   text_draw(fb, &font_small, 120, 200, HINT_UPDATE, FAINT, ALIGN_CENTER);
 }
 
-void ui_draw_decision(uint16_t *fb, const agent_t *a, const char *title, const char *detail, const char *yes,
-                      const char *no, const char *status, bool warn) {
-  fill_rect(fb, 0, 0, 240, 240, BG);
-  ui_draw_reply_face(fb, a, NULL);
+// ---- Pedidos que esperam a pessoa ----------------------------------------------------------------------------------
+// O desenho segue o app: o cabeçalho e o botão de aceitar levam o degradê do agente que pede. Embaixo do título cabe um
+// só tipo de bloco (as opções, o `body` paginado, a mudança de aparência, a proposta de agente, o resumo em linhas ou
+// só o motivo). O plano de onde cada coisa fica é calculado num lugar (dec_plan) e serve ao desenho, às páginas e ao
+// toque: o que a pessoa vê é o que as páginas contam.
+
+#define DEC_HDR_Y 4
+#define DEC_HDR_H 40
+#define DEC_TOP 50       // onde começa o título
+#define DEC_BLOCK_END 170
+#define DEC_BTN_Y 176
+#define DEC_BTN_H 34
+#define DEC_OPT_END 214  // as opções vão mais para baixo: no lugar dos botões
+#define DEC_TEXT_W 212   // largura do texto solto
+#define DEC_BODY_W 190   // do texto dentro do cartão do `body` (sobra a barra de progresso)
+#define DEC_BODY_MAX 1210  // um `body` tem até 1200 caracteres: no pior caso, uma linha por caractere
+#define DEC_MINI_MAX 64
+
+typedef enum { BLK_NONE, BLK_BODY, BLK_PROPOSAL, BLK_CHANGE, BLK_LINES, BLK_OPTIONS } dec_block_t;
+typedef struct {
+  int title_y, title_n;
+  int where_y, where_n;
+  int why_y, why_n;      // o motivo de ser no app (cartão com a barra âmbar)
+  int detail_y, detail_n;
+  dec_block_t block;
+  int by, bh;            // o cartão do bloco (as opções: de by até DEC_OPT_END)
+  int per_page, pages;   // BLK_BODY
+  int body_n;            // BLK_BODY: as linhas do `body` já quebradas, em dec_starts/dec_lens
+  int opt_h;             // BLK_OPTIONS: altura de cada botão
+} dec_plan_t;
+
+BIG_STATIC static const char *dec_starts[DEC_BODY_MAX];
+BIG_STATIC static int dec_lens[DEC_BODY_MAX];
+
+// Quantas linhas `text` ocupa em `width` (no máximo `max`).
+static int count_lines(const font_t *f, const char *text, int width, int max) {
+  static const char *starts[24];
+  static int lens[24];
+  int n = wrap(f, text ? text : "", width, starts, lens, max < 24 ? max : 24);
+  return n;
+}
+
+// Desenha `text` quebrado em até `max` linhas. Devolve quantas desenhou.
+static int draw_wrapped(uint16_t *fb, const font_t *f, int x, int y, int width, const char *text, uint16_t color,
+                        int max) {
+  static const char *starts[24];
+  static int lens[24];
   char line[160];
-  fit(&font_title, a->name, 240 - 66 - 24, line, sizeof line);
-  text_draw(fb, &font_title, 66, 16, line, INK, ALIGN_LEFT);
-  text_draw(fb, &font_small, 66, 40, "Precisa de você", WARN, ALIGN_LEFT);
-  // O pedido (até 3 linhas) e, menor, o porquê (o que couber até os botões).
-  static const char *starts[16];
-  static int lens[16];
-  int y = 70;
-  int n = wrap(&font_body, title ? title : "", 240 - 28, starts, lens, 16);
-  for (int i = 0; i < n && i < 3; i++, y += font_body.line_height) {
+  int n = wrap(f, text ? text : "", width, starts, lens, max < 24 ? max : 24);
+  for (int i = 0; i < n; i++) {
     int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
     memcpy(line, starts[i], len);
     line[len] = 0;
-    text_draw(fb, &font_body, 14, y, line, INK, ALIGN_LEFT);
+    text_draw(fb, f, x, y + i * f->line_height, line, color, ALIGN_LEFT);
   }
-  y += 4;
-  n = wrap(&font_small, detail ? detail : "", 240 - 28, starts, lens, 16);
-  for (int i = 0; i < n && y + font_small.line_height <= 168; i++, y += font_small.line_height) {
-    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
-    memcpy(line, starts[i], len);
-    line[len] = 0;
-    text_draw(fb, &font_small, 14, y, line, MUTED, ALIGN_LEFT);
+  return n;
+}
+
+static void dec_plan(const ui_decision_t *d, dec_plan_t *p) {
+  const link_decision_t *x = d->x;
+  memset(p, 0, sizeof *p);
+  bool decide = !x || x->mode == LINK_DEC_DECIDE;
+  bool options = x && x->option_count >= 2;
+  bool body = x && x->body[0];
+  bool change = x && x->has_look && x->has_look_from;
+  bool proposal = x && x->has_look;
+  bool lines = x && x->line_count > 0;
+  bool plain = !options && !body && !proposal && !lines;
+  int y = DEC_TOP;
+  p->title_y = y;
+  p->title_n = count_lines(&font_body, d->title, DEC_TEXT_W, plain ? 3 : 2);
+  y += p->title_n * font_body.line_height + 3;
+  if (x && x->where[0]) {
+    p->where_y = y;
+    p->where_n = count_lines(&font_small, x->where, DEC_TEXT_W, 2);
+    y += p->where_n * font_small.line_height + 3;
   }
-  // Dois botões: recusar à esquerda, aceitar à direita (o toque acerta qualquer ponto da metade).
-  fill_round(fb, 12, 174, 104, 34, 10, LINE);
-  fill_round(fb, 124, 174, 104, 34, 10, OK);
-  text_draw(fb, &font_body, 64, 180, no, INK, ALIGN_CENTER);
-  text_draw(fb, &font_body, 176, 180, yes, BG, ALIGN_CENTER);
-  text_draw(fb, &font_small, 120, 218, status && status[0] ? status : HINT_DECISION,
-            status && status[0] ? (warn ? WARN : MUTED) : FAINT, ALIGN_CENTER);
+  if (!decide && x->why_app[0]) {
+    p->why_y = y;
+    p->why_n = count_lines(&font_body, x->why_app, DEC_TEXT_W - 16, 3);
+    y += p->why_n * font_body.line_height + 12;
+  }
+  int end = options ? DEC_OPT_END : DEC_BLOCK_END;
+  if (options) {
+    p->block = BLK_OPTIONS;
+    int n = x->option_count;
+    // Uma linha do porquê, se sobrar lugar para os botões com a altura cheia.
+    if (d->detail && d->detail[0] && end - (y + font_small.line_height) >= n * 30 + (n - 1) * 4) {
+      p->detail_y = y;
+      p->detail_n = 1;
+      y += font_small.line_height + 4;
+    }
+    p->by = y;
+    p->opt_h = (end - y - (n - 1) * 4) / n;
+    if (p->opt_h > 34) p->opt_h = 34;
+  } else if (body && (decide || end - y >= 2 * font_small.line_height + 10 + 12)) {
+    p->block = BLK_BODY;
+    int n = p->body_n = wrap(&font_small, x->body, DEC_BODY_W, dec_starts, dec_lens, DEC_BODY_MAX);
+    // O porquê (uma linha) só entra se o texto ainda couber numa página com ele: não custa páginas a quem lê.
+    int with_detail = (end - (y + font_small.line_height + 3) - 10) / font_small.line_height;
+    if (d->detail && d->detail[0] && decide && n <= with_detail) {
+      p->detail_y = y;
+      p->detail_n = 1;
+      y += font_small.line_height + 3;
+    }
+    p->by = y;
+    p->bh = end - y;
+    p->per_page = (p->bh - 10) / font_small.line_height;
+    p->pages = n ? (n + p->per_page - 1) / p->per_page : 1;
+  } else if (proposal) {
+    p->block = change ? BLK_CHANGE : BLK_PROPOSAL;
+    p->by = y;
+    p->bh = end - y;
+  } else if (lines) {
+    p->block = BLK_LINES;
+    p->by = y;
+    p->bh = 10 + x->line_count * font_small.line_height;
+    y += p->bh + 4;
+  }
+  if (p->block == BLK_LINES || plain) {  // o resto da tela é o porquê
+    p->detail_y = y;
+    p->detail_n = d->detail && d->detail[0] ? (end - y) / font_small.line_height : 0;
+  }
+  if (p->pages < 1) p->pages = 1;
+}
+
+int ui_decision_pages(const ui_decision_t *d) {
+  dec_plan_t p;
+  dec_plan(d, &p);
+  return p.pages;
+}
+
+// Os botões: dois (recusar à esquerda, aceitar à direita) ou um só, de ponta a ponta.
+static void dec_buttons(const ui_decision_t *d, bool *two, bool *accept_only) {
+  link_dec_mode_t mode = d->x ? d->x->mode : LINK_DEC_DECIDE;
+  *two = mode == LINK_DEC_DECIDE;
+  *accept_only = mode == LINK_DEC_OPEN_APP;
+}
+
+ui_decision_hit_t ui_decision_hit(const ui_decision_t *d, int x, int y, int *option) {
+  dec_plan_t p;
+  dec_plan(d, &p);
+  if (p.block == BLK_OPTIONS) {
+    int n = d->x->option_count;
+    for (int i = 0; i < n; i++) {
+      int top = p.by + i * (p.opt_h + 4);
+      if (y >= top - 2 && y < top + p.opt_h + 2) {
+        *option = i;
+        return DEC_HIT_OPTION;
+      }
+    }
+    return DEC_HIT_NONE;
+  }
+  if (y >= DEC_BTN_Y - 4 && y < DEC_BTN_Y + DEC_BTN_H + 6) {
+    bool two, accept_only;
+    dec_buttons(d, &two, &accept_only);
+    if (two) return x >= 120 ? DEC_HIT_YES : DEC_HIT_NO;
+    return accept_only ? DEC_HIT_YES : DEC_HIT_NO;
+  }
+  if (p.block == BLK_BODY && y >= p.by && y < p.by + p.bh) return DEC_HIT_TEXT;
+  return DEC_HIT_NONE;
+}
+
+// Misturas de cores em 0xRRGGBB, para o degradê.
+static uint16_t mix565(uint32_t a, uint32_t b, int k, int of) {
+  int c[3];
+  for (int i = 0; i < 3; i++) {
+    int sh = 16 - 8 * i, ca = (a >> sh) & 255, cb = (b >> sh) & 255;
+    c[i] = ca + (cb - ca) * k / of;
+  }
+  return rgb565((uint8_t)c[0], (uint8_t)c[1], (uint8_t)c[2]);
+}
+
+// Retângulo arredondado em degradê vertical, do alto à base.
+static void fill_round_grad(uint16_t *fb, int x, int y, int w, int h, int r, uint32_t top, uint32_t bottom) {
+  for (int j = 0; j < h; j++) {
+    uint16_t c = mix565(top, bottom, j, h > 1 ? h - 1 : 1);
+    for (int i = 0; i < w; i++) {
+      int dx = i < r ? r - i : (i >= w - r ? i - (w - r - 1) : 0);
+      int dy = j < r ? r - j : (j >= h - r ? j - (h - r - 1) : 0);
+      int px = x + i, py = y + j;
+      if (dx * dx + dy * dy <= r * r && px >= 0 && px < 240 && py >= 0 && py < 240) fb[py * 240 + px] = c;
+    }
+  }
+}
+
+// O texto sobre o degradê: escuro nas cores claras, branco nas escuras.
+static uint16_t on_gradient(uint32_t top, uint32_t bottom) {
+  static const int weight[3] = {299, 587, 114};  // luminosidade de R, G e B
+  int sum = 0;
+  for (int i = 0; i < 3; i++) {
+    int sh = 16 - 8 * i;
+    sum += weight[i] * (int)(((top >> sh) & 255) + ((bottom >> sh) & 255)) / 2;
+  }
+  return sum / 1000 > 150 ? rgb565(0x10, 0x16, 0x1d) : rgb565(0xff, 0xff, 0xff);
+}
+
+// Uma seta para a direita (antes → depois), com o centro em (cx, cy).
+static void draw_arrow(uint16_t *fb, int cx, int cy, uint16_t c) {
+  fill_rect(fb, cx - 12, cy - 1, 18, 3, c);
+  for (int i = 0; i < 7; i++) fill_rect(fb, cx + 3 + i, cy - 7 + i, 1, 15 - 2 * i, c);
+}
+
+static const char *dec_hint(const ui_decision_t *d, const dec_plan_t *p) {
+  link_dec_mode_t mode = d->x ? d->x->mode : LINK_DEC_DECIDE;
+  bool plus = board()->plus;
+  if (p->block == BLK_OPTIONS) return plus ? "PLUS troca · BOOT escolhe" : "Toque numa opção · segure e fale";
+  if (mode == LINK_DEC_OPEN_APP) return plus ? "BOOT entendi · segure e fale" : "Toque em Entendi · segure e fale";
+  if (mode == LINK_DEC_REFUSE_ONLY) return plus ? "BOOT recusa · segure e fale" : "Toque em Recusar · segure e fale";
+  if (p->block == BLK_BODY && p->pages > 1) {
+    if (d->locked) return plus ? "BOOT avança · PLUS recusa" : "Toque no texto p/ avançar";
+    return plus ? "BOOT aceita · PLUS recusa" : "Toque aceita ou recusa";
+  }
+  return HINT_DECISION;
+}
+
+void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
+  const link_decision_t *x = d->x;
+  dec_plan_t p;
+  dec_plan(d, &p);
+  fill_rect(fb, 0, 0, 240, 240, BG);
+  char line[160];
+  uint32_t top, bottom;
+  agent_rgb(d->who, &top, &bottom);
+  uint16_t on = on_gradient(top, bottom);
+
+  // Cabeçalho: o degradê do agente, o rosto num ladrilho escuro (o corpo tem a mesma cor da faixa), o nome e, embaixo,
+  // "Precisa de você" e o selo de risco.
+  fill_round_grad(fb, 8, DEC_HDR_Y, 224, DEC_HDR_H, 12, top, bottom);
+  fill_round(fb, 13, DEC_HDR_Y + 4, 32, 32, 9, BG);
+  agent_draw(fb, d->who, 16, DEC_HDR_Y + 7, 26, NULL);
+  fit(&font_body, d->who->name, 232 - 52 - 28, line, sizeof line);
+  text_draw(fb, &font_body, 52, DEC_HDR_Y + 2, line, on, ALIGN_LEFT);
+  text_draw(fb, &font_small, 52, DEC_HDR_Y + 21, "Precisa de você", on, ALIGN_LEFT);
+  if (x && x->risk_high) {
+    int w = text_width(&font_small, "Risco alto") + 14;
+    // Um selo discreto: fundo vinho e texto vermelho claro (claro de ver, sem gritar).
+    fill_round(fb, 226 - w, DEC_HDR_Y + 21, w, 17, 8, BG);
+    fill_round(fb, 227 - w, DEC_HDR_Y + 22, w - 2, 15, 7, rgb565(0x3a, 0x16, 0x14));
+    text_draw(fb, &font_small, 226 - w / 2, DEC_HDR_Y + 21, "Risco alto", rgb565(0xff, 0x8a, 0x78), ALIGN_CENTER);
+  }
+
+  draw_wrapped(fb, &font_body, 14, p.title_y, DEC_TEXT_W, d->title, INK, p.title_n);
+  if (p.where_n) draw_wrapped(fb, &font_small, 14, p.where_y, DEC_TEXT_W, x->where, INK, p.where_n);
+  if (p.why_n) {  // por que isto fica no app: o cartão com a barra âmbar
+    int h = p.why_n * font_body.line_height + 8;
+    fill_round(fb, 10, p.why_y, 220, h, 8, RAISED);
+    fill_rect(fb, 10, p.why_y + 6, 3, h - 12, WARN);
+    draw_wrapped(fb, &font_body, 20, p.why_y + 4, DEC_TEXT_W - 16, x->why_app, INK, p.why_n);
+  }
+  if (p.detail_n) draw_wrapped(fb, &font_small, 14, p.detail_y, DEC_TEXT_W, d->detail, MUTED, p.detail_n);
+
+  switch (p.block) {
+    case BLK_BODY: {
+      fill_round(fb, 10, p.by, 220, p.bh, 10, RAISED);
+      int n = p.body_n;
+      int page = d->page < p.pages ? d->page : p.pages - 1;
+      for (int i = 0; i < p.per_page && page * p.per_page + i < n; i++) {
+        int k = page * p.per_page + i, len = dec_lens[k] < (int)sizeof line - 1 ? dec_lens[k] : (int)sizeof line - 1;
+        memcpy(line, dec_starts[k], len);
+        line[len] = 0;
+        text_draw(fb, &font_small, 18, p.by + 5 + i * font_small.line_height, line, INK, ALIGN_LEFT);
+      }
+      if (p.pages > 1) {  // a barra de progresso: onde está esta página entre todas
+        int track = p.bh - 16, thumb = track / p.pages < 6 ? 6 : track / p.pages;
+        fill_round(fb, 222, p.by + 8, 3, track, 1, LINE);
+        fill_round(fb, 222, p.by + 8 + (track - thumb) * page / (p.pages - 1), 3, thumb, 1, AGENT);
+      }
+      break;
+    }
+    case BLK_PROPOSAL: {
+      // O cartão como no app: a miniatura e, ao lado, as linhas do servidor (@handle · papel, Pensa com…, canais).
+      fill_round(fb, 10, p.by, 220, p.bh, 12, RAISED);
+      int s = p.bh - 16 > 52 ? 52 : p.bh - 16;
+      if (s < 40) s = 40;
+      agent_draw(fb, &x->look, 18, p.by + (p.bh - s) / 2, s, NULL);
+      int tx = 18 + s + 10, tw = 228 - tx, ty = p.by + 6, rows = (p.bh - 10) / font_small.line_height;
+      // Cabendo tudo, cada linha quebra como precisar; senão, uma linha só cada uma (com reticências).
+      int need = 0;
+      for (int i = 0; i < x->line_count; i++) need += count_lines(&font_small, x->lines[i], tw, 3);
+      for (int i = 0; i < x->line_count && ty + font_small.line_height <= p.by + p.bh - 4; i++) {
+        uint16_t color = i == 0 ? INK : MUTED;
+        if (need <= rows) {
+          ty += draw_wrapped(fb, &font_small, tx, ty, tw, x->lines[i], color, 3) * font_small.line_height;
+        } else {
+          fit(&font_small, x->lines[i], tw, line, sizeof line);
+          text_draw(fb, &font_small, tx, ty, line, color, ALIGN_LEFT);
+          ty += font_small.line_height;
+        }
+      }
+      break;
+    }
+    case BLK_CHANGE: {
+      // Antes → depois, lado a lado, com a legenda embaixo de cada uma.
+      fill_round(fb, 10, p.by, 220, p.bh, 12, RAISED);
+      int s = p.bh - 16 - font_small.line_height;
+      if (s > DEC_MINI_MAX) s = DEC_MINI_MAX;
+      if (s < 32) s = 32;
+      int y = p.by + 8, gap = 44;
+      int x0 = 120 - gap / 2 - s, x1 = 120 + gap / 2;
+      agent_draw(fb, &x->look_from, x0, y, s, NULL);
+      agent_draw(fb, &x->look, x1, y, s, NULL);
+      draw_arrow(fb, 120, y + s / 2, MUTED);
+      text_draw(fb, &font_small, x0 + s / 2, y + s + 2, "Antes", FAINT, ALIGN_CENTER);
+      text_draw(fb, &font_small, x1 + s / 2, y + s + 2, "Depois", INK, ALIGN_CENTER);
+      break;
+    }
+    case BLK_LINES: {
+      fill_round(fb, 10, p.by, 220, p.bh, 10, RAISED);
+      for (int i = 0; i < x->line_count; i++) {
+        fit(&font_small, x->lines[i], DEC_TEXT_W - 8, line, sizeof line);
+        text_draw(fb, &font_small, 18, p.by + 5 + i * font_small.line_height, line, i == 0 ? INK : MUTED, ALIGN_LEFT);
+      }
+      break;
+    }
+    case BLK_OPTIONS: {
+      // De 2 a 4 botões empilhados; o realçado leva o degradê do agente (BOOT confirma, PLUS troca).
+      for (int i = 0; i < x->option_count; i++) {
+        int y = p.by + i * (p.opt_h + 4);
+        if (i == d->selected) {
+          fill_round_grad(fb, 12, y, 216, p.opt_h, 10, top, bottom);
+        } else {
+          fill_round(fb, 12, y, 216, p.opt_h, 10, LINE);
+        }
+        fit(&font_body, x->options[i], 196, line, sizeof line);
+        text_draw(fb, &font_body, 120, y + (p.opt_h - font_body.line_height) / 2 + 1, line, i == d->selected ? on : INK,
+                  ALIGN_CENTER);
+      }
+      break;
+    }
+    case BLK_NONE:
+      break;
+  }
+
+  if (p.block != BLK_OPTIONS) {
+    bool two, accept_only;
+    dec_buttons(d, &two, &accept_only);
+    int ty = DEC_BTN_Y + (DEC_BTN_H - font_body.line_height) / 2 + 1;
+    if (two) {
+      fill_round(fb, 12, DEC_BTN_Y, 104, DEC_BTN_H, 10, LINE);
+      fit(&font_body, d->no, 96, line, sizeof line);
+      text_draw(fb, &font_body, 64, ty, line, INK, ALIGN_CENTER);
+      if (d->locked) {  // ainda há o que ler: o aceitar espera, e a tela diz por quê
+        fill_round(fb, 124, DEC_BTN_Y, 104, DEC_BTN_H, 10, LINE);
+        text_draw(fb, &font_small, 176, DEC_BTN_Y + (DEC_BTN_H - font_small.line_height) / 2 + 1, "Leia até o fim", FAINT,
+                  ALIGN_CENTER);
+      } else {
+        fill_round_grad(fb, 124, DEC_BTN_Y, 104, DEC_BTN_H, 10, top, bottom);
+        fit(&font_body, d->yes, 96, line, sizeof line);
+        text_draw(fb, &font_body, 176, ty, line, on, ALIGN_CENTER);
+      }
+    } else if (accept_only) {
+      fill_round_grad(fb, 12, DEC_BTN_Y, 216, DEC_BTN_H, 10, top, bottom);
+      text_draw(fb, &font_body, 120, ty, "Entendi", on, ALIGN_CENTER);
+    } else {
+      fill_round(fb, 12, DEC_BTN_Y, 216, DEC_BTN_H, 10, LINE);
+      fit(&font_body, d->no, 200, line, sizeof line);
+      text_draw(fb, &font_body, 120, ty, line, INK, ALIGN_CENTER);
+    }
+  }
+  bool shown_status = d->status && d->status[0];
+  text_draw(fb, &font_small, p.block == BLK_BODY && p.pages > 1 ? 14 : 120, 218, shown_status ? d->status : dec_hint(d, &p),
+            shown_status ? (d->warn ? WARN : MUTED) : FAINT, p.block == BLK_BODY && p.pages > 1 ? ALIGN_LEFT : ALIGN_CENTER);
+  if (p.block == BLK_BODY && p.pages > 1) {  // 1/N: a página do `body`
+    snprintf(line, sizeof line, "%d/%d", (d->page < p.pages ? d->page : p.pages - 1) + 1, p.pages);
+    text_draw(fb, &font_small, 226, 218, line, INK, ALIGN_RIGHT);
+  }
   ui_draw_wifi_badge(fb);
 }
 

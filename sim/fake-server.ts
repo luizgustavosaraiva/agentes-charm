@@ -8,6 +8,7 @@
 // POST /_fake/say {agentId, sticker?, text?, failed?} (uma figurinha, uma resposta ou um aviso de falha do agente),
 // POST /_fake/done {agentId} (o agente trabalha e termina, sem ninguém olhando),
 // POST /_fake/ask {agentId, decision} (pergunta com voz, ou um pedido de aprovação),
+// POST /_fake/decision {frame} (um frame `decision` qualquer do contrato decisions2; `id` e `agentId` têm padrão),
 // POST /_fake/find {who, seconds} e /_fake/find-stop (Encontrar dispositivo, como o app), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
@@ -50,6 +51,8 @@ export function startFakeServer(port: number) {
   // O que o Charm disse no hello (`features`) e os `find.status` que mandou, para os testes conferirem.
   let features: string[] = [];
   const finds: { state: string; by?: string }[] = [];
+  // Os `decide` que o Charm mandou (a resposta a um pedido), do mais antigo ao mais novo.
+  const decides: Record<string, unknown>[] = [];
 
   const send = (ws: Socket, frame: Record<string, unknown>) => ws.send(JSON.stringify(frame));
   const tokenOf = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
@@ -197,6 +200,13 @@ export function startFakeServer(port: number) {
           }
           return Response.json({ ok: true, sockets: sockets.size });
         }
+        case "POST /_fake/decision": {
+          // Um pedido qualquer do contrato (decisions2), como o servidor de verdade o manda.
+          const frame = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+          const out = { type: "decision", agentId: FAKE_AGENTS[0].id, id: `d${++seq}`, yes: "Sim", no: "Não", ...frame };
+          for (const ws of sockets) send(ws, out);
+          return Response.json({ ok: true, id: out.id, sockets: sockets.size });
+        }
         case "POST /_fake/find": {
           // "Encontrar dispositivo" no app: o Charm toca até alguém parar (o limite é o que o servidor de verdade manda).
           const { who, seconds } = (await req.json().catch(() => ({}))) as { who?: string; seconds?: number };
@@ -208,7 +218,7 @@ export function startFakeServer(port: number) {
           return Response.json({ ok: true, sockets: sockets.size });
         }
         case "GET /_fake/state":
-          return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size, features, finds });
+          return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size, features, finds, decides });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
     },
@@ -245,6 +255,9 @@ export function startFakeServer(port: number) {
         else if (f.type === "talk.end" && ws.data.agentId) {
           send(ws, { type: "sent", agentId: ws.data.agentId });
           void reply(ws, ws.data.agentId);
+        } else if (f.type === "decide") {
+          decides.push(f);
+          send(ws, { type: "decided", id: f.id, ok: true, text: "" });
         } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
         else if (f.type === "ping") send(ws, { type: "pong" });
       },

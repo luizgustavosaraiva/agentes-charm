@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "agent.h"
+#include "link.h"
 #include "power.h"
 
 // Tela de Ajustes: `selected` é o item realçado; `editing` muda a cor e as dicas.
@@ -64,7 +65,21 @@ void ui_draw_update_offer(uint16_t *fb, const char *title, const char *detail, c
 // Só a área do agente na tela principal (corpo, pontos de "pensando" e o de "terminou"): para a animação.
 // Devolve as linhas que mudaram em *y0..*y1.
 void ui_draw_home_agent(uint16_t *fb, const agent_t *a, bool done, const agent_pose_t *pose, int *y0, int *y1);
-// Um pedido que espera a pessoa (aprovar uma ação, criar um agente): o pedido, o porquê e dois botões.
-// `status` substitui a dica embaixo ("Enviando…", ou o motivo de não ter dado certo, em `warn`).
-void ui_draw_decision(uint16_t *fb, const agent_t *a, const char *title, const char *detail, const char *yes,
-                      const char *no, const char *status, bool warn);
+// Um pedido que espera a pessoa (aprovar uma ação, criar um agente, escolher uma opção…): quem pede (a cor do
+// cabeçalho e do botão de aceitar), o pedido, o porquê e os botões. `x` traz os campos de decisions2 (NULL: só o básico).
+typedef struct {
+  const agent_t *who;
+  const char *title, *detail, *yes, *no;
+  const link_decision_t *x;
+  int page;        // página do `body` na tela
+  int selected;    // a opção realçada (com `x->options`)
+  bool locked;     // o aceitar espera a pessoa ler o `body` até o fim
+  const char *status;  // substitui a dica embaixo ("Enviando…", ou o motivo de não ter dado certo, em `warn`)
+  bool warn;
+} ui_decision_t;
+void ui_draw_decision(uint16_t *fb, const ui_decision_t *d);
+// Quantas páginas o `body` tem nesta tela (1 sem `body`).
+int ui_decision_pages(const ui_decision_t *d);
+// Onde um toque caiu: no texto paginado, num botão (sim, não, o único de "Entendi"/"Recusar", uma opção) ou fora.
+typedef enum { DEC_HIT_NONE, DEC_HIT_TEXT, DEC_HIT_NO, DEC_HIT_YES, DEC_HIT_OPTION } ui_decision_hit_t;
+ui_decision_hit_t ui_decision_hit(const ui_decision_t *d, int x, int y, int *option);

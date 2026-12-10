@@ -107,6 +107,102 @@ static uint32_t hex_rgb(const cJSON *v) {
   return cJSON_IsString(v) && v->valuestring[0] == '#' ? (uint32_t)strtoul(v->valuestring + 1, NULL, 16) : 0;
 }
 
+// Copia `in` sem cortar um caractere UTF-8 ao meio. Devolve false se não coube inteiro.
+static bool copy_utf8(char *out, size_t size, const char *in) {
+  size_t n = strlen(in);
+  if (n < size) {
+    memcpy(out, in, n + 1);
+    return true;
+  }
+  n = size - 1;
+  while (n > 0 && (in[n] & 0xC0) == 0x80) n--;  // o corte cai no começo de um caractere
+  memcpy(out, in, n);
+  out[n] = 0;
+  return false;
+}
+
+// "2026-12-10T14:30:00.000Z" em segundos desde 1970 (UTC); 0 se não der para ler.
+static int64_t iso_epoch(const char *s) {
+  int y, mo, d, h, mi, sec;
+  if (!s || sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &sec) != 6) return 0;
+  // Dias desde 1970 pelo calendário gregoriano (sem depender do timegm da libc).
+  y -= mo <= 2;
+  int era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400;
+  int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  int64_t days = (int64_t)era * 146097 + doe - 719468;
+  return days * 86400 + h * 3600 + mi * 60 + sec;
+}
+
+// A aparência de `key` ({color, gradient, eyes, accessory}), como o frame `agents` descreve um agente.
+static bool take_look(const cJSON *o, const char *key, agent_t *out) {
+  const cJSON *l = cJSON_GetObjectItemCaseSensitive(o, key);
+  if (!cJSON_IsObject(l)) return false;
+  memset(out, 0, sizeof *out);
+  copy(l, "color", out->color, sizeof out->color);
+  copy(l, "eyes", out->eyes, sizeof out->eyes);
+  copy(l, "accessory", out->accessory, sizeof out->accessory);
+  const cJSON *g = cJSON_GetObjectItemCaseSensitive(l, "gradient");
+  if (cJSON_GetArraySize(g) == 2) {
+    out->top = hex_rgb(cJSON_GetArrayItem(g, 0));
+    out->bottom = hex_rgb(cJSON_GetArrayItem(g, 1));
+  }
+  return true;
+}
+
+// Os campos de decisions2 do frame `decision`. NULL se o servidor não mandou nenhum (ou faltou memória: o pedido
+// segue com o básico).
+static link_decision_t *take_decision(const cJSON *o) {
+  static const char *const keys[] = {"mode", "why_app", "risk", "where", "body", "lines", "look", "lookFrom", "options", "expiresAt"};
+  bool any = false;
+  for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) any |= cJSON_GetObjectItemCaseSensitive(o, keys[i]) != NULL;
+  if (!any) return NULL;
+  link_decision_t *d = os_big_alloc(sizeof *d);
+  if (!d) return NULL;
+  memset(d, 0, sizeof *d);
+  const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "mode"));
+  // Um modo que este firmware não conhece nunca vira "decidir aqui": só avisa e manda para o app.
+  d->mode = !mode || strcmp(mode, "decide") == 0 ? LINK_DEC_DECIDE
+            : strcmp(mode, "refuse_only") == 0   ? LINK_DEC_REFUSE_ONLY
+                                                 : LINK_DEC_OPEN_APP;
+  copy(o, "why_app", d->why_app, sizeof d->why_app);
+  copy(o, "where", d->where, sizeof d->where);
+  const char *risk = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "risk"));
+  d->risk_high = risk && strcmp(risk, "high") == 0;
+  // O conteúdo: sem tabs nem retornos de carro (a tela não os desenha). Se não couber inteiro, a pessoa não pode
+  // aprovar o que não viu: vira "só no app".
+  const char *body = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "body"));
+  if (body && body[0]) {
+    char *tmp = strdup(body);
+    if (tmp) {
+      char *w = tmp;
+      for (const char *r = body; *r; r++) {
+        if (*r == '\r') continue;
+        *w++ = *r == '\t' ? ' ' : *r;
+      }
+      *w = 0;
+      if (!copy_utf8(d->body, sizeof d->body, tmp) && d->mode == LINK_DEC_DECIDE) {
+        d->mode = LINK_DEC_OPEN_APP;
+        strlcpy(d->why_app, "Grande demais para ver aqui. Abra o app.", sizeof d->why_app);
+      }
+      free(tmp);
+    }
+  }
+  const cJSON *l;
+  cJSON_ArrayForEach(l, cJSON_GetObjectItemCaseSensitive(o, "lines")) {
+    if (d->line_count == LINK_DEC_LINES) break;
+    if (cJSON_IsString(l) && l->valuestring[0]) copy_utf8(d->lines[d->line_count++], sizeof d->lines[0], l->valuestring);
+  }
+  d->has_look = take_look(o, "look", &d->look);
+  d->has_look_from = take_look(o, "lookFrom", &d->look_from);
+  cJSON_ArrayForEach(l, cJSON_GetObjectItemCaseSensitive(o, "options")) {
+    if (d->option_count == LINK_DEC_OPTIONS) break;
+    if (cJSON_IsString(l) && l->valuestring[0]) copy_utf8(d->options[d->option_count++], sizeof d->options[0], l->valuestring);
+  }
+  if (d->option_count < 2) d->option_count = 0;  // uma opção só não é uma escolha
+  d->expires_at = iso_epoch(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "expiresAt")));
+  return d;
+}
+
 static void saved_agent(char *out, size_t size) {
   out[0] = 0;
   if (!kv_get_str("gadget", "agent", out, size)) out[0] = 0;
@@ -282,6 +378,7 @@ static void on_text(const char *s) {
 #undef FIELD
     v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "detail"));
     e.reply.text = strdup(v ? v : "");
+    e.dec = take_decision(o);
     if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "decided") == 0) {
     link_event_t e = {.type = LINK_DECIDED};
@@ -340,6 +437,7 @@ static void on_event(const ws_event_t *d) {
       cJSON_AddItemToArray(formats, cJSON_CreateString("opus"));
       cJSON *features = cJSON_AddArrayToObject(o, "features");  // o que este firmware sabe além do básico
       cJSON_AddItemToArray(features, cJSON_CreateString("find"));  // Encontrar dispositivo
+      cJSON_AddItemToArray(features, cJSON_CreateString("decisions2"));  // pedidos com corpo, opções, miniatura…
       send_json(o);
       break;
     }
@@ -436,6 +534,8 @@ bool link_wait(link_event_t *out, int ms) {
 
 void link_event_free(link_event_t *e) {
   free(e->reply.text);
+  os_big_free(e->dec);
+  e->dec = NULL;
   os_big_free(e->reply.pcm);
   audio_stream_release(e->reply.stream);
   e->reply.stream = NULL;
@@ -664,10 +764,11 @@ bool link_find_status(const char *state, const char *by) {
   return true;
 }
 
-void link_decide(const char *id, bool yes) {
+void link_decide(const char *id, link_answer_t answer, int choice) {
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "decide");
   cJSON_AddStringToObject(o, "id", id);
-  cJSON_AddStringToObject(o, "answer", yes ? "yes" : "no");
+  if (answer == LINK_ANSWER_CHOICE) cJSON_AddNumberToObject(o, "choice", choice);
+  else cJSON_AddStringToObject(o, "answer", answer == LINK_ANSWER_YES ? "yes" : answer == LINK_ANSWER_NO ? "no" : "seen");
   send_json(o);
 }
