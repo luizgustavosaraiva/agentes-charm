@@ -1,3 +1,4 @@
+#include "os.h"
 #include "wifi.h"
 
 #include <string.h>
@@ -15,7 +16,7 @@
 
 static const char *TAG = "wifi";
 
-static wifi_network_t saved[WIFI_MAX_NETWORKS];
+BIG_STATIC static wifi_network_t saved[WIFI_MAX_NETWORKS];
 static int saved_count;
 static wifi_status_t status = {.state = WIFI_NO_NETWORKS};
 static SemaphoreHandle_t lock;
@@ -126,7 +127,7 @@ int wifi_scan(wifi_seen_t *out, int max) {
 
 // Procura as redes à vista e tenta a salva de sinal mais forte.
 static bool try_best(void) {
-  static wifi_seen_t seen[20];
+  BIG_STATIC static wifi_seen_t seen[20];
   int n = wifi_scan(seen, 20);
   if (prefer[0]) {  // a escolhida vai para a frente da fila
     for (int i = 1; i < n; i++)

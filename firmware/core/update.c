@@ -97,7 +97,7 @@ bool update_apply(const update_info_t *info, void (*progress)(int), char *why, i
   }
   sha256_t sha;
   sha256_init(&sha);
-  static char buf[4096];
+  BIG_STATIC static char buf[4096];  // o ESP-IDF grava na flash a partir da PSRAM, em pedaços
   int got = 0, shown = -1;
   bool ok = true;
   // O arquivo precisa dizer esta placa ("AGBOARD=<placa>\0"): o de outra deixaria o Charm sem tela nem som.

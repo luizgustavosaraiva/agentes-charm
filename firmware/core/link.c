@@ -524,8 +524,8 @@ static bool talk_encoder_ready(void) {
 }
 
 static void talk_opus_task(void *arg) {
-  static int16_t frame[TALK_FRAME];
-  static uint8_t packet[400];
+  BIG_STATIC static int16_t frame[TALK_FRAME];
+  BIG_STATIC static uint8_t packet[400];
   int64_t t0 = os_us();
   size_t sent = 0;
   talk_job.ok = true;

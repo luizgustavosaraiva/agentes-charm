@@ -61,6 +61,9 @@ size_t os_largest_internal_kb(void);
 // O menor espaço livre que a pilha de uma tarefa já teve, em bytes (NULL: a tarefa que chama); -1 se ela não existe
 // agora. Para dimensionar cada pilha pelo uso de verdade.
 int os_stack_left(const char *task);
+// A folga da pilha de todas as tarefas de uma vez, "nome=bytes nome=bytes ..." (as ociosas ficam de fora), para o
+// registro. Vazio onde a porta não mede.
+void os_stack_report(char *out, size_t size);
 size_t os_free_big_kb(void);
 
 // Quanto da CPU foi usado desde a última pergunta (0..100), ou -1 se a porta não mede.

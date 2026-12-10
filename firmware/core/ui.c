@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "os.h"
 #include "board_info.h"
 
 // Dicas que citam só o que a placa tem: onde o PWR não chega ao processador, sai-se pelo toque.
@@ -341,8 +342,8 @@ int ui_draw_reply(uint16_t *fb, const agent_t *a, const char *subtitle, bool war
     fit(&font_small, subtitle, 240 - 66 - 10, line, sizeof line);
     text_draw(fb, &font_small, 66, 40, line, warn ? WARN : MUTED, ALIGN_LEFT);
   }
-  static const char *starts[REPLY_LINES * 8];
-  static int lens[REPLY_LINES * 8];
+  BIG_STATIC static const char *starts[REPLY_LINES * 8];
+  BIG_STATIC static int lens[REPLY_LINES * 8];
   int n = wrap(&font_body, text ? text : "", 240 - 2 * 14, starts, lens, REPLY_LINES * 8);
   int per = (REPLY_BOTTOM - REPLY_TOP) / font_body.line_height;
   int pages = n ? (n + per - 1) / per : 1;

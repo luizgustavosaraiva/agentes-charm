@@ -17,6 +17,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "os.h"
 #include "wifi.h"
 
 static const char *TAG = "improv";
@@ -140,7 +141,7 @@ static void rpc(const uint8_t *d, int len) {
       break;
     }
     case C_SCAN: {
-      static wifi_seen_t seen[16];
+      BIG_STATIC static wifi_seen_t seen[16];
       int n = wifi_scan(seen, 16);
       for (int i = 0; i < n; i++) {
         char rssi[8];
