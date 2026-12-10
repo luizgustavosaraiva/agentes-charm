@@ -104,6 +104,8 @@ let orgId = "";
 // O Charm deste teste, pelo id que o próprio pareamento devolveu. Nada é pedido a outro Charm da conta: a mesma
 // pessoa pode ter aparelhos de verdade, e uma atualização numa placa real só acontece pelo clique dela.
 let gadgetId = "";
+// Todos os que este teste pareou (o passo do convite pareia de novo): todos saem no fim.
+const pairedIds = new Set<string>();
 async function login() {
   if (fake) return "servidor de teste";
   if (!loginFile) throw new Error("--login-file: a conta de teste que aprova o pareamento");
@@ -202,6 +204,7 @@ try {
         id: string;
       };
       gadgetId = paired.id;
+      pairedIds.add(gadgetId);
     }
     const ready = await until("o Charm entrar no workspace", 30000, async () =>
       (await frames()).find((f) => f.frame.type === "ready"),
@@ -368,6 +371,7 @@ try {
         id: string;
       };
       gadgetId = paired.id;
+      pairedIds.add(gadgetId);
     }
     await until("o Charm voltar ao workspace", 30000, async () =>
       (await frames()).filter((f) => f.frame.type === "ready").length > readyBefore,
@@ -385,7 +389,10 @@ try {
     const readyAgain = (await frames()).filter((f) => f.frame.type === "ready").length;
     const qr = again.code.replace("·", "");
     if (fake) await fetch(`${server}/_fake/approve`, { method: "POST", body: JSON.stringify({ userCode: qr }) });
-    else gadgetId = ((await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(qr)}/confirm`)) as { id: string }).id;
+    else {
+      gadgetId = ((await app("POST", `/organizations/${orgId}/gadgets/pair/${encodeURIComponent(qr)}/confirm`)) as { id: string }).id;
+      pairedIds.add(gadgetId);
+    }
     await until("o Charm voltar pelo QR", 30000, async () =>
       (await frames()).filter((f) => f.frame.type === "ready").length > readyAgain,
     );
@@ -434,8 +441,9 @@ try {
     return `${mine.firmware} → ${JSON.stringify(firmware).slice(0, 80)}: ${got.text.slice(4)} bytes gravados, reiniciou (processo novo) e voltou em ${((Date.now() - since) / 1000).toFixed(1)} s`;
   });
 } finally {
-  // Sai da conta: o Charm virtual não fica na lista de Charms da pessoa.
-  if (gadgetId) await app("DELETE", `/organizations/${orgId}/gadgets/${gadgetId}`).catch(() => {});
+  // Sai da conta: nenhum Charm virtual fica na lista de Charms da pessoa.
+  if (gadgetId) pairedIds.add(gadgetId);
+  for (const id of pairedIds) await app("DELETE", `/organizations/${orgId}/gadgets/${id}`).catch(() => {});
   // O processo do simulador pode ter sido trocado ao reiniciar (OTA): ele para sozinho sem o terminal.
   host?.kill();
   await fetch(`${sim}/api/quit`, { method: "POST" }).catch(() => {});
