@@ -226,7 +226,7 @@ try {
   await step("find", async () => {
     // "Encontrar dispositivo" do app: o Charm acorda, diz quem procura e como parar, toca alto e para pelo toque, por
     // um botão, pelo Parar do app e sozinho no limite; cada parada chega ao servidor, menos a do próprio app.
-    const finds = () => (frames().then((all) => all.filter((f) => f.frame.sent && f.frame.type === "find.status")));
+    const finds = () => frames().then((all) => all.filter((f) => f.frame.sent && f.frame.type === "find.status"));
     const stateOf = async () =>
       (await api("/api/state")) as { backlight: number; speaker: { bytes: number; volume: number; peak: number } };
     const start = async (seconds?: number) => {
