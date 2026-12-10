@@ -9,7 +9,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## Próxima
+## 0.19.0 · 2026-12-10 · Conectar sem QR code
 
 - O aviso de versão nova cabe numa linha da tela ("Nova 0.18.2 · Ajustes > Atualizar"); antes o caminho era cortado.
 - Simulador: o servidor falso manda o aviso (`/_fake/offer`) e o teste tira a foto dele (`4-versao-nova`).
@@ -20,6 +20,9 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
   continua na tela nos dois casos. Um QR que já estava na tela (o Wi-Fi entrou antes) dá lugar ao código novo.
 - O comando é nosso, fora dos do Improv (`0x20`, servidor e convite), e responde com o que aconteceu: `asked` e o
   nome, `invalid`, `qr`, `nowifi` ou `offline`. Um Charm já conectado sai da conta antiga e passa para a nova.
+- A página de instalação ganha a etapa **Conectar ao agentes.chat**: servidor e convite (preenchidos quando o app
+  abre a página), o botão que fala com o Charm pela Web Serial e o resultado na tela, com o motivo e como resolver
+  (convite vencido, sem Wi-Fi, servidor fora do ar, firmware antigo, porta ocupada, Charm sem resposta).
 - Simulador: `/api/connect` faz o papel do cabo, o servidor falso faz convites (`/_fake/invite`) e o passo `invite`
   confere o pedido, a recusa do convite usado e as duas telas.
 
