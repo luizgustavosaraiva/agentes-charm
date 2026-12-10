@@ -6,7 +6,8 @@
 //
 // Controle para os testes (só neste servidor): POST /_fake/approve {userCode}, POST /_fake/update {version},
 // POST /_fake/say {agentId, sticker?, text?, failed?} (uma figurinha, uma resposta ou um aviso de falha do agente),
-// POST /_fake/done {agentId} (o agente trabalha e termina, sem ninguém olhando), GET /_fake/state.
+// POST /_fake/done {agentId} (o agente trabalha e termina, sem ninguém olhando),
+// POST /_fake/ask {agentId, decision} (pergunta com voz, ou um pedido de aprovação), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -54,6 +55,14 @@ export function startFakeServer(port: number) {
     const pcm = new Int16Array(16000 * 0.6);
     for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(4000 * Math.sin((2 * Math.PI * 440 * i) / 16000));
     return new Uint8Array(pcm.buffer);
+  };
+
+  // O agente pergunta por conta própria (kind "ask"), com a voz a seguir.
+  const ask = (ws: Socket, agentId: string) => {
+    const audio = tone();
+    send(ws, { type: "reply", agentId, kind: "ask", text: "Posso apagar os rascunhos antigos?", audio: audio.byteLength, rate: 16000 });
+    for (let i = 0; i < audio.byteLength; i += 4096) ws.send(audio.subarray(i, i + 4096));
+    send(ws, { type: "reply.end", agentId });
   };
 
   const reply = async (ws: Socket, agentId: string) => {
@@ -171,6 +180,16 @@ export function startFakeServer(port: number) {
           for (const ws of sockets) {
             send(ws, { type: "agent", agentId, state: "thinking" });
             send(ws, { type: "agent", agentId, state: "idle" });
+          }
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "POST /_fake/ask": {
+          // Um agente que pergunta (com voz) e um pedido de aprovação, como o servidor manda sem ninguém falar.
+          const { agentId, decision } = await body();
+          const id = agentId ?? FAKE_AGENTS[0].id;
+          for (const ws of sockets) {
+            if (decision) send(ws, { type: "decision", agentId: id, id: `d${++seq}`, title: "Enviar o relatório?", yes: "Enviar", no: "Agora não", detail: "Vai para a equipe." });
+            else ask(ws, id);
           }
           return Response.json({ ok: true, sockets: sockets.size });
         }

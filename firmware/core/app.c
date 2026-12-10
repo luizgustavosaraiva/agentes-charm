@@ -404,16 +404,9 @@ static void set_screen(bool on) {
   }
 }
 
-static void beep(int hz, int ms) {
-  if (audio_playing()) return;
-  int frames = AUDIO_RATE * ms / 1000;
-  int16_t *tone = os_big_alloc(frames * sizeof(int16_t));
-  for (int i = 0; i < frames; i++) {
-    float fade = i < 160 ? i / 160.0f : (frames - i < 160 ? (frames - i) / 160.0f : 1.0f);
-    tone[i] = (int16_t)(16000 * fade * sinf(2 * (float)M_PI * hz * i / AUDIO_RATE));
-  }
-  audio_write(tone, frames);
-  os_big_free(tone);
+// Um som do app (sounds.h), só com volume e nunca por cima de uma fala. Sempre acompanha algo dito na tela.
+static void cue(sound_id_t id) {
+  if (settings.volume) audio_cue(id);
 }
 
 static void choose(int index) {
@@ -438,6 +431,8 @@ static void talk_by(bool by_touch) {
   fast(true);
   listen_touch = by_touch;
   set_mood(MOOD_LISTEN);
+  cue(SND_RECORD);
+  audio_wait_cue();  // o microfone só abre depois dele, para não gravá-lo
   int frames = 0;
   bool held = true, cancelled = false;
   int start_x = 0, start_y = 0;
@@ -478,6 +473,7 @@ static void talk_by(bool by_touch) {
     listen_level = 0;
     LOGI(TAG, "fala cancelada");
     show_note("Cancelado · nada foi enviado", false, 2000);
+    cue(SND_DISCARD);
     if (by_touch)
       while (touch_down_now()) os_delay_ms(30);  // o dedo sai sem virar outro gesto
     return;
@@ -493,7 +489,11 @@ static void talk_by(bool by_touch) {
   audio_normalize(voice, n);
   set_mood(MOOD_SENDING);
   LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
-  if (!link_talk(voice, n)) show_note("Não deu para enviar", true, 2500);
+  if (link_talk(voice, n)) cue(SND_SEND);
+  else {
+    show_note("Não deu para enviar", true, 2500);
+    cue(SND_ERROR);
+  }
 }
 
 static void talk(void) { talk_by(false); }
@@ -519,13 +519,11 @@ static void open_next_reply(void) {
            reply_now.failed ? "não respondeu" : reply_now.ask ? "pede" : "respondeu", reply_now.reply.text);
   if (reply_is_sticker()) LOGI(TAG, "figurinha de %s: %s", reply_agent.name, reply_now.sticker);
   show_reply();
-  if (reply_now.ask) {
-    beep(1175, 90);
-    beep(1175, 90);
-  } else if (reply_now.failed) {
-    beep(660, 110);  // desce: não deu (os bipes de pedido sobem)
-    beep(440, 160);
-  }
+  // A voz da resposta, quando há, já a anuncia; o som é para o pedido, o aviso e a resposta sem voz.
+  bool spoken = reply_now.reply.stream || (reply_now.reply.pcm && reply_now.reply.frames);
+  if (reply_now.ask) cue(SND_ATTENTION);
+  else if (reply_now.failed) cue(SND_ERROR);
+  else if (!spoken) cue(SND_REPLY);
   if (reply_now.reply.stream) {
     audio_play_stream(reply_now.reply.stream);  // toca enquanto chega; o tocador solta a fala
     reply_now.reply.stream = NULL;
@@ -537,7 +535,9 @@ static void open_next_reply(void) {
 
 static void close_reply(void) {
   if (!reply_open) return;
+  bool interrupted = audio_speaking();
   audio_stop();
+  if (interrupted) cue(SND_STOP);  // fechou no meio da fala: o som diz que parou
   int read = link_agent_index(reply_now.agent);  // quem respondeu foi lido: sai o "terminou"
   if (read >= 0 && read < agent_count) states[read].done = false;
   link_event_free(&reply_now);
@@ -572,6 +572,7 @@ static void decision_answer(bool yes) {
     dec_warn = true;
   } else {
     link_decide(decisions[dec_open].id, yes);
+    cue(yes ? SND_APPROVED : SND_DISCARD);
     strlcpy(dec_status, yes ? "Enviando: sim…" : "Enviando: não…", sizeof dec_status);
     dec_warn = false;
     dec_sent_at = now_ms();
@@ -592,7 +593,7 @@ typedef enum { OPEN_NOTHING, OPEN_WIFI, OPEN_PAIRING, OPEN_UPDATE, OPEN_SELFTEST
 static void settings_changed(int sel) {
   if (sel == SET_VOLUME) {
     audio_volume(settings.volume);
-    if (settings.volume) beep(988, 90);
+    cue(SND_REPLY);  // o volume novo, ouvido
   } else if (sel == SET_BRIGHTNESS) {
     display_backlight(settings.brightness);
   } else if (sel == SET_POWER_SAVE) {
@@ -783,11 +784,11 @@ static void selftest(void) {
   }
   mic = peak > 1500 ? ST_OK : ST_FAIL;
 
-  // Alto-falante: um bipe, depois a pergunta.
-  ui_draw_message(fb, "Ouça o bipe", NULL);
+  // Alto-falante: um som, depois a pergunta.
+  ui_draw_message(fb, "Ouça o som", NULL);
   display_flush(fb);
-  beep(660, 600);
-  speaker = st_ask("Ouviu o bipe?", b->touch ? "Toque = sim · deslize = não" : "BOOT = sim · + = não");
+  audio_cue(SND_ATTENTION);
+  speaker = st_ask("Ouviu o som?", b->touch ? "Toque = sim · deslize = não" : "BOOT = sim · + = não");
 
   power_update();
   power_t p = power_get();
@@ -1031,7 +1032,7 @@ static bool ask_to_connect(const pair_code_t *code, char *note, int note_size, b
   switch (r) {
     case ASK_SENT:
       snprintf(note, note_size, "Pedido enviado a %s. Confira o código no agentes.chat e aceite.", name[0] ? name : "você");
-      beep(988, 90);
+      cue(SND_SEND);
       return true;
     case ASK_NOBODY:
       strlcpy(note, "Ninguém com Conectar um Charm aberto nesta internet. Abra no agentes.chat e digite este código.", note_size);
@@ -1120,8 +1121,7 @@ static void pairing_mode(void) {
       server_pairing(&p);
       ui_draw_message(fb, "Conectado", p.org);
       display_flush(fb);
-      beep(988, 90);
-      beep(1480, 140);
+      cue(SND_DONE);
       os_delay_ms(2500);
     } else {  // recusado
       ui_draw_message(fb, "Não conectado", "Recusado. Para tentar de novo: Ajustes > agentes.chat");
@@ -1284,8 +1284,7 @@ static void handle_link(link_event_t *e) {
         e->reply.text = NULL;
       }
       LOGI(TAG, "pedido: %s", decisions[at].title);
-      beep(1175, 90);
-      beep(1175, 90);
+      cue(SND_ATTENTION);
       if (!reply_open && dec_open < 0) open_decision(at);
       else if (!screen_on) set_screen(true);
       break;
@@ -1379,35 +1378,6 @@ static void reply_input(const button_event_t *e, touch_gesture_t g) {
   }
 }
 
-// Sons de energia, tocados em segundo plano e nunca por cima de uma fala. Cada um tem um desenho próprio para
-// não ser confundido com os bipes de conversa: bateria fraca desce (880 → 660 Hz), ligar no USB sobe
-// (660 → 990 Hz), bateria cheia é um acorde suave (784 → 1046 Hz), como no Hermes Gadget SDK.
-typedef struct {
-  int hz, ms, gap;
-} tone_t;
-
-static void play_tones(const tone_t *tones, int count) {
-  if (!settings.volume || audio_playing()) return;
-  size_t frames = 0;
-  for (int i = 0; i < count; i++) frames += (tones[i].ms + tones[i].gap) * AUDIO_RATE / 1000;
-  int16_t *pcm = os_big_calloc(frames, sizeof(int16_t));
-  if (!pcm) return;
-  size_t at = 0;
-  for (int i = 0; i < count; i++) {
-    int n = tones[i].ms * AUDIO_RATE / 1000, edge = AUDIO_RATE / 200;  // 5 ms de rampa: sem estalo
-    for (int k = 0; k < n; k++) {
-      float env = k < edge ? (float)k / edge : k > n - edge ? (float)(n - k) / edge : 1;
-      pcm[at + k] = (int16_t)(12000 * env * sinf(2 * (float)M_PI * tones[i].hz * k / AUDIO_RATE));
-    }
-    at += n + tones[i].gap * AUDIO_RATE / 1000;
-  }
-  audio_play(pcm, frames);
-}
-
-static const tone_t TONES_LOW[] = {{880, 120, 80}, {660, 180, 0}};
-static const tone_t TONES_PLUG[] = {{660, 80, 20}, {990, 140, 0}};
-static const tone_t TONES_FULL[] = {{784, 140, 40}, {1046, 260, 0}};
-
 #define POWER_EVERY_MS 5000
 #define CHARGING_SCREEN_MS 4000
 static int64_t charging_until;  // a tela cheia de carregamento, ao ligar no USB
@@ -1436,7 +1406,7 @@ static void power_tick(void) {
     charging_until = now_ms() + CHARGING_SCREEN_MS;
     set_screen(true);
     last_activity = now_ms();
-    play_tones(TONES_PLUG, 2);
+    cue(SND_APPROVED);  // ligou: um acorde curto
   } else if (!p.usb && was.usb && p.battery) {  // tirou do USB
     char line[64];
     snprintf(line, sizeof line, "Na bateria · %u%%", p.percent);
@@ -1448,7 +1418,7 @@ static void power_tick(void) {
   if (p.battery && p.usb && !full_told && idle_reads >= 3) {
     full_told = true;
     if (!reply_open) show_note("Bateria cheia · pode tirar do USB", false, 5000);
-    play_tones(TONES_FULL, 2);
+    cue(SND_DONE);
   }
   if (p.battery && !p.usb) {
     // Bateria fraca: avisa em 20% e em 10%, uma vez cada, com a tela acesa e um som próprio.
@@ -1460,7 +1430,7 @@ static void power_tick(void) {
         snprintf(line, sizeof line, "Bateria fraca · %u%% · ligue no USB", p.percent);
         set_screen(true);
         if (!reply_open) show_note(line, true, 8000);
-        play_tones(TONES_LOW, 2);
+        cue(SND_ATTENTION);
       }
     // Acabando: abaixo de 3,35 V por três leituras seguidas, desliga antes de a placa apagar sozinha.
     empty_reads = p.mv < 3350 ? empty_reads + 1 : 0;

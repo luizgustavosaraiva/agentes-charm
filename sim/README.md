@@ -55,7 +55,7 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `swipe-close` | deslizar para baixo fecha a resposta |
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
-| `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, bipe); confere a linha `AUTOTESTE` sem nenhuma falha |
+| `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, som); confere a linha `AUTOTESTE` sem nenhuma falha |
 | `ota` | o app pede a atualização, o Charm baixa a imagem da sua placa, confere e grava, reinicia e volta |
 
 O teste só mexe no Charm que ele mesmo pareou (pelo id que o pareamento devolve) e o remove da conta no fim: a

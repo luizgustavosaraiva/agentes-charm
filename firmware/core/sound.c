@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "os.h"
+#include "sounds.h"
 
 #define CHUNK_FRAMES (AUDIO_RATE / 50)  // 20 ms por vez ao codec
 
@@ -105,11 +106,18 @@ void audio_stream_end(audio_stream_t *st) {
 }
 
 // Tocador em segundo plano: a tela segue viva (páginas, botões) enquanto a resposta toca.
+//
+// Um som do app (audio_cue) toca direto da flash e é curto; a fala nunca o corta nem é cortada por ele: se a fala
+// chega com um som tocando, ela espera na vaga `next_*` e começa quando o som termina. Um som que chega com uma
+// fala tocando (ou à espera) não toca.
 static os_lock_t wake;  // sinal: há o que tocar
 static audio_stream_t *volatile play_stream;
-static int16_t *volatile play_pcm;
+static const int16_t *volatile play_pcm;
 static volatile size_t play_frames, play_at;
-static volatile bool play_stop;
+static volatile bool play_stop, play_owned, play_cue;  // owned: o tocador libera o PCM; cue: um som do app
+static audio_stream_t *volatile next_stream;
+static int16_t *volatile next_pcm;
+static volatile size_t next_frames;
 
 static void play_streamed(int16_t *buf) {
   audio_stream_t *st = play_stream;
@@ -131,27 +139,45 @@ static void play_streamed(int16_t *buf) {
     audio_write(buf, n);
     play_at += n;
   }
-  play_stream = NULL;
   audio_stream_release(st);
+}
+
+// Passa a fala que esperava um som para a vaga de tocar. false: não havia.
+static bool promote_next(void) {
+  int16_t *pcm = __atomic_exchange_n(&next_pcm, NULL, __ATOMIC_ACQ_REL);
+  audio_stream_t *st = __atomic_exchange_n(&next_stream, NULL, __ATOMIC_ACQ_REL);
+  if (!pcm && !st) return false;
+  play_at = 0;
+  play_cue = false;
+  play_owned = pcm != NULL;
+  play_frames = pcm ? next_frames : 0;
+  play_pcm = pcm;
+  play_stream = st;
+  return true;
 }
 
 static void player_task(void *arg) {
   BIG_STATIC static int16_t buf[CHUNK_FRAMES];
   for (;;) {
     os_take(wake, OS_FOREVER);
-    if (play_stream) {
-      play_streamed(buf);
-      play_at = 0;
-      continue;
-    }
-    while (play_pcm && play_at < play_frames && !play_stop) {
-      size_t n = play_frames - play_at < CHUNK_FRAMES ? play_frames - play_at : CHUNK_FRAMES;
-      audio_write(play_pcm + play_at, n);
-      play_at += n;
-    }
-    os_big_free(play_pcm);
-    play_pcm = NULL;
-    play_frames = play_at = 0;
+    do {
+      if (play_stream) {
+        play_streamed(buf);
+      } else {
+        while (play_pcm && play_at < play_frames && !play_stop) {
+          size_t n = play_frames - play_at < CHUNK_FRAMES ? play_frames - play_at : CHUNK_FRAMES;
+          audio_write(play_pcm + play_at, n);
+          play_at += n;
+        }
+        if (play_owned) os_big_free((void *)play_pcm);
+      }
+      // Zera tudo antes de dizer "acabou" (play_pcm/play_stream nulos): quem esperava em audio_stop já pode começar
+      // outra coisa e não pode ter o seu estado apagado depois.
+      play_frames = play_at = 0;
+      play_cue = play_owned = false;
+      play_pcm = NULL;
+      play_stream = NULL;
+    } while (!play_stop && promote_next());
   }
 }
 
@@ -161,18 +187,37 @@ static void start_player(void) {
   os_task_start(player_task, "tocador", 4096, 6, NULL, OS_TASK_CORE1);
 }
 
+static void drop_next(void) {
+  os_big_free(__atomic_exchange_n(&next_pcm, NULL, __ATOMIC_ACQ_REL));
+  audio_stream_release(__atomic_exchange_n(&next_stream, NULL, __ATOMIC_ACQ_REL));
+}
+
 void audio_play(int16_t *pcm, size_t frames) {
+  if (play_cue) {  // um som do app tocando: a fala espera o fim dele
+    drop_next();
+    next_frames = frames;
+    next_pcm = pcm;
+    os_give(wake);
+    return;
+  }
   audio_stop();
   start_player();
   audio_touch();
   play_stop = false;
   play_at = 0;
   play_frames = frames;
+  play_owned = true;
   play_pcm = pcm;
   os_give(wake);
 }
 
 void audio_play_stream(audio_stream_t *st) {
+  if (play_cue && st) {
+    drop_next();
+    next_stream = st;
+    os_give(wake);
+    return;
+  }
   audio_stop();
   if (!st) return;
   start_player();
@@ -183,15 +228,43 @@ void audio_play_stream(audio_stream_t *st) {
   os_give(wake);
 }
 
+bool audio_cue(sound_id_t id) {
+  if (id < 0 || id >= SND_COUNT || audio_speaking()) return false;
+  audio_stop();  // só pode haver outro som: o novo o substitui
+  start_player();
+  audio_touch();
+  const sound_clip_t *clip = &SOUND_CLIPS[id];
+  LOGI("som", "%s", clip->name);
+  play_stop = false;
+  play_at = 0;
+  play_frames = clip->frames;
+  play_owned = false;
+  play_cue = true;
+  play_pcm = clip->pcm;
+  os_give(wake);
+  return true;
+}
+
 void audio_stop(void) {
+  drop_next();
   if (!play_pcm && !play_stream) return;
   play_stop = true;
   while (play_pcm || play_stream) os_delay_ms(5);
 }
 
-bool audio_playing(void) { return play_pcm != NULL || play_stream != NULL; }
+bool audio_playing(void) { return play_pcm != NULL || play_stream != NULL || next_pcm != NULL || next_stream != NULL; }
+
+bool audio_speaking(void) {
+  bool current = (play_pcm != NULL || play_stream != NULL) && !play_cue;
+  return current || next_pcm != NULL || next_stream != NULL;
+}
+
+void audio_wait_cue(void) {
+  while (play_cue && play_pcm) os_delay_ms(5);
+}
 
 float audio_play_progress(void) {
+  if (play_cue) return 0.0f;
   audio_stream_t *st = play_stream;
   if (st) {  // enquanto chega, o tamanho estimado pelo servidor; depois, o real
     size_t total = st->done || st->frames > st->est_frames ? st->frames : st->est_frames;
