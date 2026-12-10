@@ -1,0 +1,47 @@
+# Próximos passos
+
+O que está planejado para o Charm, na ordem em que deve vir. Nada aqui está pronto; cada item ganha o seu lugar no
+[CHANGELOG](CHANGELOG.md) quando chegar.
+
+## 1. Animação do agente
+
+O agente da tela hoje é desenhado em quadros parados (pose, olhos, piscar, figurinhas). A ideia é dar a ele a mesma vida
+do app: um desenho em camadas (corpo, olhos, acessório, sombra) que se movem com um pouco de profundidade, como um 3D
+feito de planos.
+
+- Medir antes de decidir: quanto de CPU e de RAM cada quadro custa, em que taxa (o alvo é 20 a 30 quadros por segundo
+  só na área do agente) e o efeito na bateria.
+- Redesenhar só o retângulo que mudou, nunca a tela inteira.
+- Desligar a animação quando a tela dorme, e reduzir com a bateria baixa.
+
+## 2. Telas de vários tamanhos e formatos
+
+Hoje todo o núcleo supõe 240×240 quadrado. Vem uma placa redonda AMOLED (Waveshare), e outras virão.
+
+- A porta diz o tamanho e o formato da tela (`board()`: largura, altura, redonda ou não, raio útil), e o núcleo deixa
+  de usar números fixos.
+- Um plano de layout por tela, como o `dec_plan` das decisões: as telas descrevem as áreas (cabeçalho, conteúdo,
+  botões) e o plano as encaixa no retângulo ou no círculo útil.
+- Na tela redonda, nada importante nos cantos: texto e botões dentro do círculo, rolagem vertical.
+- AMOLED: fundo preto de verdade economiza bateria, e o brilho e o "burn-in" pedem cuidado com o que fica parado.
+- O Charm virtual ganha o perfil de cada tela, para testar sem a placa.
+
+## 3. Menu de ícones
+
+Um menu de tela inteira, de toque, como o de um celular: uma grade de ícones bonitos, no estilo do agentes.chat (pixel e
+dither, mas moderno), para chegar a tudo sem decorar botões.
+
+- Ícones para Wi-Fi, bateria, volume, atualização, encontrar, ajustes, sobre, e os apps abaixo.
+- Arrastar para os lados troca a página; um toque abre; deslizar para baixo volta.
+- Os ícones desenhados uma vez em pixel art (como o avatar em `brand/`) e guardados no firmware.
+
+## 4. Apps do Charm
+
+Pequenos apps que só fazem sentido num aparelho de bolso, sempre com um agente junto:
+
+- **Cronômetro com o agente**: contar uma tarefa ou um treino, e o agente anota o tempo na conversa.
+- **Contador de calorias**: dizer o que comeu, o agente soma e guarda o dia.
+- **Funções de relógio**: hora, alarme, temporizador, lembretes que o agente marca.
+
+Cada app é uma tela do núcleo que conversa com o agente pelo mesmo socket; o que precisa de memória longa fica no
+servidor, nunca só no aparelho.

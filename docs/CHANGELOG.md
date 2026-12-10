@@ -31,6 +31,8 @@ precisa ver para decidir. Quando não é seguro decidir ali, o Charm diz o motiv
 - Pedido vencido sai da fila com o aviso "O pedido venceu" (com o relógio acertado).
 - O texto dos pedidos fica na PSRAM: a RAM interna subiu 256 bytes.
 - Simulador: passo `decisions` com um caso por layout e todos os acessórios nas miniaturas.
+- Documentação: [DECISOES.md](DECISOES.md) (os pedidos, as regras da tela e o protocolo) e [PROXIMOS.md](PROXIMOS.md)
+  (animação, telas de vários formatos, menu de ícones e apps).
 
 ## 0.21.0 · 2026-12-10 · Expressões, sons do app, encontrar o Charm e mais memória
 

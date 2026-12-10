@@ -14,6 +14,8 @@ responde é o servidor agentes.chat (o seu, se você hospeda o seu).
 - **O Charm virtual**, para testar sem placa: [`sim/README.md`](sim/README.md).
 - **Uma placa que ainda não funciona?** Peça numa [issue](../../issues/new/choose) ou traga o suporte numa PR:
   [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Decisões no Charm** (aprovar, criar agentes, escolher) e o que só se resolve no app: [`docs/DECISOES.md`](docs/DECISOES.md).
+- **O que vem a seguir** (animação, telas redondas, menu de ícones, apps): [`docs/PROXIMOS.md`](docs/PROXIMOS.md).
 - **O avatar** do Charm, em SVG e PNG: [`brand/`](brand/README.md).
 - O que mudou em cada versão: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
