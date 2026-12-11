@@ -74,6 +74,30 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
 | `waveshare-154` | segurar PLUS ou deslizar para cima | PLUS | BOOT ou toque | deslizar para o lado | PWR ou deslizar para baixo |
 | `spotpear-154-muma` | deslizar para cima | (toque) | toque | BOOT ou deslizar para o lado | deslizar para baixo |
 
+## Os apps
+
+Os apps do menu de ícones são telas do núcleo, como os Ajustes: o laço de cada um fica em `app.c`, o desenho em
+`core/ui_apps.c` e a conta dos tempos em `core/timers.c` (sem rede, pelo relógio monotônico; o estado fica na PSRAM).
+
+- **Relógio:** a hora (do NTP, no fuso de Brasília por enquanto) e o alarme, guardado nos Ajustes. Sem hora certa, a
+  tela diz por quê; com o "Desligar sozinho" ligado na bateria, avisa que o alarme não toca e onde mudar.
+- **Cronômetro** e **Temporizador:** contam no aparelho. O alarme e o fim do temporizador tocam de qualquer tela
+  (`clocks_tick()`, chamado pela tela principal e por toda espera de botão), acendem a tela e param com qualquer toque
+  ou botão; sem ninguém, desistem em 1 minuto e dizem que ninguém parou.
+- **Anotar na conversa** (cronômetro) e **Calorias** usam o canal de conversa de sempre: o Charm é um caminho de
+  conversa, então o que sai dele é uma mensagem da pessoa, e a resposta do agente chega como qualquer outra.
+
+O protocolo, do lado do Charm (o servidor de hoje ignora o que não conhece):
+
+```
+Charm → servidor  { "type": "talk.start", "app": "calorias" | "cronometro", ... }   a fala veio de um app
+servidor → Charm  { "type": "ready", ..., "features": ["note"] }                     o servidor sabe anotações
+Charm → servidor  { "type": "note", "agentId", "app": "cronometro", "text": "Cronômetro: 12:34,5 · voltas: …" }
+```
+
+Sem `"note"` no `ready`, o Cronômetro mostra o texto e pede para a pessoa falá-lo segurando BOOT (a fala vai marcada
+com `"app": "cronometro"`). O servidor de teste do simulador (`sim/fake-server.ts`) já sabe `note`.
+
 ## Uma placa nova
 
 1. **Se ela cabe na porta ESP32** (tela ST7789 por SPI, toque CST816, codec ES8311/ES7210, I2S): crie

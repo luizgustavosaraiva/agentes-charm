@@ -25,6 +25,7 @@
 #include "board_info.h"
 #include "ota.h"
 #include "sys.h"
+#include "timers.h"
 #include "buttons.h"
 #include "display.h"
 #include "os.h"
@@ -41,6 +42,7 @@
 #include "touch.h"
 #include "update.h"
 #include "ui.h"
+#include "ui_apps.h"
 #include "wifi.h"
 
 static const char *TAG = "gadget";
@@ -472,12 +474,19 @@ static struct {
 // Ms desde a soltura do botão até `at` (ms), ou -1 se ainda não houve.
 static int since_release(int64_t at) { return turn.released && at > turn.released ? (int)(at - turn.released) : -1; }
 
-// Grava enquanto BOOT estiver apertado e manda ao agente escolhido.
-static void talk_by(bool by_touch) {
-  if (!link_online()) {
-    if (!server_paired()) show_note("Conecte ao agentes.chat nos Ajustes", true, 2500);
-    else if (wifi_status().state != WIFI_CONNECTED) show_note("Sem Wi-Fi", true, 2500);
-    else show_note(link_last_error()[0] ? link_last_error() : "Ainda conectando ao servidor…", true, 2500);
+// Por que não dá para falar com o agente agora, ou NULL se dá.
+static const char *talk_blocker(void) {
+  if (link_online()) return NULL;
+  if (!server_paired()) return "Conecte ao agentes.chat nos Ajustes";
+  if (wifi_status().state != WIFI_CONNECTED) return "Sem Wi-Fi";
+  return link_last_error()[0] ? link_last_error() : "Ainda conectando ao servidor…";
+}
+
+// Grava enquanto BOOT (ou o dedo, `by_touch`) estiver apertado e manda ao agente escolhido. `app`: o app do Charm de
+// onde veio a fala (link_talk), NULL na conversa comum.
+static void talk_by(bool by_touch, const char *app) {
+  if (talk_blocker()) {
+    show_note(talk_blocker(), true, 2500);
     return;
   }
   audio_stop();
@@ -547,7 +556,7 @@ static void talk_by(bool by_touch) {
   set_mood(MOOD_SENDING);
   LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
   turn = (typeof(turn)){.released = released};
-  if (link_talk(voice, n)) {
+  if (link_talk(voice, n, app)) {
     turn.sent = now_ms();
     cue(SND_SEND);
   } else {
@@ -556,7 +565,7 @@ static void talk_by(bool by_touch) {
   }
 }
 
-static void talk(void) { talk_by(false); }
+static void talk(void) { talk_by(false, NULL); }
 
 static int home_hold_ms(void) { return settings.touch_talk ? TALK_HOLD_MS : CLOCK_HOLD_MS; }
 
@@ -745,7 +754,7 @@ static void decision_talk(bool by_touch) {
   int i = link_agent_index(decisions[dec_open].agent);
   dec_open = -1;
   if (i >= 0 && i != current) choose(i);
-  talk_by(by_touch);
+  talk_by(by_touch, NULL);
 }
 
 typedef enum { OPEN_NOTHING, OPEN_WIFI, OPEN_PAIRING, OPEN_UPDATE, OPEN_SELFTEST, OPEN_SHUTDOWN } settings_exit_t;
@@ -765,11 +774,15 @@ static void settings_changed(int sel) {
   }
 }
 
-// Espera um botão ou um gesto (até `ms`). Devolve false se nada aconteceu.
+static bool clocks_tick(void);
+
+// Espera um botão ou um gesto (até `ms`). Devolve false se nada aconteceu, ou se o alarme ou o temporizador tocou no
+// meio (a tela de quem chamou precisa ser desenhada de novo).
 static bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
   *g = TOUCH_NONE;
   int64_t until = now_ms() + ms;
   while (now_ms() < until) {
+    if (clocks_tick()) return false;
     if (buttons_wait(e, has_touch ? 30 : ms)) {
       last_activity = now_ms();
       return true;
@@ -1897,6 +1910,359 @@ static void stats_tick(void) {
   stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
 }
 
+// ---- Apps do Charm ----
+// Relógio (com alarme), Cronômetro, Temporizador e Calorias. Os três primeiros contam no aparelho, sem rede
+// (timers.c); o alarme e o fim do temporizador tocam de qualquer tela. O que vai para o agente usa a conversa de
+// sempre: a fala marcada com o app, ou uma anotação escrita quando o servidor sabe ("note").
+
+// Sem uso pelo tempo dos Ajustes: a tela de app fecha e a principal apaga como sempre.
+static bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
+
+#define RING_MS 60000  // tocando sem ninguém parar: desiste depois de 1 minuto e avisa na tela
+#define ALARM_MIN_VOLUME 60  // o alarme toca alto mesmo com o volume baixo nos Ajustes
+
+static const tone_t TONES_ALARM[] = {{1760, 110, 50}, {1760, 110, 50}, {1760, 110, 50}, {1760, 110, 560}};
+
+// Toca o alarme ou o fim do temporizador, com a tela acesa, até alguém tocar ou apertar algo (ou 1 minuto).
+static void ring(icon_t icon, const char *title, const char *detail) {
+  LOGI(TAG, "tocando: %s %s", title, detail);
+  set_screen(true);
+  display_backlight(settings.brightness);
+  audio_stop();
+  audio_volume(settings.volume > ALARM_MIN_VOLUME ? settings.volume : ALARM_MIN_VOLUME);
+  int64_t start = now_ms();
+  bool stopped = false;
+  while (!stopped && now_ms() - start < RING_MS) {
+    ui_draw_ringing(fb, icon, title, detail, (now_ms() - start) / 1000.0f);
+    flush_changed(0, screen()->h);
+    if (!audio_playing()) tones_play(TONES_ALARM, 4, 24000);
+    button_event_t e;
+    if (buttons_wait(&e, 60) && e.pressed) stopped = true;
+    if (has_touch && touch_poll() != TOUCH_NONE) stopped = true;
+  }
+  audio_stop();
+  audio_volume(settings.volume);
+  last_activity = now_ms();
+  LOGI(TAG, "%s: %s", title, stopped ? "parado" : "ninguém parou em 1 min");
+  if (!stopped) {
+    char line[64];
+    snprintf(line, sizeof line, "%s às %s · ninguém parou", title, detail);
+    ui_draw_message(fb, title, line);
+    display_flush(fb);
+    os_delay_ms(3000);
+  }
+  while (has_touch && touch_down_now()) os_delay_ms(30);  // o dedo que parou não vira outro gesto
+}
+
+// O alarme e o fim do temporizador. Chamado da tela principal e de toda tela que espera (input_wait). true: tocou (a
+// tela de quem chamou precisa ser desenhada de novo).
+static bool clocks_tick(void) {
+  static bool busy;
+  static int64_t checked;
+  if (busy || finding || now_ms() - checked < 500) return false;
+  checked = now_ms();
+  busy = true;
+  bool rang = false;
+  if (countdown_fired(now_ms())) {
+    char set[16];
+    format_duration(countdown.set_s * 1000LL, false, set, sizeof set);
+    ring(ICON_TIMER, "Temporizador", set);
+    rang = true;
+  }
+  time_t now = time(NULL);
+  struct tm tm;
+  localtime_r(&now, &tm);
+  if (tm.tm_year + 1900 >= 2025 && alarm_due(settings.alarm_on, settings.alarm_hour, settings.alarm_minute, &tm)) {
+    char at[8];
+    snprintf(at, sizeof at, "%02d:%02d", settings.alarm_hour, settings.alarm_minute);
+    ring(ICON_CLOCK, "Alarme", at);
+    rang = true;
+  }
+  busy = false;
+  return rang;
+}
+
+// Voltar de um app: PWR, ou deslizar para baixo ou para a direita.
+static bool app_back(const button_event_t *e, touch_gesture_t g) {
+  return g == TOUCH_DOWN || g == TOUCH_RIGHT || (g == TOUCH_NONE && e->pressed && e->button == BTN_PWR);
+}
+
+static bool pressed_button(const button_event_t *e, touch_gesture_t g, button_t b) {
+  return g == TOUCH_NONE && e->pressed && e->button == b;
+}
+
+// O botão de tela tocado (TOUCH_TAP), ou -1.
+static int tapped(touch_gesture_t g, const app_buttons_t *bs) {
+  if (g != TOUCH_TAP) return -1;
+  int x, y;
+  touch_where(&x, &y);
+  return app_button_hit(bs, x, y);
+}
+
+static void alarm_edit(void) {
+  int field = board()->plus ? 0 : -1;
+  const char *hint = board()->plus ? "PLUS muda · BOOT segue · PWR salva" : "Toque em + e - · deslize p/ baixo salva";
+  app_buttons_t bs;
+  for (;;) {
+    ui_draw_alarm_edit(fb, settings.alarm_hour, settings.alarm_minute, settings.alarm_on, field, hint, &bs);
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) break;
+      continue;
+    }
+    if (app_back(&e, g)) break;
+    int hour = settings.alarm_hour, minute = settings.alarm_minute;
+    int hit = tapped(g, &bs);  // 0 hora+, 1 hora−, 2 min+, 3 min−
+    if (pressed_button(&e, g, BTN_PLUS)) hit = field == 0 ? 0 : field == 1 ? 2 : -1;
+    if (hit == 0 || hit == 1) hour = (hour + (hit == 0 ? 1 : 23)) % 24;
+    if (hit == 2 || hit == 3) minute = (minute + (hit == 2 ? 5 : 55)) % 60;  // de 5 em 5 minutos
+    if (hit >= 0) settings.alarm_on = 1;  // mudou a hora: é para tocar
+    int x = 0, y = 0;
+    if (g == TOUCH_TAP) touch_where(&x, &y);
+    if ((g == TOUCH_TAP && ui_alarm_toggle_hit(x, y)) || (field == 2 && pressed_button(&e, g, BTN_PLUS)))
+      settings.alarm_on = !settings.alarm_on;
+    if (pressed_button(&e, g, BTN_BOOT)) {
+      if (field < 0 || field == 2) break;  // no último campo, BOOT salva
+      field++;
+    }
+    settings.alarm_hour = (uint8_t)hour;
+    settings.alarm_minute = (uint8_t)minute;
+  }
+  settings_save();
+  LOGI(TAG, "alarme %02d:%02d %s", settings.alarm_hour, settings.alarm_minute, settings.alarm_on ? "ligado" : "desligado");
+}
+
+static void clock_app(void) {
+  static const char *const DAYS[] = {"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"};
+  static const char *const MONTHS[] = {"janeiro", "fevereiro", "março",    "abril",   "maio",     "junho",
+                                       "julho",   "agosto",    "setembro", "outubro", "novembro", "dezembro"};
+  const char *hint = board()->plus ? "BOOT muda o alarme · PWR volta" : "Toque no alarme · deslize p/ baixo volta";
+  app_buttons_t bs;
+  for (;;) {
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    bool known = tm.tm_year + 1900 >= 2025;
+    char clock[8] = "", date[48] = "", alarm[48];
+    const char *warn = "";
+    if (known) {
+      strftime(clock, sizeof clock, "%H:%M", &tm);
+      snprintf(date, sizeof date, "%s, %d de %s", DAYS[tm.tm_wday], tm.tm_mday, MONTHS[tm.tm_mon]);
+    } else {
+      warn = wifi_status().state == WIFI_CONNECTED ? "Acertando a hora pela internet…"
+                                                   : "Sem hora certa · conecte o Wi-Fi para acertar o relógio";
+    }
+    if (!settings.alarm_on) {
+      snprintf(alarm, sizeof alarm, "Desligado");
+    } else if (known) {
+      int m = alarm_minutes_until(settings.alarm_hour, settings.alarm_minute, &tm);
+      snprintf(alarm, sizeof alarm, "%02d:%02d · em %d h %02d min", settings.alarm_hour, settings.alarm_minute, m / 60,
+               m % 60);
+    } else {
+      snprintf(alarm, sizeof alarm, "%02d:%02d", settings.alarm_hour, settings.alarm_minute);
+    }
+    // Desligado, o Charm não toca: diz o porquê e onde mudar.
+    if (known && settings.alarm_on && settings.power_s && power_get().battery)
+      warn = "Na bateria o Charm desliga sozinho e não toca · Ajustes › Desligar sozinho: Nunca";
+    ui_draw_clock_app(fb, clock, date, alarm, warn, board()->plus ? 0 : -1, hint, &bs);
+    flush_changed(0, screen()->h);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) break;
+      continue;
+    }
+    if (app_back(&e, g)) break;
+    if (tapped(g, &bs) == 0 || pressed_button(&e, g, BTN_BOOT)) alarm_edit();
+  }
+}
+
+// Anotar o tempo do cronômetro na conversa com o agente escolhido. Devolve true se a pessoa foi falar (a resposta
+// chega na tela principal) e o app deve fechar; `note`/`warn`: o que mostrar no cronômetro.
+static bool stopwatch_note(const char *text, char *note, size_t size, bool *warn) {
+  const char *who = agent_count ? agents[current].name : "o agente";
+  if (talk_blocker()) {
+    snprintf(note, size, "%s · o tempo fica aqui", talk_blocker());
+    *warn = true;
+    return false;
+  }
+  if (link_note("cronometro", text)) {
+    LOGI(TAG, "anotado na conversa com %s: %s", who, text);
+    snprintf(note, size, "Anotado na conversa com %s", who);
+    *warn = false;
+    return false;
+  }
+  // Um servidor que ainda não recebe anotações: a pessoa diz o tempo, e a fala vai marcada como do cronômetro.
+  char why[128];
+  snprintf(why, sizeof why, "Este servidor ainda não recebe anotações do Charm. Fale o tempo para %s.", who);
+  const char *hint = has_touch ? "Segure BOOT ou o dedo e fale · deslize p/ baixo volta" : "Segure BOOT e fale · PWR volta";
+  LOGI(TAG, "anotação por voz: o servidor não tem \"note\"");
+  for (;;) {
+    ui_draw_say_instead(fb, "Anotar na conversa", why, text, hint);
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) return false;
+      continue;
+    }
+    if (app_back(&e, g)) return false;
+    if (pressed_button(&e, g, BTN_BOOT) || g == TOUCH_HOLD) {
+      talk_by(g == TOUCH_HOLD, "cronometro");
+      return true;
+    }
+  }
+}
+
+static bool stopwatch_app(void) {
+  char note[96] = "";
+  bool note_warn = false;
+  int focus = 0;
+  app_buttons_t bs;
+  for (;;) {
+    int64_t now = now_ms(), total = stopwatch_total(now);
+    bool idle = !stopwatch.running && total == 0;
+    char elapsed[16], lap_text[3][48];
+    const char *laps[3];
+    format_duration(total, true, elapsed, sizeof elapsed);
+    int shown = stopwatch.laps < 3 ? stopwatch.laps : 3;
+    for (int i = 0; i < shown; i++) {
+      char at[16], split[16];
+      int64_t before = i + 1 < stopwatch.laps && i + 1 < STOPWATCH_LAPS ? stopwatch.lap_at[i + 1] : 0;
+      format_duration(stopwatch.lap_at[i], true, at, sizeof at);
+      format_duration(stopwatch.lap_at[i] - before, true, split, sizeof split);
+      snprintf(lap_text[i], sizeof lap_text[i], "Volta %d · %s · +%s", stopwatch.laps - i, at, split);
+      laps[i] = lap_text[i];
+    }
+    static const char *const IDLE[] = {"Iniciar"}, *const RUNNING[] = {"Pausar", "Volta"},
+                             *const PAUSED[] = {"Continuar", "Zerar", "Anotar na conversa"};
+    const char *const *labels = idle ? IDLE : stopwatch.running ? RUNNING : PAUSED;
+    int count = idle ? 1 : stopwatch.running ? 2 : 3;
+    if (focus >= count) focus = 0;
+    const char *hint = !board()->plus ? "BOOT inicia/pausa · deslize p/ baixo sai"
+                       : idle              ? "BOOT inicia · PWR sai"
+                       : stopwatch.running ? "BOOT pausa · PLUS marca · PWR sai"
+                                           : "PLUS escolhe · BOOT ok · PWR sai";
+    ui_draw_stopwatch(fb, elapsed, laps, shown, labels, count, board()->plus && !stopwatch.running ? focus : -1, note,
+                      note_warn, hint, &bs);
+    flush_changed(0, screen()->h);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, stopwatch.running ? 100 : 1000)) {
+      if (!stopwatch.running && screen_idle()) return false;
+      if (stopwatch.running) last_activity = now_ms();  // contando, a tela fica acesa
+      continue;
+    }
+    if (app_back(&e, g)) return false;
+    int action = tapped(g, &bs);
+    if (pressed_button(&e, g, BTN_BOOT)) action = stopwatch.running || !board()->plus ? 0 : focus;
+    if (pressed_button(&e, g, BTN_PLUS)) {
+      if (stopwatch.running) action = 1;
+      else focus = (focus + 1) % count;
+    }
+    if (action < 0) continue;
+    now = now_ms();
+    note[0] = 0;
+    if (action == 0) stopwatch_toggle(now);       // Iniciar, Pausar, Continuar
+    else if (stopwatch.running) stopwatch_lap(now);  // Volta
+    else if (action == 1) stopwatch_reset(), focus = 0;  // Zerar
+    else {                                         // Anotar na conversa
+      char text[160];
+      int n = snprintf(text, sizeof text, "Cronômetro: %s", elapsed);
+      for (int i = 0; i < stopwatch.laps && i < 5 && n < (int)sizeof text; i++) {
+        char at[16];
+        format_duration(stopwatch.lap_at[stopwatch.laps - 1 - i < STOPWATCH_LAPS ? stopwatch.laps - 1 - i : 0], true,
+                        at, sizeof at);
+        n += snprintf(text + n, sizeof text - n, "%s%s", i ? ", " : " · voltas: ", at);
+      }
+      if (stopwatch_note(text, note, sizeof note, &note_warn)) return true;
+    }
+  }
+}
+
+static void timer_app(void) {
+  static const uint16_t STEPS[] = {30, 60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 5400, 7200};
+  const int n_steps = (int)(sizeof STEPS / sizeof *STEPS);
+  countdown.set_s = settings.timer_s ? settings.timer_s : 300;
+  app_buttons_t bs;
+  for (;;) {
+    int64_t now = now_ms(), left = countdown_left(now);
+    bool stopped = !countdown_running() && !countdown_paused();
+    char text[16];
+    format_duration((left + 999) / 1000 * 1000, false, text, sizeof text);
+    int done = stopped ? 0 : (int)(100 - left * 100 / (countdown.set_s * 1000LL));
+    static const char *const STOPPED[] = {"Iniciar"}, *const RUNNING[] = {"Pausar", "Zerar"},
+                             *const PAUSED[] = {"Continuar", "Zerar"};
+    const char *const *labels = stopped ? STOPPED : countdown_running() ? RUNNING : PAUSED;
+    int count = stopped ? 1 : 2;
+    const char *hint = !board()->plus ? (stopped ? "Toque em - e + · BOOT inicia" : "BOOT pausa · deslize p/ baixo volta")
+                       : stopped      ? "PLUS muda · BOOT inicia · PWR sai"
+                                      : "BOOT pausa · PLUS zera · PWR sai";
+    ui_draw_timer(fb, text, done, stopped, labels, count, -1, hint, &bs);
+    flush_changed(0, screen()->h);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, countdown_running() ? 250 : 1000)) {
+      if (countdown_running()) last_activity = now_ms();  // contando, a tela fica acesa (fora dela, toca do mesmo jeito)
+      else if (screen_idle()) break;
+      continue;
+    }
+    if (app_back(&e, g)) break;
+    int action = tapped(g, &bs), adjust = 0;
+    if (g == TOUCH_TAP && stopped) {
+      int x, y;
+      touch_where(&x, &y);
+      adjust = ui_timer_adjust_hit(x, y);
+    }
+    if (pressed_button(&e, g, BTN_BOOT)) action = 0;
+    if (pressed_button(&e, g, BTN_PLUS)) {
+      if (stopped) adjust = 1;
+      else action = 1;
+    }
+    if (adjust) {
+      int i = 0;
+      while (i < n_steps - 1 && STEPS[i] < countdown.set_s) i++;
+      i = adjust > 0 ? (i + 1) % n_steps : (i + n_steps - 1) % n_steps;
+      countdown.set_s = STEPS[i];
+      settings.timer_s = STEPS[i];
+      continue;
+    }
+    if (action == 0) {
+      if (stopped) settings_save();  // o tempo escolhido fica para a próxima vez
+      countdown_toggle(now_ms());
+      LOGI(TAG, "temporizador %s (%d s)", countdown_running() ? "contando" : "pausado", countdown.set_s);
+    } else if (action == 1) {
+      countdown_stop();
+      LOGI(TAG, "temporizador zerado");
+    }
+  }
+}
+
+// Calorias: a pessoa diz o que comeu e a fala vai ao agente escolhido marcada como do app; a resposta (a soma do dia)
+// chega na tela principal, como qualquer outra. true: foi falar (o menu fecha).
+static bool calories_app(void) {
+  const char *hint = board()->pwr ? "PWR volta" : "Deslize p/ baixo volta";
+  for (;;) {
+    const agent_t *a = agent_count ? &agents[current] : NULL;
+    ui_draw_calories(fb, a, a ? a->name : "o agente", talk_blocker() ? talk_blocker() : "", hint);
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) return false;
+      continue;
+    }
+    if (app_back(&e, g)) return false;
+    if (pressed_button(&e, g, BTN_BOOT) || g == TOUCH_HOLD) {
+      if (talk_blocker()) continue;  // o motivo já está na tela
+      talk_by(g == TOUCH_HOLD, "calorias");
+      return true;
+    }
+  }
+}
+
 // ---- Menu de ícones ----
 // Uma grade de toque com o que o Charm faz além de conversar. Toque: um ícone abre, deslizar para os lados troca a
 // página, para baixo volta. Botões (onde há PLUS): PLUS passa ao próximo ícone, BOOT abre, PWR volta; sem PLUS, BOOT
@@ -1916,8 +2282,6 @@ static bool back_input(const button_event_t *e, touch_gesture_t g) {
   if (g == TOUCH_DOWN || g == TOUCH_RIGHT) return true;
   return g == TOUCH_NONE && e->pressed && (e->button == BTN_PWR || e->button == BTN_BOOT);
 }
-
-static bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
 
 static const char *back_hint(void) {
   return board()->pwr ? "PWR volta" : "Deslize p/ baixo volta";
@@ -2044,11 +2408,20 @@ static void launcher_states(icon_state_t *st) {
   st[ICON_BATTERY].alert = p.battery && !p.usb && p.percent <= 20;
   st[ICON_VOLUME].level = settings.volume;
   st[ICON_UPDATE].badge = update_pending() != NULL;
+  st[ICON_CLOCK].badge = settings.alarm_on;  // o ponto: alarme marcado, contando
+  st[ICON_STOPWATCH].badge = stopwatch.running;
+  st[ICON_TIMER].badge = countdown_running();
 }
 
-static void launcher_open(icon_t id) {
+// Abre o ícone; true se ele levou a pessoa a falar com o agente (o menu fecha, e a resposta chega na tela principal).
+static bool launcher_open(icon_t id) {
   LOGI(TAG, "menu: %s", icon_label(id));
+  bool talked = false;
   switch (id) {
+    case ICON_CLOCK: clock_app(); break;
+    case ICON_STOPWATCH: talked = stopwatch_app(); break;
+    case ICON_TIMER: timer_app(); break;
+    case ICON_CALORIES: talked = calories_app(); break;
     case ICON_WIFI: wifi_menu(); break;
     case ICON_BATTERY: battery_screen(); break;
     case ICON_VOLUME: volume_screen(); break;
@@ -2057,13 +2430,11 @@ static void launcher_open(icon_t id) {
     case ICON_SETTINGS: open_settings(); break;
     case ICON_ABOUT: about_screen(); break;
     default:
-      ui_draw_message(fb, icon_label(id), "Chega numa próxima versão");
-      display_flush(fb);
-      os_delay_ms(1500);
       break;
   }
   touch_set_hold_ms(700);
   last_activity = now_ms();
+  return talked;
 }
 
 static void launcher(void) {
@@ -2092,13 +2463,14 @@ static void launcher(void) {
       int x, y;
       touch_where(&x, &y);
       int id = launcher_hit(page, x, y);
-      if (id >= 0) launcher_open((icon_t)id);
+      if (id >= 0 && launcher_open((icon_t)id)) break;  // foi falar: a resposta chega na tela principal
     } else if (pressed && e.button == BTN_PLUS) {
       focus = (focus + 1) % ICON_COUNT;
       page = focus / plan.per_page;
     } else if (pressed && e.button == BTN_BOOT) {
-      if (focus >= 0) launcher_open((icon_t)focus);
-      else page = (page + 1) % plan.pages;  // sem PLUS, o BOOT passa a página
+      if (focus >= 0) {
+        if (launcher_open((icon_t)focus)) break;
+      } else page = (page + 1) % plan.pages;  // sem PLUS, o BOOT passa a página
     }
   }
   LOGI(TAG, "menu de ícones fechado");
@@ -2254,6 +2626,10 @@ void app_run(void) {
       if (screen_on && agent_count && states[current].work_live) show_home();
     }
 
+    if (!got && clocks_tick()) {  // o alarme ou o temporizador tocou: volta ao que estava na tela
+      redraw();
+      continue;
+    }
     if (plus_down >= 0 && !finding && t - plus_down >= LONG_PRESS_MS) {
       plus_down = -1;
       if (reply_open) close_reply();
@@ -2341,7 +2717,7 @@ void app_run(void) {
         continue;
       }
       if (!reply_open && g == TOUCH_HOLD && settings.touch_talk && agent_count) {
-        talk_by(true);  // segurar o dedo no agente: fala enquanto segura
+        talk_by(true, NULL);  // segurar o dedo no agente: fala enquanto segura
         last_activity = now_ms();
         continue;
       }

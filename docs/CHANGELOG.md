@@ -41,6 +41,20 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 - As telas do núcleo passam a dividir `core/ui_kit.h` (cores e desenho em unidades).
 - Custo: +8,4 KB de flash; a RAM interna caiu 192 bytes (as linhas da quebra de texto agora são um só buffer).
 
+### Apps do Charm
+
+- **Relógio:** a hora grande em pixel art, a data e o alarme (hora e minuto com − e +, ligar e desligar), que toca de
+  qualquer tela, mesmo com a tela apagada. Sem hora certa, diz para conectar o Wi-Fi; com o "Desligar sozinho"
+  ligado na bateria, avisa que o alarme não tocaria e onde mudar.
+- **Cronômetro:** iniciar, pausar, voltas e "Anotar na conversa": o tempo vai como uma anotação na conversa com o
+  agente escolhido, se o servidor souber (`note`); senão, a tela mostra o texto e pede para falar segurando BOOT.
+- **Temporizador:** de 30 s a 2 h, pausa e zera; toca no fim de qualquer tela e lembra o último tempo.
+- **Calorias:** segurar BOOT (ou o dedo) e dizer o que comeu; a fala vai ao agente marcada com `"app": "calorias"`, e
+  a resposta abre na tela principal.
+- Tocando, a tela acende e para com qualquer toque ou botão; sem ninguém em 1 minuto, para e diz que ninguém parou.
+- No menu, um ponto verde no Relógio (alarme ligado), no Cronômetro e no Temporizador (contando).
+- Custo: +12 KB de flash, +16 bytes de RAM interna (os padrões novos dos Ajustes); o estado dos tempos fica na PSRAM.
+
 ## 0.22.0 · 2026-12-10 · Decisões completas no Charm
 
 O trabalho não para quando a pessoa só está com o Charm: tudo o que um agente espera dela chega à tela, com o que ela

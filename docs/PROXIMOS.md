@@ -49,6 +49,19 @@ dither, mas moderno), para chegar a tudo sem decorar botões.
 
 ## 4. Apps do Charm
 
+**Feito no Charm (Não lançado no [CHANGELOG](CHANGELOG.md)):** Relógio com alarme, Cronômetro, Temporizador e
+Calorias (veja "Os apps" em [ARQUITETURA.md](ARQUITETURA.md)). Falta no servidor (agentes.chat):
+
+- Anunciar `"note"` em `features` no `ready` e aceitar `{ "type": "note", "agentId", "app", "text" }`: postar o texto
+  como mensagem da pessoa na DM do agente (com `via: Charm` e `meta.app`), e o agente responde como a uma fala. Até
+  lá, o Charm pede para a pessoa falar o tempo.
+- Ler o `"app"` do `talk.start` e passá-lo ao agente como contexto (por exemplo "veio do app Calorias do Charm: some as
+  calorias e guarde o total do dia"), e guardar a soma do dia no servidor, nunca só no aparelho.
+- Lembretes que o agente marca (o agente mandar um alarme ao Charm) pedem um frame novo do servidor; ainda não há.
+- O fuso vem fixo (Brasília); depois, do workspace.
+
+O plano original:
+
 Pequenos apps que só fazem sentido num aparelho de bolso, sempre com um agente junto:
 
 - **Cronômetro com o agente**: contar uma tarefa ou um treino, e o agente anota o tempo na conversa.

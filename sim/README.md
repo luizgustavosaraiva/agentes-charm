@@ -56,6 +56,7 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `find` | "Encontrar dispositivo": o pedido do app acorda a tela e o Charm diz quem procura; toca no volume máximo e alto; para pelo toque, por um botão, pelo Parar do app e (no servidor falso) sozinho no limite, e cada parada chega ao servidor, menos a do app |
 | `talk` | escolhe o agente (`--agent`, padrão Lodi) deslizando, fala `fixtures/pergunta.wav` segurando BOOT, o servidor transcreve, a resposta abre na tela e a fala toca |
 | `swipe-close` | deslizar para baixo fecha a resposta |
+| `apps` | Cronômetro: inicia, pausa e anota o tempo (servidor de teste: o `note` chega e o agente responde; servidor de verdade: a tela pede para falar o tempo); Temporizador de 30 s toca e para pelo toque; Calorias: a fala sai com `"app": "calorias"` e a resposta abre; Relógio: mudar a hora do alarme o liga e guarda |
 | `menu` | deslizar para cima abre o menu de ícones (a grade que coube na tela); abre o Volume pelo toque, volta, passa a página e fecha deslizando para baixo |
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |

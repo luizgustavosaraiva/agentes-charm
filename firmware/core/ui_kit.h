@@ -79,3 +79,9 @@ uint16_t ui_mix(uint32_t a, uint32_t b, int k, int of);
 void ui_round_grad(uint16_t *fb, int x, int y, int w, int h, int r, uint32_t top, uint32_t bottom);
 // O texto sobre um degradê: escuro nas cores claras, branco nas escuras.
 uint16_t ui_on_gradient(uint32_t top, uint32_t bottom);
+
+// Os números grandes (hora, tempos): uma fonte de 5×7 em pixel art, com células de `cell` unidades, centrada em `cx`
+// a partir de `y`, com uma sombra curta. Sabe os algarismos, ':', ',' e '-'. A altura é 7 células.
+void ui_draw_big(uint16_t *fb, int cx, int y, int cell, const char *s, uint16_t color, uint16_t shadow);
+// A largura que ui_draw_big ocupa, em unidades.
+int ui_big_width(const char *s, int cell);

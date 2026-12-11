@@ -32,6 +32,7 @@ BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
 static int agent_count, selected;
 static bool online;
 static bool server_opus;  // o servidor lê a fala em Opus ("listen" no ready)
+BIG_STATIC static char server_features[96];  // o que o servidor sabe além do básico ("features" no ready), separado por espaços
 static os_lock_t send_lock;  // binário de um envio por vez (fala gravada, print da tela)
 static int64_t waiting_since;  // µs; 0: online ou parado
 static char last_error[64];
@@ -280,6 +281,13 @@ static void on_text(const char *s) {
     cJSON *listen = cJSON_GetObjectItemCaseSensitive(o, "listen");
     cJSON *f;
     cJSON_ArrayForEach(f, listen) if (cJSON_IsString(f) && strcmp(f->valuestring, "opus") == 0) server_opus = true;
+    server_features[0] = 0;
+    cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(o, "features")) {
+      if (!cJSON_IsString(f) || strlen(server_features) + strlen(f->valuestring) + 2 > sizeof server_features) continue;
+      strcat(server_features, " ");
+      strcat(server_features, f->valuestring);
+    }
+    if (server_features[0]) LOGI(TAG, "o servidor sabe:%s", server_features);
     online = true;
     waiting_since = 0;
     last_error[0] = 0;
@@ -685,11 +693,12 @@ void link_talk_begin(void) {
   send_json(o);
 }
 
-bool link_talk(const int16_t *pcm, size_t frames) {
+bool link_talk(const int16_t *pcm, size_t frames, const char *app) {
   if (!online) return false;
   os_take(send_lock, OS_FOREVER);
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "talk.start");
+  if (app) cJSON_AddStringToObject(o, "app", app);
   bool opus_up = server_opus && talk_encoder_ready();
   if (opus_up) cJSON_AddStringToObject(o, "format", "opus");
   send_json(o);
@@ -754,6 +763,24 @@ void link_update_status(const char *state, const char *text) {
   cJSON_AddStringToObject(o, "state", state);
   cJSON_AddStringToObject(o, "text", text ? text : "");
   send_json(o);
+}
+
+bool link_server_has(const char *feature) {
+  size_t n = strlen(feature);
+  for (const char *at = strstr(server_features, feature); at; at = strstr(at + 1, feature))
+    if (at[-1] == ' ' && (at[n] == ' ' || at[n] == 0)) return true;  // a palavra inteira (sempre há um espaço antes)
+  return false;
+}
+
+bool link_note(const char *app, const char *text) {
+  if (!online || !link_server_has("note") || selected < 0 || selected >= agent_count) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "note");
+  cJSON_AddStringToObject(o, "agentId", agents[selected].id);
+  cJSON_AddStringToObject(o, "app", app);
+  cJSON_AddStringToObject(o, "text", text);
+  send_json(o);
+  return true;
 }
 
 bool link_find_status(const char *state, const char *by) {

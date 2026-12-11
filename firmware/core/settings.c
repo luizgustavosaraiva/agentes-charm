@@ -20,6 +20,9 @@ settings_t settings = {
     .power_save = 1,
     .touch_talk = 0,
     .speak = 1,
+    .alarm_hour = 7,
+    .alarm_minute = 0,
+    .timer_s = 5 * 60,
 };
 
 static const uint16_t SCREEN_OPTS[] = {15, 30, 60, 120, 300, 0};

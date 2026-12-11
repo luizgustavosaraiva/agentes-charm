@@ -126,3 +126,64 @@ uint16_t ui_on_gradient(uint32_t top, uint32_t bottom) {
   }
   return sum / 1000 > 150 ? rgb565(0x10, 0x16, 0x1d) : rgb565(0xff, 0xff, 0xff);
 }
+
+// Os números grandes: uma fonte de 5×7 em pixel art, para a hora e os tempos dos apps.
+typedef struct {
+  char ch;
+  int w;
+  const char *rows[7];
+} big_glyph_t;
+
+static const big_glyph_t BIG[] = {
+    {'0', 5, {".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."}},
+    {'1', 5, {"..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."}},
+    {'2', 5, {".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"}},
+    {'3', 5, {"####.", "....#", "....#", ".###.", "....#", "....#", "####."}},
+    {'4', 5, {"...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."}},
+    {'5', 5, {"#####", "#....", "####.", "....#", "....#", "#...#", ".###."}},
+    {'6', 5, {"..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."}},
+    {'7', 5, {"#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."}},
+    {'8', 5, {".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."}},
+    {'9', 5, {".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."}},
+    {':', 1, {".", ".", "#", ".", "#", ".", "."}},
+    {',', 2, {"..", "..", "..", "..", ".#", ".#", "#."}},
+    {'-', 3, {"...", "...", "...", "###", "...", "...", "..."}},
+};
+
+static const big_glyph_t *big_glyph(char c) {
+  for (size_t i = 0; i < sizeof BIG / sizeof *BIG; i++)
+    if (BIG[i].ch == c) return &BIG[i];
+  return NULL;
+}
+
+int ui_big_width(const char *s, int cell) {
+  int w = 0;
+  for (; *s; s++) {
+    const big_glyph_t *g = big_glyph(*s);
+    if (g) w += (g->w + 1) * cell;
+  }
+  return w > 0 ? w - cell : 0;
+}
+
+void ui_draw_big(uint16_t *fb, int cx, int y, int cell, const char *s, uint16_t color, uint16_t shadow) {
+  // Em pixels, com um número inteiro de pixels por célula: pixel art não se estica torta.
+  int px = su(cell) > 0 ? su(cell) : 1;
+  int width = 0;
+  for (const char *c = s; *c; c++) {
+    const big_glyph_t *g = big_glyph(*c);
+    if (g) width += (g->w + 1) * px;
+  }
+  width -= px;
+  int x = sx(cx) - width / 2, top = sy(y), off = px / 3 > 0 ? px / 3 : 1;
+  for (; *s; s++) {
+    const big_glyph_t *g = big_glyph(*s);
+    if (!g) continue;
+    for (int pass = 0; pass < 2; pass++)  // a sombra, um terço de célula abaixo e à direita; depois o número
+      for (int r = 0; r < 7; r++)
+        for (int c = 0; c < g->w; c++)
+          if (g->rows[r][c] == '#')
+            fill_rect(fb, x + c * px + (pass ? 0 : off), top + r * px + (pass ? 0 : off), px, px,
+                      pass ? color : shadow);
+    x += (g->w + 1) * px;
+  }
+}

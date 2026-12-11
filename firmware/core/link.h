@@ -104,8 +104,17 @@ void link_select(int index);
 // Avisa que a pessoa começou a falar: o servidor já prepara o agente que vai responder (um servidor antigo ignora).
 void link_talk_begin(void);
 
-// Manda uma fala gravada (mono 16 kHz) ao agente escolhido.
-bool link_talk(const int16_t *pcm, size_t frames);
+// Manda uma fala gravada (mono 16 kHz) ao agente escolhido. `app`: o app do Charm de onde ela veio ("calorias",
+// "cronometro"), para o servidor dar contexto ao agente; NULL na conversa comum. Um servidor que não conhece o campo
+// manda a fala como sempre.
+bool link_talk(const int16_t *pcm, size_t frames, const char *app);
+
+// Se o servidor disse no `ready` que sabe `feature` (em `features`; um servidor antigo não diz nada).
+bool link_server_has(const char *feature);
+
+// Uma anotação de um app do Charm na conversa com o agente escolhido, como uma mensagem escrita (`text`), para ele
+// guardar e responder. Só com um servidor que tem "note"; false sem conexão ou sem isso.
+bool link_note(const char *app, const char *text);
 
 // Falar as respostas (true) ou só mostrar o texto: vale já e nas próximas conexões.
 void link_set_speak(bool speak);

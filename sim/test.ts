@@ -423,6 +423,131 @@ try {
     return `${cols}×${rows} por página, ${pages} páginas; abriu o Volume, voltou e fechou`;
   });
 
+  await step("apps", async () => {
+    // Os apps do menu de ícones. O cronômetro conta, pausa e anota o tempo na conversa (com um servidor que sabe
+    // "note"; senão, a tela pede para falar o tempo); o temporizador toca no fim; as calorias vão ao agente pela fala
+    // marcada com o app. Os toques são nos botões que cada tela desenha (ui_apps.c), em unidades.
+    const openMenu = async () => {
+      const since = Date.now();
+      await swipe(120, 200, 120, 40, 300);
+      const opened = await until("o menu abrir", 5000, async () =>
+        (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones aberto")),
+      );
+      const [, cols, rows] = opened.text.match(/(\d+)×(\d+) por página/)!.map(Number);
+      await sleep(300);
+      return { cols, rows };
+    };
+    const openApp = async (id: number, name: string) => {
+      const { cols, rows } = await openMenu();
+      const slot = id % (cols * rows), w = 240 / cols, h = Math.floor(190 / rows);
+      const x = Math.floor((slot % cols) * w + w / 2), y = 26 + Math.floor(slot / cols) * h + Math.floor(h / 2);
+      const since = Date.now();
+      await swipe(x, y, x, y, 60);
+      await until(`abrir ${name}`, 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes(`menu: ${name}`)));
+      await sleep(400);
+    };
+    const tap = (x: number, y: number) => swipe(x, y, x, y, 60);
+    const back = async () => {
+      await swipe(120, 60, 120, 210, 300);
+      await sleep(300);
+    };
+    const closeMenu = async () => {
+      const since = Date.now();
+      await back();
+      await until("o menu fechar", 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones fechado")));
+    };
+
+    // Cronômetro: Iniciar (a fileira de baixo), Pausar (à esquerda), e Anotar na conversa (a fileira de baixo de novo).
+    await openApp(1, "Cronômetro");
+    await tap(120, 189);
+    await sleep(1600);
+    await shot("11-cronometro");
+    await tap(64, 189);
+    await sleep(400);
+    let since = Date.now();
+    await tap(120, 189);
+    let noted: string;
+    if (fake) {
+      const note = await until("a anotação chegar ao servidor", 5000, async () =>
+        (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "note"),
+      );
+      if (note.frame.app !== "cronometro" || !/^Cronômetro: 00:0[1-3],\d$/.test(note.frame.text))
+        throw new Error(`anotação inesperada: ${JSON.stringify(note.frame)}`);
+      noted = `anotou "${note.frame.text}"`;
+    } else {
+      await until("a tela de falar o tempo", 5000, async () =>
+        (await notes()).find((n) => n.at >= since && n.text.includes("anotação por voz")),
+      );
+      noted = "o servidor não sabe \"note\": a tela pede para falar o tempo";
+    }
+    await sleep(400);
+    await shot("11-cronometro-anotado");
+    if (!fake) await back();
+    await back();
+    await closeMenu();
+    if (fake) {
+      // O agente respondeu à anotação: a resposta abre na tela principal, como qualquer outra.
+      await until("a resposta à anotação", 5000, async () =>
+        (await notes()).find((n) => n.at >= since && n.text.includes("resposta aberta")),
+      );
+      await sleep(400);
+      await shot("11-cronometro-resposta");
+      await swipe(120, 60, 120, 210, 300);
+    }
+
+    // Temporizador: − até 30 s (do padrão de 5 min: 3, 2, 1 min, 30 s), Iniciar, e espera tocar.
+    await openApp(2, "Temporizador");
+    for (let i = 0; i < 4; i++) await tap(18, 70);
+    await shot("11-temporizador");
+    await tap(120, 189);
+    const rang = await until("o temporizador tocar", 45000, async () =>
+      (await notes()).find((n) => n.text.includes("tocando: Temporizador")),
+    );
+    await sleep(500);
+    await shot("11-temporizador-tocando");
+    await tap(120, 120);
+    await until("parar", 5000, async () => (await notes()).find((n) => n.at >= rang.at && n.text.includes("Temporizador: parado")));
+    await back();
+    await closeMenu();
+
+    // Calorias: segurar BOOT e falar; a fala vai marcada com o app, e a resposta abre na tela principal.
+    await openApp(3, "Calorias");
+    await shot("11-calorias");
+    since = Date.now();
+    await talk(pergunta);
+    const start = await until("a fala sair marcada", 10000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "talk.start"),
+    );
+    if (start.frame.app !== "calorias") throw new Error(`talk.start sem "app": ${JSON.stringify(start.frame)}`);
+    await until("a resposta abrir", 120000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("resposta aberta")),
+    );
+    await sleep(600);
+    await shot("11-calorias-resposta");
+    await swipe(120, 60, 120, 210, 300);
+
+    // Relógio: a hora e o alarme; tocar no alarme abre a edição, e deslizar para baixo guarda.
+    await openApp(0, "Relógio");
+    await shot("11-relogio");
+    since = Date.now();
+    await tap(120, 150);
+    await sleep(400);
+    await tap(66, 45);  // hora +
+    await shot("11-alarme");
+    await back();
+    const alarm = await until("guardar o alarme", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && /alarme \d\d:\d\d/.test(n.text)),
+    );
+    if (alarm.text.endsWith("desligado")) throw new Error(`mudar a hora devia ligar o alarme: ${alarm.text}`);
+    await tap(120, 150);  // desliga de novo, para não tocar no meio de outro teste
+    await sleep(300);
+    await tap(120, 185);
+    await back();
+    await back();
+    await closeMenu();
+    return `${noted}; temporizador de 30 s tocou e parou pelo toque; calorias com "app"; ${alarm.text.match(/alarme .*/)![0]}`;
+  });
+
   await step("expressions", async () => {
     // As expressões e figurinhas do agente: o que o servidor manda de um agente que fala sem ser pedido. Só no
     // servidor falso, que dispara cada uma; o de verdade manda o `sticker` quando um agente manda uma figurinha.

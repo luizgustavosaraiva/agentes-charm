@@ -1,0 +1,59 @@
+// As telas dos apps do Charm (Relógio, Cronômetro, Temporizador, Calorias) e a do alarme tocando. Desenham o que
+// recebem; a conta fica em timers.c e o que cada toque faz, em app.c. Cada tela devolve os botões que desenhou, para o
+// toque ser conferido no mesmo lugar.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "agent.h"
+#include "icons.h"
+
+#define APP_MAX_BUTTONS 4
+
+// Um botão de tela de app, em unidades. O alvo de toque é maior que o desenho (pelo menos 7 mm de altura).
+typedef struct {
+  int x, y, w, h;
+  int hit_y0, hit_y1;
+  const char *label;
+  bool primary;  // o botão cheio, na cor do app
+} app_button_t;
+
+typedef struct {
+  app_button_t b[APP_MAX_BUTTONS];
+  int count;
+} app_buttons_t;
+
+// O botão no ponto (x, y), ou -1.
+int app_button_hit(const app_buttons_t *bs, int x, int y);
+
+// Relógio: a hora grande (`clock` "14:32", vazio sem hora certa), a data, o cartão do alarme (`alarm`: "07:30 ·
+// ligado" ou "Desligado") e o aviso (`warn`, vazio sem aviso). `focus`: o botão realçado pelos botões físicos, -1.
+void ui_draw_clock_app(uint16_t *fb, const char *clock, const char *date, const char *alarm, const char *warn,
+                       int focus, const char *hint, app_buttons_t *out);
+// Editar o alarme: hora e minuto com − e + acima e abaixo, e ligar ou desligar. `field`: o campo realçado pelos
+// botões físicos (0 hora, 1 minuto, 2 ligado), -1 sem realce. Os botões devolvidos: 0 hora+, 1 hora−, 2 min+,
+// 3 min−; o liga/desliga é ui_alarm_toggle_hit.
+void ui_draw_alarm_edit(uint16_t *fb, int hour, int minute, bool on, int field, const char *hint, app_buttons_t *out);
+bool ui_alarm_toggle_hit(int x, int y);
+
+// Cronômetro: o tempo grande, as últimas voltas e os botões (`labels`, até 3). `note`: a linha de baixo (o que a
+// anotação fez, ou por que não deu, se `warn`).
+void ui_draw_stopwatch(uint16_t *fb, const char *elapsed, const char *const *laps, int lap_count,
+                       const char *const *labels, int label_count, int focus, const char *note, bool warn,
+                       const char *hint, app_buttons_t *out);
+
+// Temporizador: o que falta, uma barra do quanto já passou (`done_pct`), − e + (só parado) e os botões.
+void ui_draw_timer(uint16_t *fb, const char *left, int done_pct, bool adjustable, const char *const *labels,
+                   int label_count, int focus, const char *hint, app_buttons_t *out);
+
+// O − (-1) ou o + (1) do Temporizador no ponto (x, y), ou 0.
+int ui_timer_adjust_hit(int x, int y);
+
+// Calorias: com quem fala (o agente, `who`), como usar e, se não der agora, o motivo (`warn`).
+void ui_draw_calories(uint16_t *fb, const agent_t *agent, const char *who, const char *warn, const char *hint);
+
+// Anotar na conversa sem o servidor saber anotações: o que dizer (`say`) segurando BOOT, e o motivo.
+void ui_draw_say_instead(uint16_t *fb, const char *title, const char *why, const char *say, const char *hint);
+
+// Tocando: o alarme ou o fim do temporizador. `t`: segundos desde o começo (o ícone balança).
+void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *detail, float t);

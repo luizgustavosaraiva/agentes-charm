@@ -12,6 +12,9 @@ typedef struct {
   uint8_t touch_talk;  // segurar o dedo na tela fala (além do BOOT)
   uint8_t speak;       // falar as respostas; sem isso, só o texto na tela
   uint8_t unused_anim;  // era a escolha da animação (0.15.0): fica para não mudar o tamanho do registro na NVS
+  uint8_t alarm_on;     // o alarme do app Relógio
+  uint8_t alarm_hour, alarm_minute;
+  uint16_t timer_s;     // o último tempo do Temporizador
 } settings_t;
 
 typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;

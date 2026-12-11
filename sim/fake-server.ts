@@ -249,6 +249,8 @@ export function startFakeServer(port: number) {
             org: "Workspace de teste",
             agents: FAKE_AGENTS,
             listen: ["opus"],
+            // O que o servidor de verdade ainda não sabe e este já: as anotações dos apps do Charm (`note`).
+            features: ["note"],
           });
         } else if (f.type === "select") ws.data.agentId = f.agentId;
         else if (f.type === "talk.start") ws.data.talkBytes = 0;
@@ -258,6 +260,12 @@ export function startFakeServer(port: number) {
         } else if (f.type === "decide") {
           decides.push(f);
           send(ws, { type: "decided", id: f.id, ok: true, text: "" });
+        } else if (f.type === "note" && f.agentId) {
+          // Uma anotação de um app do Charm (o tempo do cronômetro): entra na conversa como uma mensagem escrita, e o
+          // agente responde a ela como a qualquer outra.
+          send(ws, { type: "sent", agentId: f.agentId });
+          send(ws, { type: "reply", agentId: f.agentId, kind: "reply", text: `Anotei: ${f.text}`, audio: 0, rate: 16000 });
+          send(ws, { type: "reply.end", agentId: f.agentId });
         } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
         else if (f.type === "ping") send(ws, { type: "pong" });
       },
