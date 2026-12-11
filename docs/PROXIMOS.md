@@ -45,3 +45,6 @@ Pequenos apps que só fazem sentido num aparelho de bolso, sempre com um agente 
 
 Cada app é uma tela do núcleo que conversa com o agente pelo mesmo socket; o que precisa de memória longa fica no
 servidor, nunca só no aparelho.
+
+Antes de começar cada item, consultar [`REFERENCIAS.md`](REFERENCIAS.md): o Muse Gadget SDK e o Hermes Gadget SDK
+já resolvem parte dessas dúvidas (pinagem, telas redondas, escala, animação).

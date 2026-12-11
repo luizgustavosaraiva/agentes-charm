@@ -16,6 +16,7 @@ responde é o servidor agentes.chat (o seu, se você hospeda o seu).
   [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Decisões no Charm** (aprovar, criar agentes, escolher) e o que só se resolve no app: [`docs/DECISOES.md`](docs/DECISOES.md).
 - **O que vem a seguir** (animação, telas redondas, menu de ícones, apps): [`docs/PROXIMOS.md`](docs/PROXIMOS.md).
+- **Referências para estudar** (Hermes Gadget SDK, Muse Gadget SDK): [`docs/REFERENCIAS.md`](docs/REFERENCIAS.md).
 - **O avatar** do Charm, em SVG e PNG: [`brand/`](brand/README.md).
 - O que mudou em cada versão: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
