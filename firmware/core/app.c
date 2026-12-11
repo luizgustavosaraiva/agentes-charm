@@ -123,6 +123,8 @@ typedef struct {
   int pages;          // as páginas do `body` na tela
   int page, seen;     // a página aberta e a última que a pessoa já viu (o aceitar espera a última)
   int selected;       // a opção realçada
+  int step;           // respostas rápidas: a pergunta na tela (== x.step_count: a conferência)
+  int picks[LINK_DEC_STEPS];  // ... e o que foi escolhido em cada uma (-1: ainda não)
 } decision_t;
 BIG_STATIC static decision_t decisions[DECISIONS];
 static int decision_count;
@@ -269,11 +271,32 @@ static void decision_view(const decision_t *d, const agent_t *who, ui_decision_t
                        .status = dec_status, .warn = dec_warn};
 }
 
+// Uma resposta rápida: várias perguntas de escolha, respondidas uma depois da outra e mandadas juntas no fim.
+static bool is_quick(const decision_t *d) { return d->x.step_count > 0; }
+
+static void quick_view(const decision_t *d, const agent_t *who, ui_quick_t *q) {
+  *q = (ui_quick_t){.who = who, .title = d->title, .x = &d->x, .step = d->step, .picks = d->picks,
+                    .selected = d->selected, .status = dec_status, .warn = dec_warn};
+}
+
+// Diz no registro que um pedido abriu na tela (as respostas rápidas com o número de perguntas).
+static void decision_opened(int i) {
+  const decision_t *d = &decisions[i];
+  if (is_quick(d)) LOGI(TAG, "respostas rápidas: %s (%d perguntas)", d->title, d->x.step_count);
+}
+
 static void show_decision(void) {
   if (finding) return show_find();  // quem procura o Charm vem antes de tudo
   const decision_t *d = &decisions[dec_open];
   int i = link_agent_index(d->agent);
   update_status();
+  if (is_quick(d)) {
+    ui_quick_t q;
+    quick_view(d, i >= 0 ? &agents[i] : &PLACEHOLDER, &q);
+    ui_draw_quick(fb, &q);
+    display_flush(fb);
+    return;
+  }
   ui_decision_t v;
   decision_view(d, i >= 0 ? &agents[i] : &PLACEHOLDER, &v);
   ui_draw_decision(fb, &v);
@@ -622,7 +645,13 @@ static void close_reply(void) {
   link_event_free(&reply_now);
   reply_open = false;
   last_activity = now_ms();
-  if (!reply_queued && dec_open < 0 && decision_count) dec_open = decision_count - 1;  // o pedido que esperava
+  if (!reply_queued && dec_open < 0 && decision_count) {  // o pedido que esperava, sem o status de outro
+    dec_open = decision_count - 1;
+    dec_status[0] = 0;
+    dec_warn = false;
+    dec_sent_at = 0;
+    decision_opened(dec_open);
+  }
   if (reply_queued) open_next_reply();
   else show_home();
 }
@@ -630,6 +659,7 @@ static void close_reply(void) {
 
 static void open_decision(int i) {
   dec_open = i;
+  decision_opened(i);
   dec_status[0] = 0;
   dec_warn = false;
   dec_sent_at = 0;
@@ -707,10 +737,88 @@ static void decision_touched(ui_decision_hit_t hit, int option) {
   }
 }
 
+// Respostas rápidas: escolhe a opção `option` da pergunta na tela e passa à próxima (ou à conferência).
+static void quick_pick(int option) {
+  decision_t *d = &decisions[dec_open];
+  if (dec_sent_at || d->step >= d->x.step_count) return;
+  d->picks[d->step++] = option;
+  d->selected = d->step < d->x.step_count && d->picks[d->step] >= 0 ? d->picks[d->step] : 0;
+  dec_status[0] = 0;
+  dec_warn = false;
+  show_decision();
+}
+
+// Volta uma pergunta (na primeira, fecha: o pedido segue esperando, e tocar no agente abre de novo).
+static void quick_back(void) {
+  decision_t *d = &decisions[dec_open];
+  if (dec_sent_at) return;
+  if (d->step == 0) return close_decision();
+  d->step--;
+  d->selected = d->picks[d->step] >= 0 ? d->picks[d->step] : 0;
+  dec_status[0] = 0;
+  dec_warn = false;
+  show_decision();
+}
+
+// Da conferência, de volta à primeira pergunta (o que já foi escolhido fica realçado).
+static void quick_redo(void) {
+  decision_t *d = &decisions[dec_open];
+  if (dec_sent_at) return;
+  d->step = 0;
+  d->selected = d->picks[0] >= 0 ? d->picks[0] : 0;
+  dec_status[0] = 0;
+  dec_warn = false;
+  show_decision();
+}
+
+// Manda todas as respostas de uma vez; o servidor confere e responde (LINK_DECIDED).
+static void quick_send(void) {
+  decision_t *d = &decisions[dec_open];
+  if (dec_sent_at || d->step < d->x.step_count) return;
+  if (!link_online()) {
+    strlcpy(dec_status, "Sem conexão · tente de novo", sizeof dec_status);
+    dec_warn = true;
+  } else {
+    link_decide_steps(d->id, d->picks, d->x.step_count);
+    cue(SND_APPROVED);
+    strlcpy(dec_status, "Enviando as respostas…", sizeof dec_status);
+    dec_warn = false;
+    dec_sent_at = now_ms();
+  }
+  show_decision();
+}
+
+// O toque numa resposta rápida: a opção, Enviar ou Refazer; segurar fala (se "Segurar tela fala"); deslizar para
+// baixo volta uma pergunta.
+static void decision_talk(bool by_touch);
+static void quick_touched(touch_gesture_t g, int tx, int ty) {
+  const decision_t *d = &decisions[dec_open];
+  int agent_at = link_agent_index(d->agent), option = 0;
+  ui_quick_t q;
+  quick_view(d, agent_at >= 0 ? &agents[agent_at] : &PLACEHOLDER, &q);
+  ui_quick_hit_t hit = ui_quick_hit(&q, tx, ty, &option);
+  if (g == TOUCH_TAP || g == TOUCH_DOUBLE) {
+    if (hit == QUICK_HIT_OPTION) quick_pick(option);
+    else if (hit == QUICK_HIT_SEND) quick_send();
+    else if (hit == QUICK_HIT_REDO) quick_redo();
+  } else if (g == TOUCH_HOLD && hit == QUICK_HIT_NONE && settings.touch_talk) {
+    decision_talk(true);
+  } else if (g == TOUCH_DOWN) {
+    quick_back();
+  }
+}
+
 // BOOT, um aperto curto: confirma o que está na tela (a opção realçada, "Entendi", recusar, aceitar). Com o texto por
 // ler, avança a página.
 static void decision_boot(void) {
   decision_t *d = &decisions[dec_open];
+  if (is_quick(d)) {
+    if (d->step >= d->x.step_count) return quick_send();
+    if (board()->plus) return quick_pick(d->selected);
+    strlcpy(dec_status, "Toque na opção que quer", sizeof dec_status);  // sem PLUS, a opção é pelo toque
+    dec_warn = false;
+    return show_decision();
+  }
   if (d->x.option_count >= 2) {
     if (board()->plus) {
       decision_send(LINK_ANSWER_CHOICE, d->selected);
@@ -733,6 +841,12 @@ static void decision_boot(void) {
 // PLUS: troca a opção; nos outros pedidos, recusa.
 static void decision_plus(void) {
   decision_t *d = &decisions[dec_open];
+  if (is_quick(d)) {
+    if (d->step >= d->x.step_count) return quick_redo();
+    d->selected = (d->selected + 1) % d->x.steps[d->step].option_count;
+    dec_status[0] = 0;
+    return show_decision();
+  }
   if (d->x.option_count >= 2) {
     d->selected = (d->selected + 1) % d->x.option_count;
     dec_status[0] = 0;
@@ -1483,7 +1597,8 @@ static void handle_link(link_event_t *e) {
         e->reply.text = NULL;
         memset(&d->x, 0, sizeof d->x);
         if (e->dec) d->x = *e->dec;
-        d->page = d->seen = d->selected = 0;
+        d->page = d->seen = d->selected = d->step = 0;
+        for (int k = 0; k < LINK_DEC_STEPS; k++) d->picks[k] = -1;
         ui_decision_t v;
         decision_view(d, &PLACEHOLDER, &v);
         d->pages = ui_decision_pages(&v);
@@ -2110,8 +2225,10 @@ static bool stopwatch_note(const char *text, char *note, size_t size, bool *warn
     return false;
   }
   if (link_note("cronometro", text)) {
-    LOGI(TAG, "anotado na conversa com %s: %s", who, text);
-    snprintf(note, size, "Anotado na conversa com %s", who);
+    // Ainda não está na conversa: o servidor confirma (ou diz por que não deu) e isso aparece na tela principal, junto
+    // com a resposta do agente.
+    LOGI(TAG, "anotação enviada para %s: %s", who, text);
+    snprintf(note, size, "Enviado a %s · veja na tela principal", who);
     *warn = false;
     return false;
   }
@@ -2713,6 +2830,10 @@ void app_run(void) {
         // O toque vale onde caiu: o texto paginado avança, os botões respondem (recusa à esquerda, aceita à direita, ou
         // a opção tocada). Segurar fora dos botões fala (se "Segurar tela fala"). Só um gesto termina a volta: sem
         // toque, os botões (BOOT, PLUS, PWR) seguem sendo lidos abaixo.
+        if (is_quick(&decisions[dec_open])) {
+          quick_touched(g, tx, ty);
+          continue;
+        }
         ui_decision_t v;
         const decision_t *d = &decisions[dec_open];
         int agent_at = link_agent_index(d->agent), option = 0;
@@ -2828,6 +2949,7 @@ void app_run(void) {
         pwr_shown = -1;
         if (held) redraw();
         else if (reply_open) close_reply();
+        else if (dec_open >= 0 && is_quick(&decisions[dec_open])) quick_back();  // uma pergunta para trás
         else if (dec_open >= 0) close_decision();  // fica esperando: tocar no agente abre de novo
         else set_screen(false);
       }

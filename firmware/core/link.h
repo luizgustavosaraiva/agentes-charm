@@ -39,6 +39,13 @@ typedef enum {
 #define LINK_DEC_LINES 4
 #define LINK_DEC_OPTIONS 4
 #define LINK_DEC_BODY 1536
+#define LINK_DEC_STEPS 5
+// Uma pergunta das respostas rápidas: o texto e as suas 2 a 4 opções.
+typedef struct {
+  char title[200];
+  char options[LINK_DEC_OPTIONS][40];
+  int option_count;
+} link_dec_step_t;
 typedef enum {
   LINK_DEC_DECIDE,       // aceitar ou recusar aqui
   LINK_DEC_REFUSE_ONLY,  // só recusar aqui: aceitar é no app
@@ -57,6 +64,10 @@ typedef struct {
   int option_count;         // 0 ou 2..4: com opções, a resposta é uma delas
   int64_t expires_at;       // segundos desde 1970; 0 = sem prazo
   char body[LINK_DEC_BODY]; // o conteúdo literal (comando, e-mail…)
+  // Respostas rápidas ("steps", só para quem anuncia "steps" no hello): perguntas respondidas uma depois da outra,
+  // mandadas juntas no fim com link_decide_steps. 0: não é uma resposta rápida.
+  link_dec_step_t steps[LINK_DEC_STEPS];
+  int step_count;
 } link_decision_t;
 
 typedef struct {
@@ -129,6 +140,9 @@ int link_drops(void);
 typedef enum { LINK_ANSWER_YES, LINK_ANSWER_NO, LINK_ANSWER_CHOICE, LINK_ANSWER_SEEN } link_answer_t;
 // Responde um pedido (LINK_DECISION); o resultado volta como LINK_DECIDED. `choice` só vale em LINK_ANSWER_CHOICE.
 void link_decide(const char *id, link_answer_t answer, int choice);
+// Responde uma resposta rápida: a opção escolhida em cada uma das `count` perguntas, de uma vez (o servidor confere
+// e responde com LINK_DECIDED).
+void link_decide_steps(const char *id, const int *picks, int count);
 // Diz ao app como vai a atualização pedida por ele: `state` "installing", "failed" ou "busy"; `text` o motivo.
 void link_update_status(const char *state, const char *text);
 // Diz ao app como vai o Encontrar dispositivo: `state` "ringing" (começou a tocar) ou "stopped" (`by`: "touch",

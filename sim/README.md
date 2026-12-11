@@ -58,6 +58,8 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `swipe-close` | deslizar para baixo fecha a resposta |
 | `apps` | Cronômetro: inicia, pausa e anota o tempo (servidor de teste: o `note` chega e o agente responde; servidor de verdade: a tela pede para falar o tempo); Temporizador de 30 s toca e para pelo toque; Calorias: a fala sai com `"app": "calorias"` e a resposta abre; Relógio: mudar a hora do alarme o liga e guarda |
 | `menu` | deslizar para cima abre o menu de ícones (a grade que coube na tela); abre o Volume pelo toque, volta, passa a página e fecha deslizando para baixo |
+| `note` | (servidor falso) uma anotação do Cronômetro que o servidor recusa: a tela de falha do agente ("Não anotei") mostra o motivo inteiro |
+| `quick` | (servidor falso) respostas rápidas de 3 perguntas: troca e escolhe (PLUS e BOOT, ou o toque), volta uma pergunta, confere, refaz e envia; as respostas chegam juntas (`choices: [1, 2, 0]`) |
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
 | `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, som); confere a linha `AUTOTESTE` sem nenhuma falha |

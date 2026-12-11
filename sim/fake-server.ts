@@ -9,7 +9,9 @@
 // POST /_fake/done {agentId} (o agente trabalha e termina, sem ninguém olhando),
 // POST /_fake/ask {agentId, decision} (pergunta com voz, ou um pedido de aprovação),
 // POST /_fake/decision {frame} (um frame `decision` qualquer do contrato decisions2; `id` e `agentId` têm padrão),
-// POST /_fake/find {who, seconds} e /_fake/find-stop (Encontrar dispositivo, como o app), GET /_fake/state.
+// POST /_fake/find {who, seconds} e /_fake/find-stop (Encontrar dispositivo, como o app),
+// POST /_fake/note-refuse {message} (a próxima anotação volta recusada com esse motivo, como o servidor de verdade
+// recusa uma), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -53,6 +55,8 @@ export function startFakeServer(port: number) {
   const finds: { state: string; by?: string }[] = [];
   // Os `decide` que o Charm mandou (a resposta a um pedido), do mais antigo ao mais novo.
   const decides: Record<string, unknown>[] = [];
+  // O motivo com que a próxima anotação (`note`) é recusada, ou nada.
+  let noteRefusal: string | null = null;
 
   const send = (ws: Socket, frame: Record<string, unknown>) => ws.send(JSON.stringify(frame));
   const tokenOf = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
@@ -217,6 +221,11 @@ export function startFakeServer(port: number) {
           for (const ws of sockets) send(ws, { type: "find.stop" });
           return Response.json({ ok: true, sockets: sockets.size });
         }
+        case "POST /_fake/note-refuse": {
+          const { message } = (await req.json().catch(() => ({}))) as { message?: string };
+          noteRefusal = message ?? "Não deu para anotar agora.";
+          return Response.json({ ok: true });
+        }
         case "GET /_fake/state":
           return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size, features, finds, decides });
       }
@@ -249,7 +258,7 @@ export function startFakeServer(port: number) {
             org: "Workspace de teste",
             agents: FAKE_AGENTS,
             listen: ["opus"],
-            // O que o servidor de verdade ainda não sabe e este já: as anotações dos apps do Charm (`note`).
+            // Como o servidor de verdade: as anotações dos apps do Charm (`note`).
             features: ["note"],
           });
         } else if (f.type === "select") ws.data.agentId = f.agentId;
@@ -260,6 +269,11 @@ export function startFakeServer(port: number) {
         } else if (f.type === "decide") {
           decides.push(f);
           send(ws, { type: "decided", id: f.id, ok: true, text: "" });
+        } else if (f.type === "note" && f.agentId && noteRefusal) {
+          // Recusada, como o servidor de verdade faz (texto vazio ou longo, sem permissão): na tela de falha do agente,
+          // com o motivo inteiro.
+          send(ws, { type: "failed", agentId: f.agentId, title: "Não anotei", text: noteRefusal, code: "note_refused" });
+          noteRefusal = null;
         } else if (f.type === "note" && f.agentId) {
           // Uma anotação de um app do Charm (o tempo do cronômetro): entra na conversa como uma mensagem escrita, e o
           // agente responde a ela como a qualquer outra.

@@ -423,40 +423,42 @@ try {
     return `${cols}×${rows} por página, ${pages} páginas; abriu o Volume, voltou e fechou`;
   });
 
+  // O menu de ícones e os apps, para os passos que abrem um (os toques são nos botões que cada tela desenha, em
+  // unidades).
+  const openMenu = async () => {
+    const since = Date.now();
+    await swipe(120, 200, 120, 40, 300);
+    const opened = await until("o menu abrir", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones aberto")),
+    );
+    const [, cols, rows] = opened.text.match(/(\d+)×(\d+) por página/)!.map(Number);
+    await sleep(300);
+    return { cols, rows };
+  };
+  const openApp = async (id: number, name: string) => {
+    const { cols, rows } = await openMenu();
+    const slot = id % (cols * rows), w = 240 / cols, h = Math.floor(190 / rows);
+    const x = Math.floor((slot % cols) * w + w / 2), y = 26 + Math.floor(slot / cols) * h + Math.floor(h / 2);
+    const since = Date.now();
+    await swipe(x, y, x, y, 60);
+    await until(`abrir ${name}`, 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes(`menu: ${name}`)));
+    await sleep(400);
+  };
+  const tap = (x: number, y: number) => swipe(x, y, x, y, 60);
+  const back = async () => {
+    await swipe(120, 60, 120, 210, 300);
+    await sleep(300);
+  };
+  const closeMenu = async () => {
+    const since = Date.now();
+    await back();
+    await until("o menu fechar", 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones fechado")));
+  };
+
   await step("apps", async () => {
     // Os apps do menu de ícones. O cronômetro conta, pausa e anota o tempo na conversa (com um servidor que sabe
     // "note"; senão, a tela pede para falar o tempo); o temporizador toca no fim; as calorias vão ao agente pela fala
     // marcada com o app. Os toques são nos botões que cada tela desenha (ui_apps.c), em unidades.
-    const openMenu = async () => {
-      const since = Date.now();
-      await swipe(120, 200, 120, 40, 300);
-      const opened = await until("o menu abrir", 5000, async () =>
-        (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones aberto")),
-      );
-      const [, cols, rows] = opened.text.match(/(\d+)×(\d+) por página/)!.map(Number);
-      await sleep(300);
-      return { cols, rows };
-    };
-    const openApp = async (id: number, name: string) => {
-      const { cols, rows } = await openMenu();
-      const slot = id % (cols * rows), w = 240 / cols, h = Math.floor(190 / rows);
-      const x = Math.floor((slot % cols) * w + w / 2), y = 26 + Math.floor(slot / cols) * h + Math.floor(h / 2);
-      const since = Date.now();
-      await swipe(x, y, x, y, 60);
-      await until(`abrir ${name}`, 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes(`menu: ${name}`)));
-      await sleep(400);
-    };
-    const tap = (x: number, y: number) => swipe(x, y, x, y, 60);
-    const back = async () => {
-      await swipe(120, 60, 120, 210, 300);
-      await sleep(300);
-    };
-    const closeMenu = async () => {
-      const since = Date.now();
-      await back();
-      await until("o menu fechar", 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones fechado")));
-    };
-
     // Cronômetro: Iniciar (a fileira de baixo), Pausar (à esquerda), e Anotar na conversa (a fileira de baixo de novo).
     await openApp(1, "Cronômetro");
     await tap(120, 189);
@@ -906,6 +908,115 @@ try {
     await tap(64, 192);
     await finish("frame antigo", id, { answer: "no" });
     return `${done.length} casos ok (${done.join(", ")}); o longo tinha ${pages} páginas`;
+  });
+
+  await step("note", async () => {
+    // Uma anotação que o servidor recusa: o Charm mostra o motivo inteiro na tela de falha do agente ("Não anotei"), e o
+    // tempo continua no cronômetro.
+    if (!fake) return "só no servidor falso (ele recusa a anotação sob comando)";
+    const why = "Você não pode falar com este agente agora. Veja no app quem fala com ele.";
+    await fetch(`${server}/_fake/note-refuse`, { method: "POST", body: JSON.stringify({ message: why }) });
+    await openApp(1, "Cronômetro");
+    await tap(176, 147);  // Zerar, se ficou pausado de outro passo (zerado, ali não há botão)
+    await sleep(300);
+    await tap(120, 189);  // Iniciar
+    await sleep(1200);
+    await tap(64, 189);  // Pausar
+    await sleep(400);
+    const since = Date.now();
+    await tap(120, 189);  // Anotar na conversa
+    await until("a anotação sair", 5000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "note"),
+    );
+    await sleep(400);
+    await shot("12-anotacao-enviando");
+    // O que o servidor responde aparece na tela principal (onde chegam a resposta e os avisos dele).
+    await back();
+    await closeMenu();
+    await until("a recusa aparecer na tela", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("resposta aberta")),
+    );
+    if (!(await frames()).some((f) => f.at >= since && f.frame.type === "failed" && f.frame.text === why))
+      throw new Error("a recusa não veio como falha do agente");
+    await sleep(400);
+    await shot("12-anotacao-recusada");
+    await swipe(120, 60, 120, 210, 300);  // fecha
+    return "a recusa apareceu inteira na tela de falha do agente";
+  });
+
+  await step("quick", async () => {
+    // Respostas rápidas: três perguntas de escolha, uma por tela, a volta de uma pergunta, a conferência com Refazer e
+    // as respostas indo juntas no fim (`choices`). Os toques são no plano de ui.c (qk_plan), em unidades.
+    if (!fake) return "só no servidor falso (ele manda qualquer frame do contrato)";
+    const get = async () =>
+      (await (await fetch(`${server}/_fake/state`)).json()) as { features: string[]; decides: Record<string, any>[] };
+    if (!(await get()).features.includes("steps"))
+      throw new Error(`o hello não anuncia "steps" (anunciou: ${(await get()).features.join(",")})`);
+    const press = async (button: number) => {
+      await api("/api/button", { button, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button, pressed: false });
+      await sleep(400);
+    };
+    const answered = async (id: string) => (await get()).decides.find((d) => d.id === id);
+    // Nada por cima: uma resposta aberta (de outro passo) fecha, e o pedido abre sozinho na tela.
+    for (let i = 0; i < 3; i++) {
+      await swipe(120, 60, 120, 210, 300);
+      await sleep(300);
+    }
+    const r = (await (
+      await fetch(`${server}/_fake/decision`, {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "question",
+          title: "Visual novo",
+          detail: "",
+          yes: "Enviar",
+          no: "Agora não",
+          steps: [
+            { title: "Qual olhar?", options: ["Redondos", "Pontinhos", "Arregalados", "Felizes"] },
+            { title: "E a cor?", options: ["Azul", "Verde", "Rosa"] },
+            { title: "Com chapéu?", options: ["Sim", "Não"] },
+          ],
+        }),
+      })
+    ).json()) as { id: string };
+    await until("a tela das respostas rápidas abrir", 5000, async () =>
+      (await notes()).find((n) => n.text.includes("respostas rápidas: Visual novo")),
+    );
+    await sleep(400);
+    await shot("13-rapidas-1");
+    // 1ª: "Pontinhos" (a 2ª de 4). Com PLUS, troca e BOOT escolhe; senão, o toque.
+    if (profile.plus) {
+      await press(1);
+      await shot("13-rapidas-1-troca");
+      await press(0);
+    } else {
+      await tap(120, 128);
+    }
+    await shot("13-rapidas-2");
+    // Volta uma pergunta (deslizar para baixo): a escolha de antes vem realçada; escolhe de novo.
+    await swipe(120, 60, 120, 210, 300);
+    await shot("13-rapidas-2-volta");
+    await tap(120, 128);
+    await tap(120, 172);  // 2ª: "Rosa" (a 3ª de 3)
+    await shot("13-rapidas-3");
+    await tap(120, 96);  // 3ª: "Sim"
+    await shot("13-rapidas-4-conferencia");
+    if (await answered(r.id)) throw new Error("o Charm respondeu antes de a pessoa tocar em Enviar");
+    // Refazer volta à primeira, com o que foi escolhido realçado; as mesmas escolhas de novo.
+    await tap(64, 192);
+    await shot("13-rapidas-5-refazer");
+    await tap(120, 128);
+    await tap(120, 172);
+    await tap(120, 96);
+    if (profile.plus) await press(0);
+    else await tap(176, 192);
+    const got = await until("as respostas", 5000, async () => answered(r.id));
+    if (JSON.stringify(got.choices) !== "[1,2,0]") throw new Error(`respostas ${JSON.stringify(got)}, esperava [1,2,0]`);
+    await sleep(400);
+    await shot("13-rapidas-6-enviado");
+    return `respondeu ${JSON.stringify(got.choices)} de uma vez`;
   });
 
   await step("ask", async () => {

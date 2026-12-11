@@ -154,7 +154,8 @@ static bool take_look(const cJSON *o, const char *key, agent_t *out) {
 // Os campos de decisions2 do frame `decision`. NULL se o servidor não mandou nenhum (ou faltou memória: o pedido
 // segue com o básico).
 static link_decision_t *take_decision(const cJSON *o) {
-  static const char *const keys[] = {"mode", "why_app", "risk", "where", "body", "lines", "look", "lookFrom", "options", "expiresAt"};
+  static const char *const keys[] = {"mode",     "why_app", "risk",    "where",     "body", "lines",
+                                     "look",     "lookFrom", "options", "expiresAt", "steps"};
   bool any = false;
   for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) any |= cJSON_GetObjectItemCaseSensitive(o, keys[i]) != NULL;
   if (!any) return NULL;
@@ -201,6 +202,32 @@ static link_decision_t *take_decision(const cJSON *o) {
     if (cJSON_IsString(l) && l->valuestring[0]) copy_utf8(d->options[d->option_count++], sizeof d->options[0], l->valuestring);
   }
   if (d->option_count < 2) d->option_count = 0;  // uma opção só não é uma escolha
+  // Respostas rápidas: cada pergunta com 2 a 4 opções. Uma que não veio assim não é respondida pela metade: o pedido
+  // inteiro vira "só no app", com o motivo.
+  cJSON_ArrayForEach(l, cJSON_GetObjectItemCaseSensitive(o, "steps")) {
+    if (d->step_count == LINK_DEC_STEPS) {
+      d->step_count = -1;
+      break;
+    }
+    link_dec_step_t *st = &d->steps[d->step_count++];
+    const char *title = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(l, "title"));
+    copy_utf8(st->title, sizeof st->title, title ? title : "");
+    const cJSON *opt;
+    cJSON_ArrayForEach(opt, cJSON_GetObjectItemCaseSensitive(l, "options")) {
+      if (st->option_count == LINK_DEC_OPTIONS) break;
+      if (cJSON_IsString(opt) && opt->valuestring[0])
+        copy_utf8(st->options[st->option_count++], sizeof st->options[0], opt->valuestring);
+    }
+    if (!st->title[0] || st->option_count < 2) {
+      d->step_count = -1;
+      break;
+    }
+  }
+  if (d->step_count < 0) {
+    d->step_count = 0;
+    d->mode = LINK_DEC_OPEN_APP;
+    strlcpy(d->why_app, "Perguntas que o Charm não sabe mostrar. Responda no app.", sizeof d->why_app);
+  }
   d->expires_at = iso_epoch(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "expiresAt")));
   return d;
 }
@@ -447,6 +474,7 @@ static void on_event(const ws_event_t *d) {
       cJSON *features = cJSON_AddArrayToObject(o, "features");  // o que este firmware sabe além do básico
       cJSON_AddItemToArray(features, cJSON_CreateString("find"));  // Encontrar dispositivo
       cJSON_AddItemToArray(features, cJSON_CreateString("decisions2"));  // pedidos com corpo, opções, miniatura…
+      cJSON_AddItemToArray(features, cJSON_CreateString("steps"));  // respostas rápidas: várias perguntas em sequência
       send_json(o);
       break;
     }
@@ -781,6 +809,14 @@ bool link_note(const char *app, const char *text) {
   cJSON_AddStringToObject(o, "text", text);
   send_json(o);
   return true;
+}
+
+void link_decide_steps(const char *id, const int *picks, int count) {
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "decide");
+  cJSON_AddStringToObject(o, "id", id);
+  cJSON_AddItemToObject(o, "choices", cJSON_CreateIntArray(picks, count));
+  send_json(o);
 }
 
 bool link_find_status(const char *state, const char *by) {

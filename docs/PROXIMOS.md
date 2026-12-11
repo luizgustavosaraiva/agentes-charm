@@ -60,11 +60,11 @@ dither, mas moderno), para chegar a tudo sem decorar botões.
 **Feito no Charm (Não lançado no [CHANGELOG](CHANGELOG.md)):** Relógio com alarme, Cronômetro, Temporizador e
 Calorias (veja "Os apps" em [ARQUITETURA.md](ARQUITETURA.md)). Falta no servidor (agentes.chat):
 
-- Anunciar `"note"` em `features` no `ready` e aceitar `{ "type": "note", "agentId", "app", "text" }`: postar o texto
-  como mensagem da pessoa na DM do agente (com `via: Charm` e `meta.app`), e o agente responde como a uma fala. Até
-  lá, o Charm pede para a pessoa falar o tempo.
-- Ler o `"app"` do `talk.start` e passá-lo ao agente como contexto (por exemplo "veio do app Calorias do Charm: some as
-  calorias e guarde o total do dia"), e guardar a soma do dia no servidor, nunca só no aparelho.
+- ~~Anunciar `"note"` e aceitar `{ "type": "note", "agentId", "app", "text" }`~~ **feito no servidor (lab):** a anotação
+  entra na DM como mensagem da pessoa "via Charm" (com `meta.via.app`), e uma recusa aparece na tela de falha do
+  agente com o motivo.
+- ~~Ler o `"app"` do `talk.start`~~ **feito no servidor (lab):** o agente lê junto da fala para que serve o app; a soma
+  das calorias do dia fica na página da pessoa no caderno do agente (`notebook_write`), no servidor.
 - Lembretes que o agente marca (o agente mandar um alarme ao Charm) pedem um frame novo do servidor; ainda não há.
 - O fuso vem fixo (Brasília); depois, do workspace.
 
@@ -80,6 +80,12 @@ Cada app é uma tela do núcleo que conversa com o agente pelo mesmo socket; o q
 servidor, nunca só no aparelho.
 
 ## 5. Respostas rápidas de várias etapas
+
+**No forno (Não lançado no [CHANGELOG](CHANGELOG.md)):** a tela própria (uma pergunta por tela, a conferência com
+Refazer e Enviar) no firmware e no servidor do lab, com o protocolo em [DECISOES.md](DECISOES.md#respostas-rápidas).
+Falta: provar na placa e lançar numa versão; uma pergunta com mais de 4 opções (rolagem) continua no app.
+
+O plano original:
 
 Hoje uma pergunta de escolha com mais de 4 opções, ou várias perguntas em sequência, vai para o app ("2 perguntas em
 sequência: responda no app"). A ideia é uma tela própria de respostas rápidas (quick actions): as perguntas uma depois da

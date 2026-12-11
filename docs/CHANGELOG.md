@@ -11,6 +11,23 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ## Não lançado
 
+### Respostas rápidas
+
+- Um cartão de escolha com várias perguntas (até 5, cada uma com 2 a 4 opções) é respondido no Charm: uma pergunta por
+  tela, na cor de quem pergunta, com "Pergunta N de M" e uma barra das etapas, e no fim a conferência (cada pergunta
+  com a escolha) com "Refazer" e "Enviar". As respostas vão juntas, uma vez (`choices`), e chegam ao agente "via
+  Charm". Antes, o Charm só dizia para responder no app.
+- Na Waveshare, PLUS troca a opção, BOOT escolhe e envia, PWR volta uma pergunta; na muma e na redonda, o toque escolhe
+  e deslizar para baixo volta. Segurar BOOT e falar continua levando a fala ao agente.
+- O Charm anuncia `steps` no `hello`; um servidor que não sabe continua mandando o cartão como "abra o app".
+- Corrigido: o pedido que esperava atrás de uma resposta abria com o status do pedido anterior ("Enviando: não…").
+- Cronômetro: depois de "Anotar na conversa", a tela diz "Enviado a <agente> · veja na tela principal" (antes dizia
+  "Anotado" antes de o servidor confirmar); uma anotação recusada mostra o motivo inteiro na tela do agente ("Não
+  anotei"), e a resposta à anotação abre na tela principal. O servidor (lab) já aceita `note` e o `app` da fala.
+- Charm virtual: passos `quick` (respostas rápidas) e `note` (anotação recusada); o servidor falso recusa uma anotação
+  sob comando (`POST /_fake/note-refuse`).
+- Custo: +4,2 KB de flash, +7,3 KB de PSRAM (as perguntas dos 4 pedidos da fila), nada a mais de RAM interna.
+
 ### Agente em camadas
 
 - Na tela principal o agente tem profundidade: flutua devagar sobre uma sombra pontilhada (que encolhe e clareia

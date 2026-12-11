@@ -517,6 +517,27 @@ static const char *dec_hint(const ui_decision_t *d, const dec_plan_t *p) {
   return HINT_DECISION;
 }
 
+// Cabeçalho dos pedidos: o degradê do agente, o rosto num ladrilho escuro (o corpo tem a mesma cor da faixa), o nome
+// e, embaixo, `subtitle` ("Precisa de você") e o selo de risco.
+static void dec_header(uint16_t *fb, const agent_t *who, const char *subtitle, bool risk_high, uint32_t top,
+                       uint32_t bottom) {
+  char line[160];
+  uint16_t on = ui_on_gradient(top, bottom);
+  ui_round_grad(fb, 8, DEC_HDR_Y, 224, DEC_HDR_H, 12, top, bottom);
+  round_rect(fb, 13, DEC_HDR_Y + 4, 32, 32, 9, BG);
+  draw_agent(fb, who, 16, DEC_HDR_Y + 7, 26, NULL);
+  ui_fit(F_BODY, who->name, 232 - 52 - 28, line, sizeof line);
+  draw_text(fb, F_BODY, 52, DEC_HDR_Y + 2, line, on, ALIGN_LEFT);
+  draw_text(fb, F_SMALL, 52, DEC_HDR_Y + 21, subtitle, on, ALIGN_LEFT);
+  if (risk_high) {
+    int w = text_w(F_SMALL, "Risco alto") + 14;
+    // Um selo discreto: fundo vinho e texto vermelho claro (claro de ver, sem gritar).
+    round_rect(fb, 226 - w, DEC_HDR_Y + 21, w, 17, 8, BG);
+    round_rect(fb, 227 - w, DEC_HDR_Y + 22, w - 2, 15, 7, rgb565(0x3a, 0x16, 0x14));
+    draw_text(fb, F_SMALL, 226 - w / 2, DEC_HDR_Y + 21, "Risco alto", rgb565(0xff, 0x8a, 0x78), ALIGN_CENTER);
+  }
+}
+
 void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
   const link_decision_t *x = d->x;
   dec_plan_t p;
@@ -526,22 +547,7 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
   uint32_t top, bottom;
   agent_rgb(d->who, &top, &bottom);
   uint16_t on = ui_on_gradient(top, bottom);
-
-  // Cabeçalho: o degradê do agente, o rosto num ladrilho escuro (o corpo tem a mesma cor da faixa), o nome e, embaixo,
-  // "Precisa de você" e o selo de risco.
-  ui_round_grad(fb, 8, DEC_HDR_Y, 224, DEC_HDR_H, 12, top, bottom);
-  round_rect(fb, 13, DEC_HDR_Y + 4, 32, 32, 9, BG);
-  draw_agent(fb, d->who, 16, DEC_HDR_Y + 7, 26, NULL);
-  ui_fit(F_BODY, d->who->name, 232 - 52 - 28, line, sizeof line);
-  draw_text(fb, F_BODY, 52, DEC_HDR_Y + 2, line, on, ALIGN_LEFT);
-  draw_text(fb, F_SMALL, 52, DEC_HDR_Y + 21, "Precisa de você", on, ALIGN_LEFT);
-  if (x && x->risk_high) {
-    int w = text_w(F_SMALL, "Risco alto") + 14;
-    // Um selo discreto: fundo vinho e texto vermelho claro (claro de ver, sem gritar).
-    round_rect(fb, 226 - w, DEC_HDR_Y + 21, w, 17, 8, BG);
-    round_rect(fb, 227 - w, DEC_HDR_Y + 22, w - 2, 15, 7, rgb565(0x3a, 0x16, 0x14));
-    draw_text(fb, F_SMALL, 226 - w / 2, DEC_HDR_Y + 21, "Risco alto", rgb565(0xff, 0x8a, 0x78), ALIGN_CENTER);
-  }
+  dec_header(fb, d->who, "Precisa de você", x && x->risk_high, top, bottom);
 
   ui_draw_wrapped(fb, F_BODY, 14, p.title_y, DEC_TEXT_W, d->title, INK, p.title_n);
   if (p.where_n) ui_draw_wrapped(fb, F_SMALL, 14, p.where_y, DEC_TEXT_W, x->where, INK, p.where_n);
@@ -668,6 +674,131 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
     draw_text(fb, F_SMALL, 226, 218, line, INK, ALIGN_RIGHT);
   }
   ui_draw_wifi_badge(fb);
+}
+
+// ---- Respostas rápidas ---------------------------------------------------------------------------------------------
+// Várias perguntas de escolha, uma por tela, com o cabeçalho dos pedidos (a cor de quem pergunta). Uma barra em
+// segmentos diz em qual está; a última tela confere o que foi escolhido antes de mandar tudo de uma vez. O plano
+// (qk_plan) serve ao desenho e ao toque, como o dos pedidos.
+
+#define QK_BAR_Y 47    // a barra das etapas, logo abaixo do cabeçalho
+#define QK_TOP 54      // onde começa a pergunta
+#define QK_OPT_MIN 28  // o botão de opção mais baixo que ainda é um alvo bom de toque
+
+typedef struct {
+  bool review;      // a conferência: todas respondidas
+  int title_n;      // linhas da pergunta (ou do título, na conferência)
+  int by, opt_h, n; // as opções: a partir de `by`, `n` botões de `opt_h`
+  int rows_y, row_h, rows;  // a conferência: uma linha por pergunta
+} qk_plan_t;
+
+static void qk_plan(const ui_quick_t *q, qk_plan_t *p) {
+  const link_decision_t *x = q->x;
+  memset(p, 0, sizeof *p);
+  p->review = q->step >= x->step_count;
+  if (p->review) {
+    p->title_n = ui_count_lines(F_BODY, q->title, DEC_TEXT_W, 2);
+    p->rows_y = QK_TOP + p->title_n * lh(F_BODY) + 8;
+    p->row_h = lh(F_SMALL) + 3;
+    p->rows = x->step_count;
+    while (p->rows > 1 && p->rows_y + p->rows * p->row_h > DEC_BLOCK_END) p->rows--;
+    return;
+  }
+  const link_dec_step_t *st = &x->steps[q->step];
+  int n = p->n = st->option_count;
+  // A pergunta toma até 3 linhas enquanto os botões continuam bons de tocar; senão 2 (o resto, com reticências).
+  int lines = ui_count_lines(F_BODY, st->title, DEC_TEXT_W, 3);
+  while (lines > 1 && DEC_OPT_END - (QK_TOP + lines * lh(F_BODY) + 6) < n * QK_OPT_MIN + (n - 1) * 4) lines--;
+  p->title_n = lines;
+  p->by = QK_TOP + lines * lh(F_BODY) + 6;
+  p->opt_h = (DEC_OPT_END - p->by - (n - 1) * 4) / n;
+  if (p->opt_h > 34) p->opt_h = 34;
+}
+
+static const char *qk_hint(const qk_plan_t *p) {
+  bool plus = board()->plus;
+  if (p->review) return plus ? "BOOT envia · PLUS refaz · PWR volta" : "Toque em Enviar · deslize p/ baixo volta";
+  return plus ? "PLUS troca · BOOT escolhe · PWR volta" : "Toque na opção · deslize p/ baixo volta";
+}
+
+void ui_draw_quick(uint16_t *fb, const ui_quick_t *q) {
+  const link_decision_t *x = q->x;
+  qk_plan_t p;
+  qk_plan(q, &p);
+  clear(fb);
+  char line[160];
+  uint32_t top, bottom;
+  agent_rgb(q->who, &top, &bottom);
+  uint16_t on = ui_on_gradient(top, bottom);
+  int n = x->step_count;
+  if (p.review) snprintf(line, sizeof line, "Confira e envie");
+  else snprintf(line, sizeof line, "Pergunta %d de %d", q->step + 1, n);
+  dec_header(fb, q->who, line, x->risk_high, top, bottom);
+
+  // A barra das etapas: as respondidas na cor do agente, a da tela em tinta, as que faltam apagadas.
+  int gap = 4, seg = (216 - (n - 1) * gap) / n;
+  for (int i = 0; i < n; i++) {
+    uint16_t c = i < q->step ? ui_mix(top, bottom, 1, 2) : i == q->step ? INK : LINE;
+    round_rect(fb, 12 + i * (seg + gap), QK_BAR_Y, seg, 3, 1, c);
+  }
+
+  if (p.review) {
+    ui_draw_wrapped(fb, F_BODY, 14, QK_TOP, DEC_TEXT_W, q->title, INK, p.title_n);
+    round_rect(fb, 10, p.rows_y - 4, 220, p.rows * p.row_h + 6, 10, RAISED);
+    for (int i = 0; i < p.rows; i++) {
+      const link_dec_step_t *st = &x->steps[i];
+      int pick = q->picks[i], y = p.rows_y + i * p.row_h;
+      char answer[48], question[160];
+      ui_fit(F_SMALL, pick >= 0 && pick < st->option_count ? st->options[pick] : "—", 112, answer, sizeof answer);
+      int aw = text_w(F_SMALL, answer);
+      char numbered[sizeof st->title + 16];  // número, ". " e a pergunta inteira; o ui_fit corta para a linha
+      snprintf(numbered, sizeof numbered, "%d. %s", i + 1, st->title);
+      ui_fit(F_SMALL, numbered, 212 - 8 - aw - 10, question, sizeof question);
+      draw_text(fb, F_SMALL, 18, y, question, MUTED, ALIGN_LEFT);
+      draw_text(fb, F_SMALL, 222, y, answer, INK, ALIGN_RIGHT);
+    }
+    if (p.rows < n) {  // não coube tudo: diz quantas ficaram de fora (todas vão juntas)
+      snprintf(line, sizeof line, "+%d %s", n - p.rows, n - p.rows == 1 ? "resposta" : "respostas");
+      draw_text(fb, F_SMALL, 222, p.rows_y + p.rows * p.row_h, line, FAINT, ALIGN_RIGHT);
+    }
+    int ty = DEC_BTN_Y + (DEC_BTN_H - lh(F_BODY)) / 2 + 1;
+    round_rect(fb, 12, DEC_BTN_Y, 104, DEC_BTN_H, 10, LINE);
+    draw_text(fb, F_BODY, 64, ty, "Refazer", INK, ALIGN_CENTER);
+    ui_round_grad(fb, 124, DEC_BTN_Y, 104, DEC_BTN_H, 10, top, bottom);
+    draw_text(fb, F_BODY, 176, ty, "Enviar", on, ALIGN_CENTER);
+  } else {
+    const link_dec_step_t *st = &x->steps[q->step];
+    ui_draw_wrapped(fb, F_BODY, 14, QK_TOP, DEC_TEXT_W, st->title, INK, p.title_n);
+    // As opções empilhadas; a realçada (a escolhida antes, ao voltar) leva o degradê do agente.
+    for (int i = 0; i < p.n; i++) {
+      int y = p.by + i * (p.opt_h + 4);
+      if (i == q->selected) ui_round_grad(fb, 12, y, 216, p.opt_h, 10, top, bottom);
+      else round_rect(fb, 12, y, 216, p.opt_h, 10, LINE);
+      ui_fit(F_BODY, st->options[i], 196, line, sizeof line);
+      draw_text(fb, F_BODY, 120, y + (p.opt_h - lh(F_BODY)) / 2 + 1, line, i == q->selected ? on : INK, ALIGN_CENTER);
+    }
+  }
+  bool shown_status = q->status && q->status[0];
+  draw_text(fb, F_SMALL, 120, 218, shown_status ? q->status : qk_hint(&p),
+            shown_status ? (q->warn ? WARN : MUTED) : FAINT, ALIGN_CENTER);
+  ui_draw_wifi_badge(fb);
+}
+
+ui_quick_hit_t ui_quick_hit(const ui_quick_t *q, int x, int y, int *option) {
+  qk_plan_t p;
+  qk_plan(q, &p);
+  if (p.review) {
+    if (y >= DEC_BTN_Y - 4 && y < DEC_BTN_Y + DEC_BTN_H + 6) return x >= 120 ? QUICK_HIT_SEND : QUICK_HIT_REDO;
+    return QUICK_HIT_NONE;
+  }
+  for (int i = 0; i < p.n; i++) {
+    int top = p.by + i * (p.opt_h + 4);
+    if (y >= top - 2 && y < top + p.opt_h + 2) {
+      *option = i;
+      return QUICK_HIT_OPTION;
+    }
+  }
+  return QUICK_HIT_NONE;
 }
 
 // A cor entre o fundo e a do agente: `k` 0..255 (0 = fundo).

@@ -84,6 +84,24 @@ int ui_decision_pages(const ui_decision_t *d);
 typedef enum { DEC_HIT_NONE, DEC_HIT_TEXT, DEC_HIT_NO, DEC_HIT_YES, DEC_HIT_OPTION } ui_decision_hit_t;
 ui_decision_hit_t ui_decision_hit(const ui_decision_t *d, int x, int y, int *option);
 
+// Respostas rápidas: várias perguntas de escolha, uma por tela, e no fim a conferência com "Refazer" e "Enviar".
+// `step` é a pergunta na tela (== x->step_count: a conferência); `picks[i]` o que foi escolhido em cada uma (-1: ainda
+// não); `selected` a opção realçada (a escolhida antes, ao voltar, ou a que o PLUS trocou).
+typedef struct {
+  const agent_t *who;
+  const char *title;  // o título do cartão (na conferência)
+  const link_decision_t *x;
+  int step;
+  const int *picks;
+  int selected;
+  const char *status;  // no lugar da dica ("Enviando…", ou o motivo de não ter dado certo, em `warn`)
+  bool warn;
+} ui_quick_t;
+void ui_draw_quick(uint16_t *fb, const ui_quick_t *q);
+// Onde um toque caiu: numa opção (`option`), em Enviar ou Refazer (na conferência), ou fora.
+typedef enum { QUICK_HIT_NONE, QUICK_HIT_OPTION, QUICK_HIT_SEND, QUICK_HIT_REDO } ui_quick_hit_t;
+ui_quick_hit_t ui_quick_hit(const ui_quick_t *q, int x, int y, int *option);
+
 // Uma linha de dica embaixo da tela (como voltar), por cima do que já está desenhado.
 void ui_draw_hint(uint16_t *fb, const char *hint);
 // Menu de ícones › Volume: o nível (0..100) em degraus e como mudar (`hint`).

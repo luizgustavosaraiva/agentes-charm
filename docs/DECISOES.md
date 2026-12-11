@@ -50,6 +50,7 @@ conversa feita pelo Charm é respondida no Charm.
 | Mudança de configuração | cada linha "de → para"; na aparência, as duas miniaturas, antes → depois | Mudar · Manter |
 | Comando de missão | o comando literal | Rodar · Recusar |
 | Decisão de missão, pergunta, enquete | de 2 a 4 opções, a recomendada indicada | a opção |
+| Várias perguntas de escolha (respostas rápidas) | uma pergunta por tela, de 2 a 4 opções cada, e a conferência no fim | Enviar (todas juntas) · Refazer |
 | Evento da agenda | título, dia, hora, com quem | Confirmar · Dispensar |
 | Publicar um painel | o painel e para quem | Publicar · Manter |
 | Usar um dispositivo, falar com um agente | quem pede e o quê | Uma vez · Não |
@@ -73,6 +74,26 @@ Nunca há "Aprovar sempre" pelo Charm, de nenhum tipo: uma regra permanente se c
 | `waveshare-154` | BOOT ou toque | PLUS | PLUS ou toque | PWR ou deslizar para baixo |
 | `spotpear-154-muma` | toque (BOOT avança a página e aceita) | toque | toque | deslizar para baixo |
 
+## Respostas rápidas
+
+Um cartão de escolha com várias perguntas (de 2 a 5), todas de escolha e cada uma com 2 a 4 opções que cabem na tela,
+é respondido no Charm só com toques: uma pergunta por tela, com "Pergunta N de M" no cabeçalho e uma barra das etapas,
+e no fim a **conferência** (cada pergunta com a escolha) com "Refazer" e "Enviar". Nada vai ao servidor antes do
+"Enviar": as respostas vão juntas, uma vez, e o agente recebe a resposta "via Charm" como se a pessoa tivesse
+respondido o cartão no app.
+
+- Uma pergunta com mais opções, ou com opções parecidas demais para a tela, deixa o cartão inteiro no app, e a tela
+  diz qual ("Pergunta 1: 5 opções: escolha no app"). Escrever uma resposta em vez de escolher é só no app.
+- Voltar: deslizar para baixo (ou PWR) volta uma pergunta, com a escolha de antes realçada; na primeira, fecha sem
+  decidir (o pedido segue esperando). "Refazer" volta à primeira.
+- Um Charm sem respostas rápidas (firmware anterior) recebe o cartão como "abra o app", com o motivo e o convite para
+  atualizar.
+
+| Placa | Escolher | Trocar a opção | Voltar | Na conferência |
+|---|---|---|---|---|
+| `waveshare-154` | BOOT ou toque | PLUS | PWR ou deslizar para baixo | BOOT envia · PLUS refaz (ou toque) |
+| `spotpear-154-muma` e redonda | toque | toque | deslizar para baixo | toque em Enviar ou Refazer (BOOT envia) |
+
 ## Protocolo
 
 O Charm anuncia `"decisions2"` em `features` no `hello`. Um servidor que não conhece esse nome manda o pedido antigo
@@ -94,11 +115,20 @@ Servidor → Charm, os campos novos todos opcionais:
   "expiresAt": "ISO 8601" }
 ```
 
-Charm → servidor: `{"type":"decide","id","answer":"yes"|"no"}`, `{"type":"decide","id","choice":n}` para uma opção, ou
+Respostas rápidas: o Charm anuncia também `"steps"`, e o servidor manda o pedido com as perguntas, sem os campos de
+"abra o app":
+
+```
+{ "type": "decision", "id", "kind": "question", "agentId", "title", "detail": "", "yes": "Enviar", "no": "Agora não",
+  "steps": [ { "title": "Qual olhar?", "options": ["Redondos", "Pontinhos", "Arregalados", "Felizes"] }, … ] }
+```
+
+Charm → servidor: `{"type":"decide","id","answer":"yes"|"no"}`, `{"type":"decide","id","choice":n}` para uma opção,
+`{"type":"decide","id","choices":[n, …]}` para as respostas rápidas (uma por pergunta, na ordem, de uma vez), ou
 `{"type":"decide","id","answer":"seen"}` para o "Entendi" (o servidor para de reenviar, o pedido segue no app). O
-servidor responde `{"type":"decided","id","ok","text"}`.
+servidor responde `{"type":"decided","id","ok","text"}`; com `ok:false` o motivo fica na tela e o pedido continua.
 
 ## Testes
 
-O passo `decisions` do Charm virtual (`bun sim/test.ts --fake --board <placa>`) manda um pedido de cada forma, confere
+O passo `quick` confere as respostas rápidas (trocar, escolher, voltar, refazer e enviar, nas três telas). O passo `decisions` do Charm virtual (`bun sim/test.ts --fake --board <placa>`) manda um pedido de cada forma, confere
 a resposta que o Charm envia e salva a tela de cada um, inclusive as miniaturas com todos os acessórios.
