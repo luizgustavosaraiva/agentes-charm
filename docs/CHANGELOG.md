@@ -9,6 +9,23 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## Não lançado
+
+### Telas de vários tamanhos e formatos
+
+- A placa diz como é a tela (`board()->display`: largura, altura, redonda, AMOLED e a largura física), e o núcleo deixa
+  de supor 240×240. As telas são desenhadas num quadro de 240×240 unidades, e um plano (`core/screen.c`) o encaixa no
+  painel: inteiro na tela quadrada; na redonda, um quadrado dentro do círculo, com folga, e nada importante fora dele.
+- A barra de status vai até a borda útil de cada tela (a corda do círculo, na redonda).
+- Letras 4/3 maiores para as telas densas (o jogo `--hd` de `tools/gen_font.py`), escolhidas pela densidade; os emoji
+  acompanham.
+- Deslizar, segurar parado e o toque duplo são medidos em milímetros, iguais em qualquer densidade.
+- No AMOLED, o fundo é preto de verdade.
+- As duas placas de 240×240 ficam idênticas, pixel a pixel, em todas as telas.
+- Charm virtual: perfis de teste em `sim/perfis/` e o primeiro, `redonda-466` (redonda AMOLED 466×466, sem placa por
+  trás). Todos os passos dos testes passam nele; a página mostra a tela redonda.
+- Custo: +66 KB de flash (as letras `--hd`), +48 bytes de RAM interna.
+
 ## 0.22.0 · 2026-12-10 · Decisões completas no Charm
 
 O trabalho não para quando a pessoa só está com o Charm: tudo o que um agente espera dela chega à tela, com o que ela

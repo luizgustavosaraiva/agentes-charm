@@ -520,7 +520,7 @@ static const glyph_t font_small_glyphs[] = {
   {8595,9,10,0,3,137,7208},
   {8722,7,5,0,7,108,7253},
 };
-const font_t font_small = {font_small_glyphs, 209, font_small_bits, 16, 12};
+const font_t font_small = {font_small_glyphs, 209, font_small_bits, 16, 12, 0};
 
 static const uint8_t font_body_bits[] = {
   15,176,15,176,15,176,15,176,15,176,15,176,15,176,0,0,0,0,14,144,12,112,15,136,
@@ -1142,7 +1142,7 @@ static const glyph_t font_body_glyphs[] = {
   {8595,10,11,0,4,164,9684},
   {8722,8,6,0,8,130,9739},
 };
-const font_t font_body = {font_body_glyphs, 209, font_body_bits, 19, 14};
+const font_t font_body = {font_body_glyphs, 209, font_body_bits, 19, 14, 0};
 
 static const uint8_t font_title_bits[] = {
   15,245,0,255,80,15,245,0,255,80,15,245,0,255,80,15,245,0,255,80,15,245,0,0,
@@ -1989,4 +1989,4 @@ static const glyph_t font_title_glyphs[] = {
   {8595,13,14,0,5,212,15019},
   {8722,11,8,0,10,168,15110},
 };
-const font_t font_title = {font_title_glyphs, 209, font_title_bits, 24, 18};
+const font_t font_title = {font_title_glyphs, 209, font_title_bits, 24, 18, 0};

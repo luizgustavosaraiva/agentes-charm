@@ -5,6 +5,9 @@
 
 // Antes de começar: onde guardar o estado e o perfil da placa (boards/<placa>/board.h lido pelo hospedeiro).
 void agsim_setup(const char *state_dir, const char *board, const char *title, int touch, int plus, int pwr);
+// A tela do perfil, antes de ligar: pixels, redonda, AMOLED e a largura da área ativa (micrômetros). Sem esta chamada,
+// a de 240×240 das placas de 1,54".
+void agsim_display(int w, int h, int round, int oled, int width_um);
 // Liga o aparelho: o núcleo (app_run) numa tarefa própria.
 void agsim_start(void);
 

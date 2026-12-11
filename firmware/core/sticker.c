@@ -5,9 +5,9 @@
 #include <math.h>
 #include <string.h>
 
-#include "board_info.h"
 #include "display.h"
 #include "face.h"
+#include "screen.h"
 
 #define WAVE_SECONDS 1.6f  // um aceno: acena esse tempo e descansa o mesmo com a mão no alto
 
@@ -29,8 +29,9 @@ bool sticker_known(const char *mood) {
 
 // Mistura a cor (r, g, b) sobre o pixel com opacidade `alpha` (0..1): a sombra e os corações que somem.
 static void blend_px(uint16_t *fb, int x, int y, int r, int g, int b, float alpha) {
-  if (x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H) return;
-  uint16_t *p = &fb[y * SCREEN_W + x];
+  const screen_t *s = screen();
+  if (x < 0 || y < 0 || x >= s->w || y >= s->h) return;
+  uint16_t *p = &fb[y * s->w + x];
   int pr = (*p >> 8 & 0xf8) | (*p >> 13), pg = (*p >> 3 & 0xfc) | (*p >> 9 & 3), pb = (*p << 3 & 0xf8) | (*p >> 2 & 7);
   *p = rgb565((uint8_t)lroundf(pr + (r - pr) * alpha), (uint8_t)lroundf(pg + (g - pg) * alpha),
               (uint8_t)lroundf(pb + (b - pb) * alpha));

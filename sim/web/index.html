@@ -43,7 +43,18 @@
 const port = Number(location.port);
 const canvas = document.getElementById("screen");
 const ctx = canvas.getContext("2d");
-const img = ctx.createImageData(240, 240);
+// O tamanho e o formato vêm do perfil (a primeira mensagem): 240×240 até lá.
+let W = 240, H = 240;
+let img = ctx.createImageData(W, H);
+function shape(w, h, round) {
+  W = w, H = h;
+  canvas.width = w, canvas.height = h;
+  img = ctx.createImageData(w, h);
+  // Na tela da página, ~480 px na maior medida (as de 240 em dobro; a de 466 quase em tamanho natural).
+  const k = Math.max(1, Math.floor(480 / Math.max(w, h)));
+  canvas.style.width = `${w * k}px`, canvas.style.height = `${h * k}px`;
+  canvas.style.borderRadius = round ? "50%" : "10px";
+}
 const log = document.getElementById("log");
 const ctl = new WebSocket(`ws://${location.hostname}:${port}/ws`);
 
@@ -62,6 +73,7 @@ ctl.onmessage = (m) => {
     document.getElementById("title").textContent = `${msg.board.title} (${msg.board.name})`;
     document.querySelector('[data-b="1"]').hidden = !msg.board.plus;
     document.querySelector('[data-b="2"]').hidden = !msg.board.pwr;
+    shape(msg.w ?? msg.board.w, msg.h ?? msg.board.h, msg.board.round);
   }
   if (msg.note) {
     line(msg.note.kind, msg.note.text);
@@ -79,7 +91,8 @@ frames.binaryType = "arraybuffer";
 frames.onmessage = (m) => {
   const b = new Uint8Array(m.data);
   const light = b[0] / 100;
-  for (let i = 0; i < 240 * 240; i++) {
+  if (b.length < 1 + W * H * 2) return;  // um quadro de antes de saber o tamanho
+  for (let i = 0; i < W * H; i++) {
     const v = (b[1 + i * 2] << 8) | b[2 + i * 2];
     img.data[i * 4] = (((v >> 11) & 31) * 255 / 31) * light;
     img.data[i * 4 + 1] = (((v >> 5) & 63) * 255 / 63) * light;
@@ -93,7 +106,7 @@ frames.onmessage = (m) => {
 let down = false;
 function at(e) {
   const r = canvas.getBoundingClientRect();
-  return { x: Math.round((e.clientX - r.left) * 240 / r.width), y: Math.round((e.clientY - r.top) * 240 / r.height) };
+  return { x: Math.round((e.clientX - r.left) * W / r.width), y: Math.round((e.clientY - r.top) * H / r.height) };
 }
 canvas.onpointerdown = (e) => { down = true; canvas.setPointerCapture(e.pointerId); send({ touch: 1, ...at(e) }); };
 canvas.onpointermove = (e) => { if (down) send({ touch: 1, ...at(e) }); };

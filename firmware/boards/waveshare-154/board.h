@@ -7,6 +7,9 @@
 // Tela ST7789 240x240, SPI modo 0, cores invertidas, sem deslocamento.
 #define BOARD_LCD_W 240
 #define BOARD_LCD_H 240
+#define BOARD_LCD_ROUND 0
+#define BOARD_LCD_OLED 0
+#define BOARD_LCD_WIDTH_UM 27720  // área ativa de 27,72 mm (1,54")
 #define BOARD_LCD_SCLK 38
 #define BOARD_LCD_MOSI 39
 #define BOARD_LCD_CS 21

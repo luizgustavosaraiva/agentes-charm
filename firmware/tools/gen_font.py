@@ -1,8 +1,11 @@
 """Gera fontes em bitmap (alfa de 4 bits) para o firmware a partir da Onest (SIL OFL 1.1),
 a mesma fonte variável do agentes.chat (@fontsource-variable/onest).
 
-Uso: uvx --with pillow --with brotli --with fonttools python tools/gen_font.py \
+Uso: uvx --with pillow --with brotli --with fonttools python tools/gen_font.py [--hd] \
        tools/fonts/onest-latin-wght-normal.woff2 core/fonts.c tools/fonts/onest-latin-ext-wght-normal.woff2
+
+Sem --hd: as letras das telas de 240 px (uma unidade de desenho por pixel). Com --hd, em core/fonts_hd.c: as mesmas
+4/3 maiores, para as telas densas (a redonda de 466 px cabe 1,3 pixel numa unidade; core/screen.h).
 Cobre tudo o que a Onest tem do ASCII, do Latin-1 (acentos, ² ³ × ÷ ± ½ ° € …) e da pontuação tipográfica (– — “ ” •).
 O que ela não tem (≥, →, ✓…) o firmware troca por um equivalente em ASCII (font.c), nunca por "?".
 """
@@ -14,9 +17,12 @@ WANT = ([chr(c) for c in range(0x20, 0x7F)] + [chr(c) for c in range(0xA1, 0x100
         + list("–—‘’‚“”„•…€™−↑↓ŒœŠšŽžŸıƒ"))
 # nome: (tamanho em px, peso). O app usa 600 na maior parte dos rótulos.
 SIZES = {"font_small": (12, 500), "font_body": (14, 600), "font_title": (18, 650)}
+# As de --hd, 4/3 das de cima; o emoji acompanha (16 px viram 21).
+SIZES_HD = {"font_small_hd": (16, 500), "font_body_hd": (19, 600), "font_title_hd": (24, 650)}
+EMOJI_PX_HD = 21
 
 
-def build(files, name, spec):
+def build(files, name, spec, emoji_px=0):
     px, weight = spec
     fonts = []
     for path in files:
@@ -52,16 +58,20 @@ def build(files, name, spec):
     for g in glyphs:
         out.append("  {%d,%d,%d,%d,%d,%d,%d}," % g)
     out.append("};")
-    out.append(f"const font_t {name} = {{{name}_glyphs, {len(glyphs)}, {name}_bits, {ascent + descent}, {ascent}}};")
+    out.append(f"const font_t {name} = {{{name}_glyphs, {len(glyphs)}, {name}_bits, {ascent + descent}, {ascent}, {emoji_px}}};")
     return "\n".join(out)
 
 
 def main():
-    ttf, dest = sys.argv[1], sys.argv[2]
-    files = [ttf] + sys.argv[3:]  # a primeira manda; as outras só completam o que falta nela
-    parts = ['// Gerado por tools/gen_font.py a partir da Onest (SIL OFL 1.1). Não editar.',
+    args = sys.argv[1:]
+    hd = "--hd" in args
+    args = [a for a in args if a != "--hd"]
+    ttf, dest = args[0], args[1]
+    files = [ttf] + args[2:]  # a primeira manda; as outras só completam o que falta nela
+    parts = ['// Gerado por tools/gen_font.py%s a partir da Onest (SIL OFL 1.1). Não editar.' % (" --hd" if hd else ""),
              '#include "font.h"', ""]
-    parts += [build(files, n, s) for n, s in SIZES.items()]
+    sizes, emoji_px = (SIZES_HD, EMOJI_PX_HD) if hd else (SIZES, 0)
+    parts += [build(files, n, s, emoji_px) for n, s in sizes.items()]
     open(dest, "w").write("\n\n".join(parts) + "\n")
 
 

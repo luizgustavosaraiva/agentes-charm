@@ -39,9 +39,9 @@ jobs:
         run: firmware/tools/check_core.sh
       - name: Compilar o simulador
         run: sim/build.sh
-      - name: Testes de cada placa
+      - name: Testes de cada placa e de cada perfil de teste (sim/perfis)
         run: |
-          for b in $(ls firmware/boards); do
+          for b in $(ls firmware/boards) $(ls sim/perfis | sed 's/\.h$//'); do
             bun sim/test.ts --fake --board "$b" --out "sim/out/$b"
           done
       - uses: actions/upload-artifact@v7

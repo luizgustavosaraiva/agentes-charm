@@ -32,6 +32,7 @@
 #include "face.h"
 #include "link.h"
 #include "portal.h"
+#include "screen.h"
 #include "server.h"
 #include "power.h"
 #include "settings.h"
@@ -903,6 +904,7 @@ static const char *st_mark(st_result_t r) { return r == ST_OK ? "ok" : r == ST_F
 
 static void selftest(void) {
   const board_info_t *b = board();
+  const int panel_w = screen()->w, panel_h = screen()->h;
   st_result_t screen, tap = ST_SKIP, swipe = ST_SKIP, boot, plus = ST_SKIP, pwr = ST_SKIP, mic, speaker;
   touch_set_hold_ms(700);
   LOGI(TAG, "autoteste: começou (%s)", b->name);
@@ -910,7 +912,7 @@ static void selftest(void) {
   // Tela: as quatro cores cheias, depois a pergunta.
   static const uint16_t colors[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
   for (int i = 0; i < 4; i++) {
-    fill_rect(fb, 0, 0, SCREEN_W, SCREEN_H, colors[i]);
+    fill_rect(fb, 0, 0, panel_w, panel_h, colors[i]);
     display_flush(fb);
     os_delay_ms(700);
   }
@@ -1835,23 +1837,24 @@ static int stat_sent;  // quadros que foram de fato para o painel (os iguais ao 
 static void flush_changed(int y0, int y1) {
   static uint16_t *shown;
   static uint32_t shown_gen = UINT32_MAX;
-  if (!shown) shown = os_big_alloc(SCREEN_W * SCREEN_H * sizeof(uint16_t));
-  const size_t row = SCREEN_W * sizeof(uint16_t);
+  const int W = screen()->w;
+  if (!shown) shown = os_big_alloc((size_t)W * screen()->h * sizeof(uint16_t));
+  const size_t row = W * sizeof(uint16_t);
   if (!shown || shown_gen != display_generation()) {
     display_flush_rows(fb, y0, y1);
     stat_sent++;
     if (shown) {
-      memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, (y1 - y0) * row);
+      memcpy(shown + y0 * W, fb + y0 * W, (y1 - y0) * row);
       shown_gen = display_generation();
     }
     return;
   }
   int a = y0, b = y1 - 1;
-  while (a <= b && !memcmp(fb + a * SCREEN_W, shown + a * SCREEN_W, row)) a++;
+  while (a <= b && !memcmp(fb + a * W, shown + a * W, row)) a++;
   if (a > b) return;  // igual ao que já está na tela
-  while (b > a && !memcmp(fb + b * SCREEN_W, shown + b * SCREEN_W, row)) b--;
+  while (b > a && !memcmp(fb + b * W, shown + b * W, row)) b--;
   display_flush_rows(fb, a, b + 1);
-  memcpy(shown + a * SCREEN_W, fb + a * SCREEN_W, (b + 1 - a) * row);
+  memcpy(shown + a * W, fb + a * W, (b + 1 - a) * row);
   stat_sent++;
 }
 
@@ -1902,6 +1905,7 @@ void app_run(void) {
        (unsigned)os_free_big_kb());
 
   settings_load();
+  screen_init();
   display_init();
   buttons_init();
   audio_init();
@@ -1916,7 +1920,7 @@ void app_run(void) {
   touch_set_hold_ms(home_hold_ms());
   wifi_init();
 
-  fb = os_big_alloc(SCREEN_W * SCREEN_H * sizeof(uint16_t));
+  fb = os_big_alloc((size_t)screen()->w * screen()->h * sizeof(uint16_t));
   rec = os_big_alloc(AUDIO_RATE * MAX_SECONDS * sizeof(int16_t));
   assert(fb && rec);
 

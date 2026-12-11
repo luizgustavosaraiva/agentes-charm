@@ -5,6 +5,7 @@
 // agsim_next(). O que vem de fora (eventos do WebSocket, respostas HTTP, toque, botões, microfone) o hospedeiro
 // entrega chamando as funções agsim_* de sim/agsim.h.
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,5 +20,7 @@ enum {
 };
 
 void sim_out(int kind, int id, int op, const void *data, size_t len);
+// A tela do perfil (agsim_display): board()->display.
+void sim_display(int w, int h, bool round, bool oled, int width_um);
 // O diretório de estado do aparelho simulado (armazenamento, atualização).
 const char *sim_state_dir(void);

@@ -9,6 +9,8 @@ static const board_info_t info = {
     .touch = true,  // as duas placas de hoje têm toque; touch_init() confirma na partida
     .plus = BOARD_HAS_PLUS,
     .pwr = BOARD_HAS_PWR,
+    .display = {.w = BOARD_LCD_W, .h = BOARD_LCD_H, .round = BOARD_LCD_ROUND, .oled = BOARD_LCD_OLED,
+                .width_um = BOARD_LCD_WIDTH_UM},
 };
 
 const board_info_t *board(void) { return &info; }

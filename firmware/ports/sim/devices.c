@@ -22,21 +22,32 @@ simstate_t sim = {.wifi_up = false, .mv = 4000, .percent = 80, .usb = true};
 
 // ---- tela ----------------------------------------------------------------
 
-static uint16_t frame[SCREEN_W * SCREEN_H];
+// O quadro do painel, do tamanho do perfil (agsim_display); 240×240 se o hospedeiro não disser.
+static uint16_t *frame;
+static int frame_w = 240, frame_h = 240;
 static volatile uint32_t generation;
+
+void agsim_display(int w, int h, int round, int oled, int width_um) {
+  frame_w = w, frame_h = h;
+  sim_display(w, h, round != 0, oled != 0, width_um);
+}
+
+static size_t frame_bytes(void) { return (size_t)frame_w * frame_h * sizeof(uint16_t); }
 static volatile int backlight = 100;
 static volatile bool asleep;
 
-void display_init(void) {}
+void display_init(void) {
+  if (!frame) frame = calloc(1, frame_bytes());
+}
 void display_backlight(uint8_t percent) { backlight = percent; }
 void display_flush(const uint16_t *fb) {
-  memcpy(frame, fb, sizeof frame);
+  memcpy(frame, fb, frame_bytes());
   generation++;
 }
 void display_flush_rows(const uint16_t *fb, int y0, int y1) {
   if (y0 < 0) y0 = 0;
-  if (y1 >= SCREEN_H) y1 = SCREEN_H - 1;
-  if (y1 >= y0) memcpy(frame + y0 * SCREEN_W, fb + y0 * SCREEN_W, (size_t)(y1 - y0 + 1) * SCREEN_W * 2);
+  if (y1 > frame_h) y1 = frame_h;
+  if (y1 > y0) memcpy(frame + y0 * frame_w, fb + y0 * frame_w, (size_t)(y1 - y0) * frame_w * 2);
   generation++;
 }
 void display_sleep(bool sleep) {
@@ -45,17 +56,19 @@ void display_sleep(bool sleep) {
 }
 uint32_t display_generation(void) { return generation; }
 bool display_snapshot(uint16_t *out, bool *sleeping) {
-  memcpy(out, frame, sizeof frame);
+  if (!frame) return false;
+  memcpy(out, frame, frame_bytes());
   *sleeping = asleep;
   return true;
 }
 
 uint32_t agsim_frame(uint8_t *out) {
-  memcpy(out, frame, sizeof frame);
+  if (frame) memcpy(out, frame, frame_bytes());
+  else memset(out, 0, frame_bytes());
   return generation;
 }
-int agsim_screen_w(void) { return SCREEN_W; }
-int agsim_screen_h(void) { return SCREEN_H; }
+int agsim_screen_w(void) { return frame_w; }
+int agsim_screen_h(void) { return frame_h; }
 int agsim_backlight(void) { return asleep ? 0 : backlight; }
 
 // ---- toque ---------------------------------------------------------------

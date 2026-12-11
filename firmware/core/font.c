@@ -3,9 +3,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "board_info.h"
 #include "display.h"
 #include "emoji.h"
+#include "screen.h"
+
+const font_set_t *fonts(void) {
+  static const font_set_t sd = {&font_small, &font_body, &font_title};
+  static const font_set_t hd = {&font_small_hd, &font_body_hd, &font_title_hd};
+  // O jogo de letras mais perto do tamanho da unidade: 1 pixel (256) ou 4/3 (341).
+  return screen()->unit_q8 >= (256 + 341) / 2 ? &hd : &sd;
+}
 
 // O próximo código UTF-8 de `s`. Uma sequência cortada no fim do texto vira U+FFFD, sem ler além do \0.
 static uint32_t next_code(const char **s) {
@@ -105,8 +112,10 @@ typedef struct {
   const emoji_t *e;
 } walk_t;
 
+// O lado de um emoji na fonte `f`: o do desenho, ou o que a fonte pede (as maiores, --hd).
+static int emoji_px(const font_t *f) { return f->emoji_px ? f->emoji_px : emoji_set.px; }
 // Um emoji ocupa o seu quadrado e um pixel de cada lado, em 1/16 de pixel como as letras.
-#define EMOJI_ADVANCE ((emoji_set.px + 2) << 4)
+#define EMOJI_ADVANCE(f) ((emoji_px(f) + 2) << 4)
 
 static bool next_item(const font_t *f, walk_t *w) {
   w->g = NULL;
@@ -134,12 +143,12 @@ static bool next_item(const font_t *f, walk_t *w) {
   }
 }
 
-static int item_advance(const walk_t *w) { return w->e ? EMOJI_ADVANCE : w->g ? w->g->advance : 0; }
+static int item_advance(const font_t *f, const walk_t *w) { return w->e ? EMOJI_ADVANCE(f) : w->g ? w->g->advance : 0; }
 
 int text_width(const font_t *f, const char *s) {
   int w16 = 0;
   walk_t w = {s, NULL, NULL, NULL};
-  while (next_item(f, &w)) w16 += item_advance(&w);
+  while (next_item(f, &w)) w16 += item_advance(f, &w);
   return (w16 + 8) >> 4;
 }
 
@@ -153,24 +162,29 @@ static inline uint16_t blend(uint16_t bg_sw, uint16_t fg, int a /*0..15*/) {
   return (uint16_t)((c >> 8) | (c << 8));
 }
 
-// Um emoji em cores, com o alfa do desenho: o quadrado assenta na linha de base, como no app.
+// Um emoji em cores, com o alfa do desenho: o quadrado assenta na linha de base, como no app. Numa fonte maior que o
+// desenho, cada pixel dele cobre os da tela que caem nele (o mais próximo).
 static void draw_emoji(uint16_t *fb, const font_t *f, const emoji_t *e, int x, int y) {
-  int px = emoji_set.px;
+  const int W = screen()->w, H = screen()->h, src = emoji_set.px, px = emoji_px(f);
   int top = y + f->ascent - px + 2;
-  const uint8_t *p = emoji_set.bits + e->offset;
+  const uint8_t *bits = emoji_set.bits + e->offset;
   for (int row = 0; row < px; row++) {
     int py = top + row;
-    for (int col = 0; col < px; col++, p += 3) {
+    if (py < 0 || py >= H) continue;
+    const uint8_t *line = bits + (row * src / px) * src * 3;
+    for (int col = 0; col < px; col++) {
       int qx = x + 1 + col;
-      if (py < 0 || py >= SCREEN_H || qx < 0 || qx >= SCREEN_W || !p[2]) continue;
+      const uint8_t *p = line + (col * src / px) * 3;
+      if (qx < 0 || qx >= W || !p[2]) continue;
       uint16_t c = (uint16_t)((p[0] << 8) | p[1]);
       uint16_t c_sw = (uint16_t)((c >> 8) | (c << 8));
-      fb[py * SCREEN_W + qx] = p[2] == 15 ? c_sw : blend(fb[py * SCREEN_W + qx], c, p[2]);
+      fb[py * W + qx] = p[2] == 15 ? c_sw : blend(fb[py * W + qx], c, p[2]);
     }
   }
 }
 
 int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16_t color, text_align_t align) {
+  const int W = screen()->w, H = screen()->h;
   int w = text_width(f, s);
   if (align == ALIGN_CENTER) x -= w / 2;
   if (align == ALIGN_RIGHT) x -= w;
@@ -180,7 +194,7 @@ int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16
   walk_t walk = {s, NULL, NULL, NULL};
   while (next_item(f, &walk)) {
     x = (pen16 + 8) >> 4;
-    pen16 += item_advance(&walk);
+    pen16 += item_advance(f, &walk);
     if (walk.e) {
       draw_emoji(fb, f, walk.e, x, y);
       continue;
@@ -189,14 +203,14 @@ int text_draw(uint16_t *fb, const font_t *f, int x, int y, const char *s, uint16
     if (!g) continue;
     for (int row = 0; row < g->h; row++) {
       int py = y + g->y + row;
-      if (py < 0 || py >= SCREEN_H) continue;
+      if (py < 0 || py >= H) continue;
       for (int col = 0; col < g->w; col++) {
         int px = x + g->x + col;
-        if (px < 0 || px >= SCREEN_W) continue;
+        if (px < 0 || px >= W) continue;
         int i = row * g->w + col;
         uint8_t byte = f->bits[g->offset + i / 2];
         int a = (i & 1) ? (byte & 15) : (byte >> 4);
-        if (a) fb[py * SCREEN_W + px] = a == 15 ? color : blend(fb[py * SCREEN_W + px], fg, a);
+        if (a) fb[py * W + px] = a == 15 ? color : blend(fb[py * W + px], fg, a);
       }
     }
   }

@@ -12,7 +12,9 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
 ## Como funciona
 
 - `boards/<placa>/board.h`: pinos, chips e o que a placa tem (`BOARD_BTN_PLUS -1` = não tem; `BOARD_PWR_USABLE 0` =
-  o PWR não chega ao processador). Só a porta (`ports/esp32/board.h`) lê esses nomes; o núcleo vê a placa por
+  o PWR não chega ao processador). A tela: `BOARD_LCD_W` e `BOARD_LCD_H` (pixels), `BOARD_LCD_ROUND` (1 = redonda),
+  `BOARD_LCD_OLED` (1 = AMOLED) e `BOARD_LCD_WIDTH_UM` (a largura da área ativa em micrômetros, para medir os toques em
+  milímetros). O núcleo encaixa as telas nisso sozinho (veja "A tela" em `docs/ARQUITETURA.md`). Só a porta (`ports/esp32/board.h`) lê esses nomes; o núcleo vê a placa por
   `board()` (veja `docs/ARQUITETURA.md`). O Charm virtual (`sim/`) lê o mesmo arquivo.
 - `boards/<placa>/sdkconfig.defaults`: a escolha da placa (menu "Agentes Charm" › Placa), somada ao
   `sdkconfig.defaults` comum.
@@ -26,6 +28,18 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
   ```
 
   Um arquivo que não traga o nome da placa não é oferecido, e o Charm também o recusa sem trocar nada.
+
+## Perfis de teste
+
+Telas de placas que ainda não chegaram, para testar o núcleo no Charm virtual (`sim/perfis/<nome>.h`, no formato do
+`board.h`, sem pinos nem driver):
+
+| Perfil | Tela | Controles |
+|---|---|---|
+| `redonda-466` | redonda AMOLED 466×466, ~35 mm (estimado) | toque e BOOT |
+
+`bun sim/test.ts --fake --board redonda-466` roda todos os passos nela. A placa redonda de verdade ainda precisa do
+driver da tela (CO5300/SH8601 por QSPI) e do toque na porta ESP32 e de um `boards/<placa>/` próprio.
 
 ## Regras para uma placa nova
 

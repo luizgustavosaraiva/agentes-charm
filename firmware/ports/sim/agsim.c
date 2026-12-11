@@ -67,11 +67,17 @@ int agsim_next(uint8_t *buf, int cap, int32_t *kind, int32_t *id, int32_t *op) {
 
 static char state_dir[400] = "/tmp/agsim";
 static char board_name[48] = "sim", board_title[80] = "Simulador";
-static board_info_t info = {.name = board_name, .title = board_title, .touch = true};
+static board_info_t info = {.name = board_name, .title = board_title, .touch = true,
+                            .display = {.w = 240, .h = 240, .width_um = 27720}};
 const char board_tag[] = "AGBOARD=sim";
 
 const char *sim_state_dir(void) { return state_dir; }
 const board_info_t *board(void) { return &info; }
+
+void sim_display(int w, int h, bool round, bool oled, int width_um) {
+  info.display = (board_display_t){.w = (uint16_t)w, .h = (uint16_t)h, .round = round, .oled = oled,
+                                   .width_um = (uint32_t)width_um};
+}
 
 void agsim_setup(const char *dir, const char *name, const char *title, int touch, int plus, int pwr) {
   strncpy(state_dir, dir, sizeof state_dir - 1);

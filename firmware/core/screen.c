@@ -1,0 +1,60 @@
+#include "screen.h"
+
+#include <math.h>
+
+#include "board_info.h"
+#include "os.h"
+
+// Na tela redonda o quadro é um quadrado de 68% do diâmetro: o inscrito seria 70,7%, e a diferença é a folga que
+// afasta os cantos do quadro da borda (o vidro e a moldura cobrem um pouco do círculo).
+#define ROUND_FILL_PCT 68
+
+static screen_t now;
+static int width_um;
+
+const screen_t *screen(void) { return &now; }
+
+void screen_init(void) {
+  const board_display_t *d = &board()->display;
+  now.w = d->w, now.h = d->h;
+  now.round = d->round, now.oled = d->oled;
+  width_um = d->width_um > 0 ? d->width_um : 27720;  // sem a medida, a de uma tela de 1,54"
+  now.px_per_mm = (int)((int64_t)d->w * 100000 / width_um);
+  int side = d->w < d->h ? d->w : d->h;
+  if (d->round) side = side * ROUND_FILL_PCT / 100;
+  now.frame = (rect_t){(d->w - side) / 2, (d->h - side) / 2, side, side};
+  now.unit_q8 = side * 256 / SCREEN_UNITS;
+  LOGI("tela", "%dx%d%s%s, %d,%02d px/mm; quadro de %d px em (%d, %d), %d,%02d px por unidade", now.w, now.h,
+       now.round ? " redonda" : "", now.oled ? " AMOLED" : "", now.px_per_mm / 100, now.px_per_mm % 100, side,
+       now.frame.x, now.frame.y, now.unit_q8 / 256, now.unit_q8 % 256 * 100 / 256);
+}
+
+// Arredonda para o mais perto, nos dois sentidos (um deslocamento negativo vale o mesmo que o positivo).
+static int div_round(int64_t a, int b) { return (int)(a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b)); }
+
+int su(int units) { return div_round((int64_t)units * now.unit_q8, 256); }
+int sx(int ux) { return now.frame.x + su(ux); }
+int sy(int uy) { return now.frame.y + su(uy); }
+int us(int px) { return div_round((int64_t)px * 256, now.unit_q8); }
+
+void screen_to_units(int *x, int *y) {
+  *x = us(*x - now.frame.x);
+  *y = us(*y - now.frame.y);
+}
+
+int screen_um_px(int um) { return div_round((int64_t)um * now.w, width_um); }
+int screen_um_units(int um) { return us(screen_um_px(um)); }
+
+void screen_band(int y0, int y1, int inset, int *x0, int *x1) {
+  int left = us(-now.frame.x), right = us(now.w - now.frame.x);
+  if (now.round) {
+    int cx = (left + right) / 2, cy = us(now.h / 2 - now.frame.y), r = us((now.w < now.h ? now.w : now.h) / 2);
+    int dy0 = y0 - cy < 0 ? cy - y0 : y0 - cy, dy1 = y1 - cy < 0 ? cy - y1 : y1 - cy;
+    int dy = dy0 > dy1 ? dy0 : dy1;
+    int half = dy >= r ? 0 : (int)sqrtf((float)(r * r - dy * dy));
+    left = cx - half, right = cx + half;
+  }
+  *x0 = left + inset;
+  *x1 = right - inset;
+  if (*x1 < *x0) *x0 = *x1 = (left + right) / 2;
+}

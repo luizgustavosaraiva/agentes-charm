@@ -11,7 +11,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { startFakeServer } from "./fake-server";
-import { boardProfile } from "./profile";
+import { boardProfile, screenPlan } from "./profile";
 
 const here = import.meta.dir;
 function arg(name: string, fallback?: string) {
@@ -20,6 +20,9 @@ function arg(name: string, fallback?: string) {
 }
 const board = arg("board", "waveshare-154") as string;
 const profile = boardProfile(board);
+// Os pontos de toque dos passos estão em unidades do quadro de 240×240 (core/screen.h), como as telas desenham:
+// o plano da tela os leva para os pixels de cada perfil (os mesmos nas placas de 240 px).
+const plan = screenPlan(profile);
 // --fake: o servidor de teste deste repositório, sem lab nem conta (o CI e as PRs de placa nova usam este).
 const fake = process.argv.includes("--fake");
 const fakePort = Number(arg("fake-port", "3390"));
@@ -69,16 +72,19 @@ async function shot(name: string) {
   writeFileSync(join(out, `${name}.png`), png);
 }
 
-// Um gesto do dedo: pontos de (x0,y0) a (x1,y1) em `ms`.
+// O dedo em (x, y) unidades.
+const touch = (down: boolean, x: number, y: number) => api("/api/touch", { down, x: plan.x(x), y: plan.y(y) });
+
+// Um gesto do dedo: pontos de (x0,y0) a (x1,y1) em `ms` (em unidades).
 async function swipe(x0: number, y0: number, x1: number, y1: number, ms = 250) {
   const steps = 8;
   for (let i = 0; i <= steps; i++) {
     const x = Math.round(x0 + ((x1 - x0) * i) / steps);
     const y = Math.round(y0 + ((y1 - y0) * i) / steps);
-    await api("/api/touch", { down: true, x, y });
+    await touch(true, x, y);
     await sleep(ms / steps);
   }
-  await api("/api/touch", { down: false, x: x1, y: y1 });
+  await touch(false, x1, y1);
   await sleep(400);
 }
 
@@ -306,9 +312,9 @@ try {
     if (!said) throw new Error("o Charm não registrou quem procura");
 
     // Um toque para.
-    await api("/api/touch", { down: true, x: 120, y: 150 });
+    await touch(true, 120, 150);
     await sleep(60);
-    await api("/api/touch", { down: false, x: 120, y: 150 });
+    await touch(false, 120, 150);
     await stoppedBy(since, "touch");
     if (!(await silent())) throw new Error("o som seguiu depois do toque");
     await sleep(300);
@@ -502,9 +508,9 @@ try {
       );
     const tap = () => swipe(120, 140, 120, 140, 60);
     // O relógio segurado abre os Ajustes.
-    await api("/api/touch", { down: true, x: 40, y: 20 });
+    await touch(true, 40, 20);
     await sleep(2200);
-    await api("/api/touch", { down: false, x: 40, y: 20 });
+    await touch(false, 40, 20);
     await until("abrir os Ajustes", 5000, async () =>
       (await notes()).find((n) => n.at >= since && n.text.includes("Ajustes")) ?? true,
     );

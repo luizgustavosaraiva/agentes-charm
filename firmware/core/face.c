@@ -1,21 +1,20 @@
 #include "face.h"
 
-#include "board_info.h"
 #include "display.h"
-
-#define W SCREEN_W
-#define H SCREEN_H
+#include "screen.h"
 
 static const char *names[FACE_COUNT] = {"ocioso", "ouvindo", "pensando", "feliz"};
 const char *face_name(face_t f) { return f < FACE_COUNT ? names[f] : "?"; }
 
 void fill_rect(uint16_t *fb, int x, int y, int w, int h, uint16_t c) {
+  const int W = screen()->w, H = screen()->h;
   for (int j = y < 0 ? 0 : y; j < y + h && j < H; j++)
     for (int i = x < 0 ? 0 : x; i < x + w && i < W; i++) fb[j * W + i] = c;
 }
 
 // Retângulo de cantos arredondados (raio r).
 void fill_round(uint16_t *fb, int x, int y, int w, int h, int r, uint16_t c) {
+  const int W = screen()->w, H = screen()->h;
   for (int j = 0; j < h; j++)
     for (int i = 0; i < w; i++) {
       int dx = i < r ? r - i : (i >= w - r ? i - (w - r - 1) : 0);
@@ -37,6 +36,7 @@ static void fill_arc(uint16_t *fb, int cx, int cy, int r, int t, uint16_t c) {
 }
 
 void face_draw(uint16_t *fb, face_t face) {
+  const int W = screen()->w, H = screen()->h;
   // Céu em degradê, do índigo ao azul, como o fundo dos agentes no app.
   for (int y = 0; y < H; y++) {
     uint8_t g = (uint8_t)(20 + y / 6), b = (uint8_t)(70 + y / 2);

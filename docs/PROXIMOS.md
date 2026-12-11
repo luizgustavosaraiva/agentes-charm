@@ -16,7 +16,12 @@ feito de planos.
 
 ## 2. Telas de vários tamanhos e formatos
 
-Hoje todo o núcleo supõe 240×240 quadrado. Vem uma placa redonda AMOLED (Waveshare), e outras virão.
+**Feito (Não lançado no [CHANGELOG](CHANGELOG.md)):** a porta diz a tela, o núcleo desenha em unidades e o plano encaixa
+o quadro no retângulo ou no círculo (veja "A tela" em [ARQUITETURA.md](ARQUITETURA.md)); o Charm virtual tem o perfil de
+teste `redonda-466`. Falta: o driver da placa redonda quando ela chegar (o painel e o toque), o cuidado com o
+"burn-in" do AMOLED (mover um pouco o que fica parado) e telas que aproveitem a borda do círculo em vez do quadrado.
+
+O plano original:
 
 - A porta diz o tamanho e o formato da tela (`board()`: largura, altura, redonda ou não, raio útil), e o núcleo deixa
   de usar números fixos.

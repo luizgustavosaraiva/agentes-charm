@@ -41,6 +41,7 @@ const { symbols: sim } = dlopen(libPath, {
     args: [FFIType.cstring, FFIType.cstring, FFIType.cstring, FFIType.i32, FFIType.i32, FFIType.i32],
     returns: FFIType.void,
   },
+  agsim_display: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
   agsim_start: { args: [], returns: FFIType.void },
   agsim_next: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
   agsim_ws_event: { args: [FFIType.i32, FFIType.i32, FFIType.ptr, FFIType.i32, FFIType.i32], returns: FFIType.void },
@@ -63,6 +64,7 @@ mkdirSync(join(stateDir, "kv"), { recursive: true });
 mkdirSync(join(stateDir, "audio"), { recursive: true });
 // O servidor pedido entra como se a pessoa o tivesse escolhido nos Ajustes (a mesma chave da NVS).
 writeFileSync(join(stateDir, "kv", "gadget.server.s"), server.replace(/\/+$/, ""));
+sim.agsim_display(profile.w, profile.h, profile.round ? 1 : 0, profile.oled ? 1 : 0, profile.widthUm);
 sim.agsim_setup(
   cstr(stateDir),
   cstr(profile.name),
@@ -261,11 +263,20 @@ function chunk(type: string, data: Buffer) {
   return Buffer.concat([len, body, crc]);
 }
 
-// O quadro do painel (RGB565 com os bytes trocados) em RGB de 8 bits.
+// O quadro do painel (RGB565 com os bytes trocados) em RGB de 8 bits. Na tela redonda, o que fica fora do círculo
+// não existe no painel: sai cinza na imagem, para o print mostrar a borda de verdade.
 function rgb() {
   generation = sim.agsim_frame(ptr(frameBuf));
   const out = Buffer.alloc(W * H * 3);
+  const r = Math.min(W, H) / 2;
   for (let i = 0; i < W * H; i++) {
+    if (profile.round) {
+      const dx = (i % W) + 0.5 - W / 2, dy = Math.floor(i / W) + 0.5 - H / 2;
+      if (dx * dx + dy * dy > r * r) {
+        out.fill(0x2a, i * 3, i * 3 + 3);
+        continue;
+      }
+    }
     const v = (frameBuf[i * 2] << 8) | frameBuf[i * 2 + 1];
     out[i * 3] = ((v >> 11) & 31) * 255 / 31;
     out[i * 3 + 1] = ((v >> 5) & 63) * 255 / 63;

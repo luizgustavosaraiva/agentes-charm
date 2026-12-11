@@ -10,11 +10,11 @@ typedef enum { TOUCH_NONE, TOUCH_LEFT, TOUCH_RIGHT, TOUCH_UP, TOUCH_DOWN, TOUCH_
 bool touch_init(void);  // false se a placa não tem toque
 // Chame a cada ~20–50 ms.
 touch_gesture_t touch_poll(void);
-// Onde o último gesto começou (pixels da tela).
+// Onde o último gesto começou, em unidades do quadro de desenho (screen.h), como as telas medem os botões.
 void touch_where(int *x, int *y);
 // Quanto tempo parado conta como segurar (padrão 700 ms).
 void touch_set_hold_ms(int ms);
 // O dedo está na tela agora (lê o chip na hora).
 bool touch_down_now(void);
-// O dedo está na tela agora? Em caso de sim, onde.
+// O dedo está na tela agora? Em caso de sim, onde (em unidades, como touch_where).
 bool touch_position_now(int *x, int *y);

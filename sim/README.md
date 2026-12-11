@@ -5,14 +5,16 @@ biblioteca (`firmware/build/sim/libagsim.so`). Um hospedeiro em Bun (`host.ts`) 
 
 - **Rede de verdade:** o WebSocket e o HTTP saem para o servidor agentes.chat (por padrão o lab local,
   `http://127.0.0.1:3300`; outro só com `--server`).
-- **Tela:** uma página local (`http://127.0.0.1:3399/`) mostra o painel 240×240. O mouse é o dedo: tocar, segurar,
+- **Tela:** uma página local (`http://127.0.0.1:3399/`) mostra o painel no tamanho do perfil. O mouse é o dedo: tocar, segurar,
   deslizar. Botões BOOT, PLUS e PWR na página (ou Espaço, P, O); os que a placa não tem não aparecem.
 - **Microfone:** segure "Microfone do computador", ou ponha um WAV na fila e segure BOOT enquanto ele "fala".
 - **Alto-falante:** cada fala vira um WAV em `<estado>/audio/` e toca na página.
 - **Wi-Fi:** uma caixa liga e desliga a rede (o Charm mostra o motivo e reconecta).
 - **Estado:** o que a placa guarda na flash fica em arquivos (`<estado>/kv/`), então pareamento e ajustes
   sobrevivem a reiniciar. Uma atualização OTA grava `<estado>/update.bin` e reinicia o processo.
-- **Perfil da placa:** lido do mesmo `firmware/boards/<placa>/board.h` que o firmware usa.
+- **Perfil da placa:** lido do mesmo `firmware/boards/<placa>/board.h` que o firmware usa. Ou um perfil de teste de
+  `sim/perfis/` (uma tela de placa que ainda não chegou, como a redonda AMOLED `redonda-466`): a página mostra a tela
+  no tamanho e no formato dela, e o print marca de cinza o que fica fora do círculo.
 
 ## Uso
 
@@ -22,7 +24,7 @@ bun sim/host.ts --board spotpear-154-muma      # com janela: abra http://127.0.0
 bun sim/host.ts --board waveshare-154 --headless --state /tmp/Charm-a --port 3410
 ```
 
-Opções: `--board` (uma pasta de `firmware/boards/`), `--server`, `--state` (padrão
+Opções: `--board` (uma pasta de `firmware/boards/` ou um perfil de `sim/perfis/`), `--server`, `--state` (padrão
 `~/.agentes-charm-sim/<placa>`), `--port` (a página; o quadro usa a porta seguinte), `--headless`.
 
 `AGSIM_VERSION=0.0.1 sim/build.sh` faz o aparelho se dizer de uma versão antiga, para o servidor oferecer a
@@ -58,6 +60,9 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
 | `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, som); confere a linha `AUTOTESTE` sem nenhuma falha |
 | `ota` | o app pede a atualização, o Charm baixa a imagem da sua placa, confere e grava, reinicia e volta |
+
+Os toques dos passos estão em unidades do quadro de desenho (240×240, `firmware/core/screen.h`) e passam pelo plano
+da tela de cada perfil (`screenPlan` em `sim/profile.ts`): o mesmo passo vale na tela de 240 e na redonda de 466.
 
 O teste só mexe no Charm que ele mesmo pareou (pelo id que o pareamento devolve) e o remove da conta no fim: a
 mesma conta pode ter aparelhos de verdade, que não recebem nada. Telas de cada passo e o registro ficam em

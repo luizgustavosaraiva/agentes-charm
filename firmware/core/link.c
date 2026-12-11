@@ -15,6 +15,7 @@
 #include "display.h"
 #include "board_info.h"
 #include "kv.h"
+#include "screen.h"
 #include "net.h"
 
 static const char *TAG = "conversa";
@@ -582,7 +583,8 @@ void link_select(int index) {
 // Print da tela pedido pelo servidor: numa tarefa curta, para não prender a conexão; nada roda sem pedido.
 static volatile bool shooting;
 static void screen_task(void *arg) {
-  const size_t total = SCREEN_W * SCREEN_H * sizeof(uint16_t);
+  const screen_t *scr = screen();
+  const size_t total = (size_t)scr->w * scr->h * sizeof(uint16_t);
   uint16_t *shot = os_big_alloc(total);
   bool asleep = false;
   bool ok = shot && display_snapshot(shot, &asleep);
@@ -592,8 +594,8 @@ static void screen_task(void *arg) {
     cJSON_AddStringToObject(o, "error", shot ? "no_frame" : "no_memory");
     send_json(o);
   } else {
-    cJSON_AddNumberToObject(o, "w", SCREEN_W);
-    cJSON_AddNumberToObject(o, "h", SCREEN_H);
+    cJSON_AddNumberToObject(o, "w", scr->w);
+    cJSON_AddNumberToObject(o, "h", scr->h);
     cJSON_AddStringToObject(o, "format", "rgb565be");
     cJSON_AddNumberToObject(o, "bytes", (double)total);
     cJSON_AddBoolToObject(o, "asleep", asleep);

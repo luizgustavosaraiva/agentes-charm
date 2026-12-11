@@ -30,13 +30,31 @@ antes de toda compilação (`tools/build.sh` e `sim/build.sh`).
 | `net.h` | um WebSocket (eventos abrir, fechar, dados) e pedidos HTTP |
 | `ota.h` | gravar uma imagem nova, marcar como boa ou voltar à anterior |
 | `sys.h` | energia: trava da bateria, economia, desligar, relógio pela rede |
-| `board_info.h` | o que a placa tem, em tempo de execução: `board()->name`, `title`, `touch`, `plus`, `pwr` |
-| `display.h` | mandar o quadro 240×240 RGB565, luz de fundo, dormir |
+| `board_info.h` | o que a placa tem, em tempo de execução: `board()->name`, `title`, `touch`, `plus`, `pwr` e a tela (`display`: largura, altura, redonda, AMOLED, largura física em µm) |
+| `display.h` | mandar o quadro RGB565 do tamanho do painel (inteiro ou só umas linhas), luz de fundo, dormir |
 | `touch_panel.h` | o dedo cru: em cima ou não, e onde (os gestos são do núcleo, `core/touch.c`) |
 | `buttons.h` | apertou e soltou (BOOT, PLUS, PWR) |
 | `audio.h` | o codec: ler o microfone, tocar, volume, energia (o tocador e a normalização são do núcleo, `core/sound.c`) |
 | `power.h` | bateria: tensão, %, carregando, USB |
 | `wifi.h`, `portal.h` | redes salvas, estado, o modo de configuração e o assistente no celular |
+
+## A tela: unidades e o plano
+
+O núcleo não supõe um tamanho de tela. `core/screen.c` lê `board()->display` na partida e monta um plano:
+
+- As telas são desenhadas em **unidades**, num quadro de 240×240 unidades. Nas placas de 240×240 uma unidade é um
+  pixel, e o desenho é o mesmo de antes, pixel a pixel.
+- Numa tela quadrada o quadro ocupa o painel inteiro. Numa **redonda**, o quadro é um quadrado de 68% do diâmetro,
+  dentro do círculo e com folga na borda: nada do que importa (texto, botões, o agente) fica fora dele. O fundo cobre
+  o painel todo.
+- `screen_band()` diz de onde a onde uma faixa horizontal cabe (a corda do círculo na redonda): a barra de status usa
+  isso para ir até a borda útil de cada tela.
+- As letras vêm em dois jogos (`tools/gen_font.py`): o de 240 px e o `--hd`, 4/3 maior, para as telas densas.
+  `fonts()` escolhe pelo tamanho da unidade, e os emoji acompanham.
+- Os gestos (deslizar, segurar parado, toque duplo) são medidos em micrômetros pela densidade do painel; onde o dedo
+  tocou chega às telas em unidades (`touch_where`), e os botões de cada tela são conferidos no mesmo quadro em que
+  foram desenhados.
+- Num AMOLED o fundo é preto de verdade (o pixel apaga e não gasta).
 
 O núcleo só conhece a placa por `board()`: quantos botões há, se o PWR chega ao processador, o nome que vai no hello
 e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare, "deslize p/ baixo sai" na muma).
@@ -53,7 +71,8 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
    mais curto de uma porta completa.
 4. Rode o Charm virtual com o perfil da placa (`bun sim/host.ts --board <placa>`): o simulador lê o mesmo
    `boards/<placa>/board.h`, então as telas e os botões já aparecem como na placa. Depois os testes
-   (`bun sim/test.ts --fake --board <placa>`).
+   (`bun sim/test.ts --fake --board <placa>`). Uma tela de outro tamanho ou formato pode ser testada antes de a placa
+   existir, com um perfil de teste em `sim/perfis/` (como o `redonda-466`).
 5. Na placa: as regras de `docs/PLACAS.md` (toque primeiro, backup da flash antes de gravar) e o autoteste (Ajustes ›
    Testar a placa). Uma parte que passa no simulador e falha no autoteste é pino ou chip, não o núcleo. O passo a passo
    para quem traz uma placa: `CONTRIBUTING.md`.

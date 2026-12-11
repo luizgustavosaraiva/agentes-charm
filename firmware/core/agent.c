@@ -9,9 +9,9 @@
 
 #include "agent_art.h"
 #include "os.h"
-#include "board_info.h"
 #include "display.h"
 #include "face.h"
+#include "screen.h"
 
 #define BODY_RADIUS 0.29f
 #define BODY_CUT 0.054f
@@ -93,7 +93,8 @@ static int tone_at(int x, int y, int n, float tx, float ty) {
 }
 
 static void put(uint16_t *fb, int x, int y, uint16_t c) {
-  if (x >= 0 && y >= 0 && x < SCREEN_W && y < SCREEN_H) fb[y * SCREEN_W + x] = c;
+  const screen_t *s = screen();
+  if (x >= 0 && y >= 0 && x < s->w && y < s->h) fb[y * s->w + x] = c;
 }
 
 // Contorno de elipse (ou só a metade de cima/baixo), com espessura `lw`.
@@ -363,24 +364,25 @@ static bool draw_body_fast(uint16_t *fb, const uint16_t *tones, int bx, int by, 
                            float ty) {
   const shape_t *sh = shape_of(w, h, n);
   if (!sh || n > 32) return false;
+  const int W = screen()->w, H = screen()->h;
   uint16_t cell[32 * 32];
   for (int cy = 0; cy < n; cy++)
     for (int cx = 0; cx < n; cx++) cell[cy * n + cx] = tones[tone_at(cx, cy, n, tx, ty)];
   for (int py = 0; py < h; py++) {
     int y = by + py;
-    if (y < 0 || y >= SCREEN_H || sh->last[py] < 0) continue;
+    if (y < 0 || y >= H || sh->last[py] < 0) continue;
     float v = (py + 0.5f) / h;
     const uint16_t *row_cells = &cell[(int)(v * n) * n];
-    uint16_t *row = fb + y * SCREEN_W;
+    uint16_t *row = fb + y * W;
     if (sh->first[py] == -2) {  // linha com buraco: pixel a pixel, como antes
       for (int px = 0; px < w; px++)
-        if (in_body((px + 0.5f) / w, v) && bx + px >= 0 && bx + px < SCREEN_W)
+        if (in_body((px + 0.5f) / w, v) && bx + px >= 0 && bx + px < W)
           row[bx + px] = row_cells[sh->cell_x[px]];
       continue;
     }
     for (int px = sh->first[py]; px <= sh->last[py]; px++) {
       int x = bx + px;
-      if (x >= 0 && x < SCREEN_W) row[x] = row_cells[sh->cell_x[px]];
+      if (x >= 0 && x < W) row[x] = row_cells[sh->cell_x[px]];
     }
   }
   return true;
