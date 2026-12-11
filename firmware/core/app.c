@@ -30,6 +30,7 @@
 #include "os.h"
 #include <time.h>
 #include "face.h"
+#include "launcher.h"
 #include "link.h"
 #include "portal.h"
 #include "screen.h"
@@ -1896,6 +1897,216 @@ static void stats_tick(void) {
   stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
 }
 
+// ---- Menu de ícones ----
+// Uma grade de toque com o que o Charm faz além de conversar. Toque: um ícone abre, deslizar para os lados troca a
+// página, para baixo volta. Botões (onde há PLUS): PLUS passa ao próximo ícone, BOOT abre, PWR volta; sem PLUS, BOOT
+// passa a página. Cada ícone volta ao menu quando termina.
+
+static void open_settings(void) {
+  settings_exit_t open = settings_screen();
+  if (open == OPEN_WIFI) wifi_menu();
+  if (open == OPEN_PAIRING) pairing_then_connect();
+  if (open == OPEN_UPDATE) update_flow(false);
+  if (open == OPEN_SELFTEST) selftest();
+  if (open == OPEN_SHUTDOWN) power_off("Pelos Ajustes");
+}
+
+// Voltar de uma tela de consulta: PWR, BOOT, ou deslizar para baixo ou para a direita.
+static bool back_input(const button_event_t *e, touch_gesture_t g) {
+  if (g == TOUCH_DOWN || g == TOUCH_RIGHT) return true;
+  return g == TOUCH_NONE && e->pressed && (e->button == BTN_PWR || e->button == BTN_BOOT);
+}
+
+static bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
+
+static const char *back_hint(void) {
+  return board()->pwr ? "PWR volta" : "Deslize p/ baixo volta";
+}
+
+static void battery_screen(void) {
+  for (;;) {
+    power_update();
+    power_t p = power_get();
+    char line[64];
+    if (!p.battery) snprintf(line, sizeof line, "Sem bateria · ligado no USB");
+    else if (p.charging) snprintf(line, sizeof line, "Carregando · %u,%02u V", p.mv / 1000, p.mv % 1000 / 10);
+    else if (p.usb) snprintf(line, sizeof line, "Cheia no USB · %u,%02u V", p.mv / 1000, p.mv % 1000 / 10);
+    else snprintf(line, sizeof line, "Na bateria · %u,%02u V%s", p.mv / 1000, p.mv % 1000 / 10,
+                  p.percent <= 20 ? " · ligue no USB" : "");
+    ui_draw_charging(fb, &p, anim_t(), line);
+    ui_draw_hint(fb, back_hint());
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (input_wait(&e, &g, p.charging ? 250 : 1000)) {
+      if (back_input(&e, g)) return;
+    } else if (screen_idle()) {
+      return;
+    }
+  }
+}
+
+static void volume_screen(void) {
+  const char *hint = board()->plus ? "PLUS sobe · BOOT desce · PWR volta"
+                                   : "Toque em - ou +, ou deslize · para baixo volta";
+  for (;;) {
+    ui_draw_volume(fb, settings.volume, hint);
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) break;
+      continue;
+    }
+    int dir = 0;
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if (g == TOUCH_DOWN || (pressed && e.button == BTN_PWR)) break;
+    if (g == TOUCH_LEFT || (pressed && e.button == BTN_BOOT)) dir = -1;
+    if (g == TOUCH_RIGHT || g == TOUCH_UP || (pressed && e.button == BTN_PLUS)) dir = 1;
+    if (g == TOUCH_TAP) {
+      int x, y;
+      touch_where(&x, &y);
+      dir = x < SCREEN_UNITS / 2 ? -1 : 1;
+    }
+    if (!dir) continue;
+    settings_step(SET_VOLUME, dir);
+    settings_changed(SET_VOLUME);  // aplica e toca o som no volume novo
+  }
+  settings_save();
+}
+
+static void find_info_screen(void) {
+  const char *hint = board()->plus ? "BOOT testa o som · PWR volta" : "Toque no botão · deslize p/ baixo volta";
+  const char *note = "";
+  for (;;) {
+    ui_draw_find_info(fb, note, hint);
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) break;
+      continue;
+    }
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if (g == TOUCH_DOWN || g == TOUCH_RIGHT || (pressed && e.button == BTN_PWR)) break;
+    int x = 0, y = 0;
+    if (g == TOUCH_TAP) touch_where(&x, &y);
+    if ((pressed && e.button == BTN_BOOT) || (g == TOUCH_TAP && ui_find_info_hit(x, y))) {
+      audio_stop();
+      tones_play(TONES_FIND, 4, 30000);  // o som de verdade, uma volta: é ele que toca quando o app procura
+      note = "Assim ele toca quando você procura";
+    }
+  }
+}
+
+static void about_screen(void) {
+  char screen_text[32], server[128], memory[32];
+  const screen_t *s = screen();
+  snprintf(screen_text, sizeof screen_text, "%d×%d%s%s", s->w, s->h, s->round ? " redonda" : "", s->oled ? " AMOLED" : "");
+  config_server(server, sizeof server);
+  const char *host = strstr(server, "://") ? strstr(server, "://") + 3 : server;
+  server_pairing_t p;
+  server_pairing(&p);
+  const char *account = server_paired() ? (p.org[0] ? p.org : "conectado") : "não conectado";
+  wifi_status_t w = wifi_status();
+  const char *wifi_text = w.state == WIFI_CONNECTED ? w.ip : "sem rede";
+  snprintf(memory, sizeof memory, "%u KB · %u KB", (unsigned)os_free_internal_kb(), (unsigned)os_free_big_kb());
+  const char *labels[] = {"Versão", "Placa", "Tela", "Servidor", "Conta", "Endereço", "Livre: RAM · PSRAM"};
+  const char *values[] = {CHARM_FIRMWARE, board()->name, screen_text, host, account, wifi_text, memory};
+  const int n = (int)(sizeof labels / sizeof *labels);
+  int sel = 0;
+  for (;;) {
+    ui_draw_menu(fb, "Sobre o Charm", labels, values, n, sel,
+                 has_touch ? "Deslize rola · direita volta" : "PLUS rola · PWR volta");
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 5000)) {
+      if (screen_idle()) break;
+      continue;
+    }
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if (g == TOUCH_RIGHT || (pressed && (e.button == BTN_PWR || e.button == BTN_BOOT))) break;
+    if (g == TOUCH_DOWN || (pressed && e.button == BTN_PLUS)) sel = (sel + 1) % n;
+    else if (g == TOUCH_UP) sel = sel > 0 ? sel - 1 : 0;
+  }
+}
+
+// O que cada ícone mostra do aparelho agora.
+static void launcher_states(icon_state_t *st) {
+  for (int i = 0; i < ICON_COUNT; i++) st[i] = (icon_state_t){.level = 100};
+  wifi_status_t w = wifi_status();
+  int r = wifi_rssi();
+  st[ICON_WIFI].level = w.state != WIFI_CONNECTED ? -1 : r >= -55 ? 4 : r >= -65 ? 3 : r >= -75 ? 2 : 1;
+  st[ICON_WIFI].alert = w.state != WIFI_CONNECTED;
+  power_t p = power_get();
+  st[ICON_BATTERY].level = p.battery ? p.percent : 100;
+  st[ICON_BATTERY].alert = p.battery && !p.usb && p.percent <= 20;
+  st[ICON_VOLUME].level = settings.volume;
+  st[ICON_UPDATE].badge = update_pending() != NULL;
+}
+
+static void launcher_open(icon_t id) {
+  LOGI(TAG, "menu: %s", icon_label(id));
+  switch (id) {
+    case ICON_WIFI: wifi_menu(); break;
+    case ICON_BATTERY: battery_screen(); break;
+    case ICON_VOLUME: volume_screen(); break;
+    case ICON_UPDATE: update_flow(false); break;
+    case ICON_FIND: find_info_screen(); break;
+    case ICON_SETTINGS: open_settings(); break;
+    case ICON_ABOUT: about_screen(); break;
+    default:
+      ui_draw_message(fb, icon_label(id), "Chega numa próxima versão");
+      display_flush(fb);
+      os_delay_ms(1500);
+      break;
+  }
+  touch_set_hold_ms(700);
+  last_activity = now_ms();
+}
+
+static void launcher(void) {
+  launcher_plan_t plan;
+  launcher_plan(&plan);
+  touch_set_hold_ms(700);
+  int page = 0, focus = board()->plus ? 0 : -1;
+  const char *hint = board()->plus ? "PLUS próximo · BOOT abre · PWR volta" : "Toque abre · deslize p/ baixo volta";
+  LOGI(TAG, "menu de ícones aberto: %d×%d por página, %d páginas", plan.cols, plan.rows, plan.pages);
+  for (;;) {
+    icon_state_t states[ICON_COUNT];
+    launcher_states(states);
+    ui_draw_launcher(fb, page, focus, states, hint);
+    display_flush(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 2000)) {
+      if (screen_idle()) break;
+      continue;  // redesenha: o Wi-Fi, a bateria e a versão nova mudam sozinhos
+    }
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if (g == TOUCH_DOWN || (pressed && e.button == BTN_PWR)) break;
+    if (g == TOUCH_LEFT) page = (page + 1) % plan.pages;
+    else if (g == TOUCH_RIGHT) page = (page + plan.pages - 1) % plan.pages;
+    else if (g == TOUCH_TAP) {
+      int x, y;
+      touch_where(&x, &y);
+      int id = launcher_hit(page, x, y);
+      if (id >= 0) launcher_open((icon_t)id);
+    } else if (pressed && e.button == BTN_PLUS) {
+      focus = (focus + 1) % ICON_COUNT;
+      page = focus / plan.per_page;
+    } else if (pressed && e.button == BTN_BOOT) {
+      if (focus >= 0) launcher_open((icon_t)focus);
+      else page = (page + 1) % plan.pages;  // sem PLUS, o BOOT passa a página
+    }
+  }
+  LOGI(TAG, "menu de ícones fechado");
+  touch_set_hold_ms(home_hold_ms());
+  last_activity = now_ms();
+  show_home();
+}
+
 void app_run(void) {
   power_latch(true);
   // Cada mensagem do servidor vira dezenas de nós pequenos de JSON: na PSRAM eles não fragmentam a RAM interna.
@@ -2046,13 +2257,7 @@ void app_run(void) {
     if (plus_down >= 0 && !finding && t - plus_down >= LONG_PRESS_MS) {
       plus_down = -1;
       if (reply_open) close_reply();
-      settings_exit_t open = settings_screen();
-      if (open == OPEN_WIFI) wifi_menu();
-      if (open == OPEN_PAIRING) pairing_then_connect();
-      if (open == OPEN_UPDATE) update_flow(false);
-      if (open == OPEN_SELFTEST) selftest();
-      if (open == OPEN_SHUTDOWN) power_off("Pelos Ajustes");
-      last_activity = now_ms();
+      launcher();  // PLUS segurado: o menu de ícones (os Ajustes estão nele)
       continue;
     }
     if (pwr_down >= 0 && !finding && t - pwr_down >= 800) {  // segurando PWR: a tela conta até desligar
@@ -2129,7 +2334,10 @@ void app_run(void) {
         // O relógio: segurar até CLOCK_HOLD_MS abre os Ajustes (soltar antes não faz nada).
         int64_t from = t - home_hold_ms();
         while (touch_down_now() && now_ms() - from < CLOCK_HOLD_MS) os_delay_ms(30);
-        if (now_ms() - from >= CLOCK_HOLD_MS) plus_down = t - LONG_PRESS_MS;  // o caminho do PLUS segurado
+        if (now_ms() - from >= CLOCK_HOLD_MS) {
+          open_settings();
+          last_activity = now_ms();
+        }
         continue;
       }
       if (!reply_open && g == TOUCH_HOLD && settings.touch_talk && agent_count) {
@@ -2149,6 +2357,7 @@ void app_run(void) {
         if (g != TOUCH_NONE) reply_input(NULL, g);
       } else if (g == TOUCH_LEFT) choose(current + 1);
       else if (g == TOUCH_RIGHT) choose(current - 1);
+      else if (g == TOUCH_UP) launcher();  // deslizar para cima: o menu de ícones
     }
 
     if (!got) {

@@ -385,6 +385,44 @@ try {
     return "deslizar para baixo fechou a resposta";
   });
 
+  await step("menu", async () => {
+    // O menu de ícones: deslizar para cima na tela principal abre; os ícones são alvos de pelo menos 7 mm, então a
+    // grade muda com a tela (o Charm conta qual é ao abrir). Abre o Volume, volta, passa a página e fecha.
+    let since = Date.now();
+    await swipe(120, 200, 120, 40, 300);
+    const opened = await until("o menu abrir", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones aberto")),
+    );
+    const [, cols, rows, pages] = opened.text.match(/(\d+)×(\d+) por página, (\d+) páginas/)!.map(Number);
+    await sleep(400);
+    await shot("10-menu");
+    // O ícone `id` (na ordem de icons.h) na grade: a célula dele, em unidades (launcher.c: de 26 a 216).
+    const cell = (id: number) => {
+      const slot = id % (cols * rows), w = 240 / cols, h = Math.floor(190 / rows);
+      return { page: Math.floor(id / (cols * rows)), x: Math.floor((slot % cols) * w + w / 2), y: 26 + Math.floor(slot / cols) * h + Math.floor(h / 2) };
+    };
+    const volume = cell(6);
+    for (let i = 0; i < volume.page; i++) await swipe(200, 120, 40, 120, 250);
+    since = Date.now();
+    await swipe(volume.x, volume.y, volume.x, volume.y, 60);
+    await until("abrir o Volume", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("menu: Volume")),
+    );
+    await sleep(400);
+    await shot("10-menu-volume");
+    await swipe(120, 60, 120, 210, 300);
+    await sleep(400);
+    if (volume.page === 0 && pages > 1) await swipe(200, 120, 40, 120, 250);
+    await sleep(400);
+    await shot("10-menu-pagina");
+    since = Date.now();
+    await swipe(120, 60, 120, 210, 300);
+    await until("o menu fechar", 5000, async () =>
+      (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones fechado")),
+    );
+    return `${cols}×${rows} por página, ${pages} páginas; abriu o Volume, voltou e fechou`;
+  });
+
   await step("expressions", async () => {
     // As expressões e figurinhas do agente: o que o servidor manda de um agente que fala sem ser pedido. Só no
     // servidor falso, que dispara cada uma; o de verdade manda o `sticker` quando um agente manda uma figurinha.

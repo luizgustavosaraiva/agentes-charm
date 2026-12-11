@@ -59,6 +59,21 @@ O núcleo não supõe um tamanho de tela. `core/screen.c` lê `board()->display`
 O núcleo só conhece a placa por `board()`: quantos botões há, se o PWR chega ao processador, o nome que vai no hello
 e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare, "deslize p/ baixo sai" na muma).
 
+## As telas e o menu de ícones
+
+- `core/ui_kit.h` tem o que as telas têm em comum: as cores do tema e o desenho em unidades (`rect`, `round_rect`,
+  `draw_text`, `clear`…), mais a quebra de linhas e o degradê (`ui_kit.c`). Uma tela nova usa isso em vez de pixels.
+- `core/icons.c` desenha os ícones: um ladrilho com o degradê pontilhado de uma cor dos agentes e o desenho em pixel
+  art (grades de 12×12 na flash), em escala inteira; o que muda com o aparelho (barras do Wi-Fi, carga, volume, versão
+  nova) vem no `icon_state_t`.
+- `core/launcher.c` monta a grade pelo tamanho mínimo de um alvo de toque, 7 mm: 3×3 por página nas telas de 240 px,
+  3×2 na redonda de 466. Quem abre cada ícone é `app.c` (`launcher()`).
+
+| Placa | Abrir o menu | Próximo ícone | Abrir o ícone | Trocar a página | Voltar |
+|---|---|---|---|---|---|
+| `waveshare-154` | segurar PLUS ou deslizar para cima | PLUS | BOOT ou toque | deslizar para o lado | PWR ou deslizar para baixo |
+| `spotpear-154-muma` | deslizar para cima | (toque) | toque | BOOT ou deslizar para o lado | deslizar para baixo |
+
 ## Uma placa nova
 
 1. **Se ela cabe na porta ESP32** (tela ST7789 por SPI, toque CST816, codec ES8311/ES7210, I2S): crie

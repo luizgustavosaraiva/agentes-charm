@@ -26,6 +26,21 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
   trás). Todos os passos dos testes passam nele; a página mostra a tela redonda.
 - Custo: +66 KB de flash (as letras `--hd`), +48 bytes de RAM interna.
 
+### Menu de ícones
+
+- Deslizar para cima na tela principal abre uma grade de ícones, como a de um relógio: Relógio, Cronômetro,
+  Temporizador, Calorias, Wi-Fi, Bateria, Volume, Atualizar, Encontrar, Ajustes e Sobre. Na Waveshare, segurar o +
+  também abre (os Ajustes agora estão nele; segurar o dedo no relógio continua abrindo os Ajustes).
+- Os ícones são pixel art com o degradê pontilhado das cores dos agentes, e mostram o aparelho: as barras do Wi-Fi (ou
+  riscado, sem rede), a carga e o volume, âmbar quando algo pede atenção, e um ponto verde quando há versão nova.
+- Cada ícone é um alvo de pelo menos 7 mm: 9 por página nas telas de 1,54", 6 na redonda. Deslizar para os lados troca
+  a página, um toque abre, deslizar para baixo volta. Com botões: PLUS passa ao próximo, BOOT abre, PWR volta; na muma,
+  BOOT passa a página.
+- Telas novas: Bateria (carga, tensão e se está carregando), Volume (degraus; toque em − ou +), Encontrar (como achar
+  o Charm pelo app e um teste do som) e Sobre (versão, placa, tela, servidor, conta, endereço e memória livre).
+- As telas do núcleo passam a dividir `core/ui_kit.h` (cores e desenho em unidades).
+- Custo: +8,4 KB de flash; a RAM interna caiu 192 bytes (as linhas da quebra de texto agora são um só buffer).
+
 ## 0.22.0 · 2026-12-10 · Decisões completas no Charm
 
 O trabalho não para quando a pessoa só está com o Charm: tudo o que um agente espera dela chega à tela, com o que ela

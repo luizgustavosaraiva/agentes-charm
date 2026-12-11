@@ -98,7 +98,8 @@ Charms, onde você vê a versão, atualiza, vê a tela dele ou o remove.
 | **Trocar de agente** | aperte + ou deslize para o lado | deslize para o lado |
 | **Ler a resposta** | toque ou deslize para avançar | toque ou deslize para avançar |
 | **Fechar a resposta** | PWR | deslize para baixo |
-| **Ajustes** | segure + | segure o dedo no relógio |
+| **Menu de ícones** | segure +, ou deslize para cima | deslize para cima |
+| **Ajustes** | no menu de ícones | no menu de ícones, ou segure o dedo no relógio |
 | **Apagar a tela** | PWR | a tela apaga sozinha; toque para acender |
 
 A resposta aparece na tela de quem respondeu, com o rosto e o nome dele, e é falada na voz dele. Tudo fica também na

@@ -33,6 +33,13 @@ O plano original:
 
 ## 3. Menu de ícones
 
+**Feito (Não lançado no [CHANGELOG](CHANGELOG.md)):** a grade de toque com os ícones em pixel art e dither, nas cores
+dos agentes; abre deslizando para cima (ou segurando o PLUS) e anda também pelos botões (veja "As telas e o menu de
+ícones" em [ARQUITETURA.md](ARQUITETURA.md)). Falta: arrastar a página acompanhando o dedo (hoje troca ao soltar) e
+ícones para os apps que vierem depois.
+
+O plano original:
+
 Um menu de tela inteira, de toque, como o de um celular: uma grade de ícones bonitos, no estilo do agentes.chat (pixel e
 dither, mas moderno), para chegar a tudo sem decorar botões.
 

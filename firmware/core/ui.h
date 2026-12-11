@@ -83,3 +83,12 @@ int ui_decision_pages(const ui_decision_t *d);
 // Onde um toque caiu: no texto paginado, num botão (sim, não, o único de "Entendi"/"Recusar", uma opção) ou fora.
 typedef enum { DEC_HIT_NONE, DEC_HIT_TEXT, DEC_HIT_NO, DEC_HIT_YES, DEC_HIT_OPTION } ui_decision_hit_t;
 ui_decision_hit_t ui_decision_hit(const ui_decision_t *d, int x, int y, int *option);
+
+// Uma linha de dica embaixo da tela (como voltar), por cima do que já está desenhado.
+void ui_draw_hint(uint16_t *fb, const char *hint);
+// Menu de ícones › Volume: o nível (0..100) em degraus e como mudar (`hint`).
+void ui_draw_volume(uint16_t *fb, int volume, const char *hint);
+// Menu de ícones › Encontrar: como achar o Charm pelo app e o botão "Testar o som" (`note`: o que o teste fez).
+void ui_draw_find_info(uint16_t *fb, const char *note, const char *hint);
+// Se o toque caiu no botão "Testar o som".
+bool ui_find_info_hit(int x, int y);
