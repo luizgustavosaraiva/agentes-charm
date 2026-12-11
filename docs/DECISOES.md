@@ -22,6 +22,20 @@ conversa feita pelo Charm é respondida no Charm.
   Daí em diante tudo o que esse agente pede, inclusive de trabalho em segundo plano e missões, vai também ao Charm, que
   mostra "Te chamo pelo Charm" sob o rosto do agente. O modo desliga sozinho quando a pessoa volta a falar com o agente
   por outro canal que não o Charm. Não há botão para isso no Charm.
+- O agente entende "Charm", "gadget", "aparelho" e "dispositivo" como a mesma coisa, e desliga o modo quando a pessoa
+  pede ("voltei", "pode parar de me chamar pelo Charm"). Ao ligar, ele avisa que escrever de novo pelo computador
+  desliga. Enquanto ligado, o pedido vai ao Charm **e** continua no app; respondido num, some do outro.
+- **Threads.** Uma thread da conversa com o agente segue a mesma regra, inclusive o que o trabalho em segundo plano pede
+  nela. No Charm, o pedido traz a thread em `where` ("Thread: <título>"). Escolher uma opção (`choice:n`) responde o
+  cartão onde ele está, com a resposta na thread; o que a pessoa fala livremente pelo Charm continua indo para a conversa
+  direta. Pergunta que pede resposta em palavras numa thread fica no app (`open_app`): responder thread por voz ainda
+  não existe.
+- **Ao conectar (ou quando o servidor reinicia)** o Charm recebe de novo só o que está aberto no app agora e que foi
+  pedido pelo caminho do Charm **no momento em que foi pedido**: a última mensagem da pessoa naquela conversa, antes do
+  pedido, veio por este Charm, ou o modo "me chame pelo gadget" já estava ligado para aquele agente. Nada de outros
+  agentes, outros canais ou do que foi pedido enquanto a pessoa escrevia pelo app. O "Entendi" fica guardado no banco
+  do servidor (`gadget_seen`): um deploy não traz de volta o que a pessoa já viu. O firmware, por sua vez, ignora um id
+  que ainda está na lista dele.
 - Um pedido respondido no app sai do Charm.
 
 ## O que chega
