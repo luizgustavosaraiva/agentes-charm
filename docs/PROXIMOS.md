@@ -5,6 +5,14 @@ O que está planejado para o Charm, na ordem em que deve vir. Nada aqui está pr
 
 ## 1. Animação do agente
 
+**Feito (Não lançado no [CHANGELOG](CHANGELOG.md)):** o agente da tela principal em camadas (sombra, corpo, acessório e
+olhos, cada plano com o seu deslocamento) flutuando sobre a sombra, a 12 quadros por segundo parado e 20 quando algo
+acontece, enviando só o retângulo que mudou. Falta: medir na placa (os números do CHANGELOG são do computador e de
+estimativa; o Charm já manda `fps`, `frameUs`, `sentFps` e `sentKpx` a cada minuto) e ajustar as taxas pelo que a
+bateria mostrar; levar as camadas à figurinha e à resposta.
+
+O plano original:
+
 O agente da tela hoje é desenhado em quadros parados (pose, olhos, piscar, figurinhas). A ideia é dar a ele a mesma vida
 do app: um desenho em camadas (corpo, olhos, acessório, sombra) que se movem com um pouco de profundidade, como um 3D
 feito de planos.

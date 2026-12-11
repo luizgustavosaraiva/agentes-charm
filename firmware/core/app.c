@@ -228,17 +228,26 @@ static float listen_level;  // 0..1, a voz enquanto grava
 static float anim_t(void) { return (now_ms() - anim_start) / 1000.0f; }
 static void update_status(void);
 
+// Bateria fraca (20% ou menos, fora do USB): a animação anda mais devagar e o agente para de flutuar.
+static bool battery_low(void) {
+  power_t p = power_get();
+  return p.battery && !p.usb && p.percent <= 20;
+}
+
 static void home_pose(agent_pose_t *out) {
   const agent_state_t *st = agent_count ? &states[current] : NULL;
   bool working = mood == MOOD_SENDING || (st && st->busy);
   agent_pose_t pose = {0};
   agent_idle_pose(anim_t(), (float)current, working, &pose);
+  pose.depth = 1;  // na tela principal, em camadas
+  if (battery_low()) pose.lift = 0;
   if (mood == MOOD_LISTEN) {  // ouvindo: olhos bem abertos, o corpo pulsa com a voz
     pose.eyes = "wide";
     pose.expression = NULL;
     pose.blink = false;
     pose.turn_x = pose.turn_y = 0;
     pose.squash = -listen_level * 1.2f;
+    pose.lift = 0;  // ouvindo, fica no chão: quem se mexe é a voz
     pose.active = false;
   } else if (working) {
     pose.look_x = 0.04f, pose.look_y = -0.05f;  // olhando para cima, pensando
@@ -1845,9 +1854,10 @@ static void update_flow(bool from_app) {
 static int stat_frames;
 static int64_t stat_frame_us;
 static int stat_sent;  // quadros que foram de fato para o painel (os iguais ao anterior não vão)
+static int64_t stat_px;  // pixels enviados ao painel pela animação (só os retângulos que mudaram)
 
-// A animação nova envia só as linhas que mudaram desde o último quadro (piscar: só os olhos; nada mudou: nada).
-// A cópia do que o painel mostra perde a validade quando a tela inteira é enviada de novo.
+// A animação envia só o retângulo que mudou desde o último quadro, nas linhas y0..y1-1 (piscar: só os olhos; nada
+// mudou: nada). A cópia do que o painel mostra perde a validade quando a tela inteira é enviada de novo.
 static void flush_changed(int y0, int y1) {
   static uint16_t *shown;
   static uint32_t shown_gen = UINT32_MAX;
@@ -1855,8 +1865,8 @@ static void flush_changed(int y0, int y1) {
   if (!shown) shown = os_big_alloc((size_t)W * screen()->h * sizeof(uint16_t));
   const size_t row = W * sizeof(uint16_t);
   if (!shown || shown_gen != display_generation()) {
-    display_flush_rows(fb, y0, y1);
-    stat_sent++;
+    display_flush_rect(fb, 0, y0, W, y1);
+    stat_sent++, stat_px += (y1 - y0) * W;
     if (shown) {
       memcpy(shown + y0 * W, fb + y0 * W, (y1 - y0) * row);
       shown_gen = display_generation();
@@ -1867,9 +1877,20 @@ static void flush_changed(int y0, int y1) {
   while (a <= b && !memcmp(fb + a * W, shown + a * W, row)) a++;
   if (a > b) return;  // igual ao que já está na tela
   while (b > a && !memcmp(fb + b * W, shown + b * W, row)) b--;
-  display_flush_rows(fb, a, b + 1);
-  memcpy(shown + a * W, fb + a * W, (b + 1 - a) * row);
-  stat_sent++;
+  // As colunas: da primeira à última que mudou, em qualquer das linhas.
+  int left = W, right = -1;
+  for (int y = a; y <= b; y++) {
+    const uint16_t *now = fb + y * W, *was = shown + y * W;
+    int l = 0, r = W - 1;
+    while (l < W && now[l] == was[l]) l++;
+    if (l == W) continue;  // linha igual
+    while (r > l && now[r] == was[r]) r--;
+    if (l < left) left = l;
+    if (r > right) right = r;
+  }
+  display_flush_rect(fb, left, a, right + 1, b + 1);
+  for (int y = a; y <= b; y++) memcpy(shown + y * W + left, fb + y * W + left, (right + 1 - left) * sizeof(uint16_t));
+  stat_sent++, stat_px += (b + 1 - a) * (right + 1 - left);
 }
 
 static void stats_tick(void) {
@@ -1893,21 +1914,21 @@ static void stats_tick(void) {
                   os_stack_left("websocket_task"), os_stack_left("print"), os_stack_left("buttons"),
                   os_stack_left("tiT"), os_stack_left("sys_evt"), os_stack_left("esp_timer"),
                   since_release(turn.sent), since_release(turn.heard), since_release(turn.text),
-                  since_release(audio_first_sound_us() / 1000)};
+                  since_release(audio_first_sound_us() / 1000), (int)(stat_px / span)};
   static const char *const keys[] = {"mv",     "pct",  "chg",  "usb",   "rssi",  "cpu",    "fps",     "frameMs",
                                      "screen", "awakeS", "upS", "heap", "wDrops", "wReason", "wsDrops", "dozeS",
                                      "sentFps", "frameUs", "heapMin", "heapBig", "psram", "stMain",
                                      "stUpd", "stPlay", "stWifi", "stTalk", "stWs", "stShot",
                                      "stBtn", "stNet", "stEvt", "stTmr",
-                                     "tSent", "tHeard", "tText", "tPlay"};
+                                     "tSent", "tHeard", "tText", "tPlay", "sentKpx"};
   link_stats(values, keys, (int)(sizeof keys / sizeof keys[0]));
-  LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms, tela acesa %d s no minuto", p.mv, p.percent,
-           cpu, values[6], values[7], values[9]);
+  LOGI(TAG, "energia: %d mV %d%%, cpu %d%%, %d quadros/s de %d ms (%d enviados, %d mil pixels/s), tela acesa %d s no "
+       "minuto", p.mv, p.percent, cpu, values[6], values[7], values[16], values[36], values[9]);
   char stacks[224];
   os_stack_report(stacks, sizeof stacks);
   LOGI(TAG, "memória: RAM interna %d KB livres (mínimo %d, maior bloco %d), PSRAM %d KB; pilhas livres: %s", values[11],
        values[18], values[19], values[20], stacks);
-  stat_frames = 0, stat_frame_us = 0, stat_sent = 0, screen_ms = 0;
+  stat_frames = 0, stat_frame_us = 0, stat_sent = 0, stat_px = 0, screen_ms = 0;
 }
 
 // ---- Apps do Charm ----
@@ -2549,13 +2570,13 @@ void app_run(void) {
     decisions_expire();
     trial_tick();
     update_tick();
-    // Animação: ~12 quadros por segundo com a tela acesa. Na resposta, só o rosto pequeno (falando).
-    // Animação: ~10 quadros por segundo quando algo acontece, ~7 parado. Na tela principal só a área do agente é
-    // redesenhada e enviada; a tela inteira a cada 10 s (relógio, bateria) ou 1 s carregando.
+    // Animação, só com a tela acesa: 20 quadros por segundo quando algo acontece, 12 parado, 6 com a bateria fraca.
+    // Na tela principal só a área do agente é redesenhada, e só o retângulo que mudou vai ao painel; a tela inteira a
+    // cada 10 s (relógio, bateria) ou 1 s carregando. Na resposta, só o rosto pequeno (falando).
     static int64_t last_frame, last_full;
     bool lively = mood == MOOD_LISTEN || mood == MOOD_SENDING || audio_playing() ||
                   (agent_count && (states[current].busy || states[current].work_live));
-    int frame_ms = lively ? 100 : 140;
+    int frame_ms = battery_low() ? 166 : lively ? 50 : 83;
     audio_idle_tick();
     apply_radio_sleep();
     set_doze(!screen_on && !power_get().usb && !audio_playing() && !talking_now && mood != MOOD_SENDING);

@@ -74,6 +74,16 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
 | `waveshare-154` | segurar PLUS ou deslizar para cima | PLUS | BOOT ou toque | deslizar para o lado | PWR ou deslizar para baixo |
 | `spotpear-154-muma` | deslizar para cima | (toque) | toque | BOOT ou deslizar para o lado | deslizar para baixo |
 
+## A animação
+
+- Só com a tela acesa: com ela apagada não há quadro nenhum. 20 quadros por segundo quando algo acontece (ouvindo,
+  enviando, falando, trabalhando), 12 parado, 6 com a bateria fraca (20% ou menos, fora do USB), e aí sem flutuar.
+- Na tela principal, `agent_draw` desenha em camadas (`pose.depth = 1`): a sombra pontilhada no chão, o corpo que
+  flutua (`pose.lift`), o acessório e os olhos, cada plano andando com a cabeça numa proporção diferente. Os
+  desenhos pequenos (cartões, resposta, figurinhas) seguem planos (`depth = 0`), iguais a antes.
+- `flush_changed` compara o quadro com o que o painel mostra e envia só o retângulo que mudou
+  (`display_flush_rect`), não as linhas inteiras.
+
 ## Os apps
 
 Os apps do menu de ícones são telas do núcleo, como os Ajustes: o laço de cada um fica em `app.c`, o desenho em

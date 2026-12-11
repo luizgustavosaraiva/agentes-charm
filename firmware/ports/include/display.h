@@ -12,8 +12,8 @@ void display_init(void);
 void display_backlight(uint8_t percent);
 // Desenha o quadro inteiro a partir de um framebuffer RGB565 do tamanho do painel (board()->display).
 void display_flush(const uint16_t *fb);
-// Só as linhas y0..y1-1 (a animação muda só o agente: menos dados no SPI).
-void display_flush_rows(const uint16_t *fb, int y0, int y1);
+// Só o retângulo de x0..x1-1 e y0..y1-1 (a animação muda só o agente: menos dados no SPI).
+void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1);
 // O painel dorme com a tela apagada.
 void display_sleep(bool sleep);
 // Quantas vezes a tela inteira foi enviada (ou o painel dormiu): uma cópia do que o painel mostra vale enquanto não muda.

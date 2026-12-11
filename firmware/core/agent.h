@@ -25,10 +25,16 @@ typedef struct {
   const char *expression;  // "happy", "closed", "wink", "surprised", "dizzy", "heart", "star" ou NULL
   bool active;           // trabalhando: a antena pisca
   float t;               // segundos, para o que pisca
+  // Profundidade (0 = plano, como nos cartões e na resposta; 1 = em camadas, na tela principal): o corpo flutua sobre
+  // a própria sombra, e os planos (sombra, corpo, acessório, olhos) se deslocam em quantidades diferentes quando a
+  // cabeça vira, como um 3D feito de planos.
+  float depth;
+  float lift;  // 0..1: quanto o corpo flutua acima do chão (a sombra encolhe e clareia)
 } agent_pose_t;
 
-// A vida de um agente parado no instante `t` (segundos), como idlePose do app: vira o olhar, pisca, respira e às
-// vezes faz uma expressão. `seed` tira vários agentes do passo; `active` acelera tudo (trabalhando).
+// A vida de um agente parado no instante `t` (segundos), como idlePose do app: vira o olhar, pisca, respira, flutua e
+// às vezes faz uma expressão. `seed` tira vários agentes do passo; `active` acelera tudo (trabalhando). A pose sai
+// plana (`depth` 0): quem quer as camadas liga.
 void agent_idle_pose(float t, float seed, bool active, agent_pose_t *out);
 
 // Desenha o corpo de lado `s` com o canto de cima à esquerda em (x, y).

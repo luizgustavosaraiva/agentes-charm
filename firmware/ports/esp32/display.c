@@ -155,15 +155,20 @@ void display_flush(const uint16_t *fb) {
   }
 }
 
-void display_flush_rows(const uint16_t *fb, int y0, int y1) {
+void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1) {
+  if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
+  if (x1 > BOARD_LCD_W) x1 = BOARD_LCD_W;
   if (y1 > BOARD_LCD_H) y1 = BOARD_LCD_H;
-  if (y1 > y0) mirror_rows(fb, y0, y1);
+  if (x1 <= x0 || y1 <= y0) return;
+  mirror_rows(fb, y0, y1);
   if (asleep) return;
-  for (int y = y0; y < y1; y += BAND_ROWS) {
-    int rows = y1 - y < BAND_ROWS ? y1 - y : BAND_ROWS;
-    memcpy(band, fb + y * BOARD_LCD_W, BOARD_LCD_W * rows * sizeof(uint16_t));
-    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 0, y, BOARD_LCD_W, y + rows, band));
+  // A faixa de DMA leva BAND_ROWS linhas inteiras; um retângulo estreito cabe em mais linhas por envio.
+  const int w = x1 - x0, per_band = BOARD_LCD_W * BAND_ROWS / w;
+  for (int y = y0; y < y1; y += per_band) {
+    int rows = y1 - y < per_band ? y1 - y : per_band;
+    for (int r = 0; r < rows; r++) memcpy(band + r * w, fb + (y + r) * BOARD_LCD_W + x0, w * sizeof(uint16_t));
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, x0, y, x1, y + rows, band));
     xSemaphoreTake(sent, portMAX_DELAY);
   }
 }

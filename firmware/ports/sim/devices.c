@@ -44,10 +44,13 @@ void display_flush(const uint16_t *fb) {
   memcpy(frame, fb, frame_bytes());
   generation++;
 }
-void display_flush_rows(const uint16_t *fb, int y0, int y1) {
+void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1) {
+  if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
+  if (x1 > frame_w) x1 = frame_w;
   if (y1 > frame_h) y1 = frame_h;
-  if (y1 > y0) memcpy(frame + y0 * frame_w, fb + y0 * frame_w, (size_t)(y1 - y0) * frame_w * 2);
+  for (int y = y0; x1 > x0 && y < y1; y++)
+    memcpy(frame + y * frame_w + x0, fb + y * frame_w + x0, (size_t)(x1 - x0) * 2);
   generation++;
 }
 void display_sleep(bool sleep) {

@@ -11,6 +11,20 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ## Não lançado
 
+### Agente em camadas
+
+- Na tela principal o agente tem profundidade: flutua devagar sobre uma sombra pontilhada (que encolhe e clareia
+  quando ele sobe), e quando a cabeça vira, a sombra, o corpo, o acessório e os olhos andam em quantidades diferentes,
+  como um 3D feito de planos.
+- Mais fluido: 12 quadros por segundo parado (antes 7) e 20 quando algo acontece (antes 10). Com a bateria fraca, 6 e
+  sem flutuar; com a tela apagada, nada.
+- Só o retângulo que mudou vai ao painel (antes, as linhas inteiras): no computador, metade dos bytes por quadro
+  (12 fps parado: 21 KB em vez de 42 KB, cerca de 4 ms de SPI a 40 MHz; na redonda de 466, 41 KB em vez de 122 KB).
+- Um chapéu alto não deixa mais rastro na barra de status: a faixa limpa vai até ele e a barra é redesenhada.
+- O diagnóstico de cada minuto ganha `sentKpx` (mil pixels enviados por segundo).
+- Custo estimado na placa (sem medir no aparelho): o desenho do agente leva cerca de 12 a 14 ms por quadro (pela
+  medida da 0.15.0), então a CPU média sobe de ~8% para ~8 a 10% parado e ~13% com o agente ativo, com a tela acesa.
+
 ### Telas de vários tamanhos e formatos
 
 - A placa diz como é a tela (`board()->display`: largura, altura, redonda, AMOLED e a largura física), e o núcleo deixa

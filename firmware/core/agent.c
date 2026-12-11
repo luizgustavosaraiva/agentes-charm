@@ -315,6 +315,8 @@ void agent_idle_pose(float t, float seed, bool active, agent_pose_t *out) {
   out->squash = sinf(t * (active ? 4 : 2.1f) + seed) * (active ? 0.7f : 0.35f);
   out->active = active;
   out->t = t;
+  out->depth = 0;
+  out->lift = 0.5f + 0.5f * sinf(t * (active ? 3.2f : 1.5f) + seed * 2);
   out->expression = NULL;
   if (!active) {
     float every = 6.5f, phase = fmodf(t + seed * 5, every);
@@ -402,6 +404,25 @@ void agent_overhang(const agent_t *a, float *left, float *top, float *right, flo
   }
 }
 
+// A sombra no chão, debaixo do corpo: uma elipse pontilhada (Bayer) num tom bem escuro do agente, por cima do fundo
+// que já está no quadro. Mais alto o corpo, menor e mais rala.
+static void draw_shadow(uint16_t *fb, float cx, float cy, float rx, float ry, float strength, uint16_t c) {
+  const screen_t *scr = screen();
+  for (int y = (int)floorf(cy - ry); y <= (int)ceilf(cy + ry); y++) {
+    if (y < 0 || y >= scr->h) continue;
+    float dy = (y + 0.5f - cy) / ry;
+    if (dy * dy >= 1) continue;
+    float half = rx * sqrtf(1 - dy * dy);
+    for (int x = (int)floorf(cx - half); x <= (int)ceilf(cx + half); x++) {
+      if (x < 0 || x >= scr->w) continue;
+      float dx = (x + 0.5f - cx) / rx, d = dx * dx + dy * dy;
+      if (d >= 1) continue;
+      // Mais densa no meio: o limiar do pontilhado cai do centro para a borda.
+      if ((1 - d) * strength > (BAYER[(x & 3) + (y & 3) * 4] + 0.5f) / 16) fb[y * scr->w + x] = c;
+    }
+  }
+}
+
 void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent_pose_t *pose) {
   rgb_t top, bottom;
   gradient_of(a, &top, &bottom);
@@ -410,9 +431,22 @@ void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent
                        to565(mix(top, white, 0.5f))};
   int n = s <= 64 ? 18 : s <= 160 ? 22 : 26;  // células do pontilhado (ditherCells)
   float tx = pose ? pose->turn_x : 0, ty = pose ? pose->turn_y : 0, sq = pose ? pose->squash : 0;
+  float depth = pose ? pose->depth : 0, lift = pose ? pose->lift : 0;
   // A respiração (bodyFrame): o corpo alarga e achata em volta do meio de baixo.
   int w = (int)lroundf(s * (1 + 0.035f * sq)), h = (int)lroundf(s * (1 - 0.045f * sq));
   int bx = x + (s - w) / 2, by = y + (s - h);
+  // Em camadas: cada plano anda com a cabeça na proporção da sua distância (a sombra, no chão, quase nada e para o
+  // lado oposto; o corpo pouco; o acessório mais; os olhos, na frente, mais que todos), e o corpo flutua.
+  int eye_dx = 0, eye_dy = 0, acc_dx = 0;
+  if (depth > 0) {
+    float rise = depth * lift * 0.035f * s;
+    draw_shadow(fb, x + s * (0.5f - 0.03f * depth * tx), y + s * 1.01f, s * (0.40f - 0.06f * lift * depth), s * 0.04f,
+                1.15f - 0.45f * lift * depth, to565(mix(bottom, black, 0.55f)));
+    bx += (int)lroundf(depth * 0.025f * tx * s);
+    by -= (int)lroundf(rise);
+    eye_dx = (int)lroundf(depth * 0.03f * tx * s), eye_dy = (int)lroundf(depth * 0.025f * ty * s);
+    acc_dx = (int)lroundf(depth * 0.04f * tx * s);
+  }
   // Pixel a pixel só se faltar memória para o contorno guardado (o mesmo desenho, mais lento).
   if (!draw_body_fast(fb, tones, bx, by, w, h, n, tx, ty))
   for (int py = 0; py < h; py++) {
@@ -424,8 +458,8 @@ void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent
       put(fb, bx + px, by + py, tones[tone_at((int)(u * n), cy, n, tx, ty)]);
     }
   }
-  draw_eyes(fb, bx, by, w < h ? w : h, pose && pose->eyes ? pose->eyes : a->eyes, pose);
+  draw_eyes(fb, bx + eye_dx, by + eye_dy, w < h ? w : h, pose && pose->eyes ? pose->eyes : a->eyes, pose);
   // Os acessórios acompanham a cabeça, um pouco menos que os olhos.
   int hx = (int)lroundf((0.02f * tx) * s), hy = (int)lroundf((0.015f * ty - 0.03f * sq) * s);
-  draw_accessory(fb, x + hx, by + hy, s, a->accessory, pose);
+  draw_accessory(fb, x + hx + acc_dx, by + hy, s, a->accessory, pose);
 }

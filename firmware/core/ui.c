@@ -11,6 +11,7 @@
 #define HINT_FIND (board()->plus ? "Toque na tela ou\naperte qualquer botão" : "Toque na tela ou\naperte o botão BOOT")
 #define HINT_DECISION (board()->plus ? "BOOT sim · PLUS não · segure e fale" : "Toque sim ou não · segure e fale")
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -94,6 +95,7 @@ void ui_draw_message(uint16_t *fb, const char *title, const char *detail) {
 
 // ---- Wi-Fi --------------------------------------------------------------
 
+#include <math.h>
 #include <stdio.h>
 
 #include "qrcodegen.h"
@@ -172,12 +174,13 @@ static void draw_wifi(uint16_t *fb, int x, int y, int bars, bool server) {
   }
 }
 
-// A barra de status mora na faixa de cima (y de 6 a 20): a hora à esquerda, o resto à direita, até onde a faixa
-// cabe na tela (screen_band: o painel inteiro na quadrada, a corda do círculo na redonda).
+// A barra de status mora na faixa de cima (y de 6 a STATUS_BOTTOM): a hora à esquerda, o resto à direita, até onde a
+// faixa cabe na tela (screen_band: o painel inteiro na quadrada, a corda do círculo na redonda).
+#define STATUS_BOTTOM 20
 static void draw_status(uint16_t *fb) {
   const power_t *p = &status.power;
   int left, right;
-  screen_band(6, 20, 14, &left, &right);
+  screen_band(6, STATUS_BOTTOM, 14, &left, &right);
   if (p->battery) {
     draw_battery(fb, right - 22, 8, 22, 12, p, status.t);
     char pct[8];
@@ -224,8 +227,16 @@ static void draw_agent_area(uint16_t *fb, const agent_t *a, bool done, const age
 }
 
 void ui_draw_home_agent(uint16_t *fb, const agent_t *a, bool done, const agent_pose_t *pose, int *y0, int *y1) {
-  clear_rows(fb, AGENT_TOP, AGENT_BOTTOM, y0, y1);
+  // Um chapéu alto passa de AGENT_TOP (e o corpo flutua até 4% acima): a faixa limpa sobe até ele, e a barra de status
+  // que ela cobrir é desenhada de novo, por cima, como na tela inteira.
+  float left, top, right, bottom;
+  agent_overhang(a, &left, &top, &right, &bottom);
+  int from = BODY_Y - (int)ceilf((top + 0.05f) * BODY);
+  if (from > AGENT_TOP) from = AGENT_TOP;
+  if (from < 0) from = 0;
+  clear_rows(fb, from, AGENT_BOTTOM, y0, y1);
   draw_agent_area(fb, a, done, pose);
+  if (from < STATUS_BOTTOM) draw_status(fb);
 }
 
 void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
