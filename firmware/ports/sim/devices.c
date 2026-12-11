@@ -42,6 +42,7 @@ void display_init(void) {
 void display_backlight(uint8_t percent) { backlight = percent; }
 void display_flush(const uint16_t *fb) {
   memcpy(frame, fb, frame_bytes());
+  sim_targets_shown();
   generation++;
 }
 void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1) {
@@ -51,6 +52,7 @@ void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1) {
   if (y1 > frame_h) y1 = frame_h;
   for (int y = y0; x1 > x0 && y < y1; y++)
     memcpy(frame + y * frame_w + x0, fb + y * frame_w + x0, (size_t)(x1 - x0) * 2);
+  sim_targets_shown();
   generation++;
 }
 void display_sleep(bool sleep) {

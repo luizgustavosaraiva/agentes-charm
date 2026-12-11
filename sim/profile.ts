@@ -28,14 +28,3 @@ export function boardProfile(name: string) {
     widthUm: num("LCD_WIDTH_UM", 27720),
   };
 }
-
-// O mesmo plano de core/screen.c: onde o quadro de 240×240 unidades cai na tela, para os testes tocarem nos botões
-// que as telas desenham em unidades.
-export function screenPlan(p: ReturnType<typeof boardProfile>) {
-  let side = Math.min(p.w, p.h);
-  if (p.round) side = Math.floor((side * 68) / 100);
-  const unitQ8 = Math.floor((side * 256) / 240);
-  const fx = Math.floor((p.w - side) / 2), fy = Math.floor((p.h - side) / 2);
-  const su = (u: number) => Math.sign(u) * Math.floor((Math.abs(u) * unitQ8 + 128) / 256);
-  return { x: (u: number) => fx + su(u), y: (u: number) => fy + su(u), unitQ8 };
-}

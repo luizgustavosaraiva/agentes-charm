@@ -106,6 +106,8 @@ ui_quick_hit_t ui_quick_hit(const ui_quick_t *q, int x, int y, int *option);
 void ui_draw_hint(uint16_t *fb, const char *hint);
 // Menu de ícones › Volume: o nível (0..100) em degraus e como mudar (`hint`).
 void ui_draw_volume(uint16_t *fb, int volume, const char *hint);
+// O toque no Volume: -1 na metade do "-", 1 na do "+", 0 fora.
+int ui_volume_hit(int x, int y);
 // Menu de ícones › Encontrar: como achar o Charm pelo app e o botão "Testar o som" (`note`: o que o teste fez).
 void ui_draw_find_info(uint16_t *fb, const char *note, const char *hint);
 // Se o toque caiu no botão "Testar o som".

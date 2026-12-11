@@ -7,7 +7,8 @@
 #include "icons.h"
 
 // O plano da grade nesta tela, em unidades: cada célula (o ícone e o nome) é um alvo de toque de pelo menos 7 mm de
-// lado, então quantas cabem por página depende da densidade (3×3 nas telas de 240 px, 3×2 na redonda de 466).
+// lado, com lugar para o nome e um ladrilho de 3 pixels por pixel da arte, então quantas cabem por página depende do
+// tamanho da tela (3×3 nas de 240 px, 3×2 na redonda de 466, 3×1 na deitada de 240×135, 4×3 numa de 320×240).
 typedef struct {
   int cols, rows, per_page, pages;
   int top, cell_w, cell_h;  // onde a grade começa e o tamanho de cada célula

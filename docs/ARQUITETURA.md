@@ -42,18 +42,38 @@ antes de toda compilação (`tools/build.sh` e `sim/build.sh`).
 
 O núcleo não supõe um tamanho de tela. `core/screen.c` lê `board()->display` na partida e monta um plano:
 
-- As telas são desenhadas em **unidades**, num quadro de 240×240 unidades. Nas placas de 240×240 uma unidade é um
-  pixel, e o desenho é o mesmo de antes, pixel a pixel.
-- Numa tela quadrada o quadro ocupa o painel inteiro. Numa **redonda**, o quadro é um quadrado de 68% do diâmetro,
-  dentro do círculo e com folga na borda: nada do que importa (texto, botões, o agente) fica fora dele. O fundo cobre
-  o painel todo.
+- **A letra sai da densidade.** Há dois jogos de letras (`tools/gen_font.py`): o de 240 px e o `--hd`, 4/3 maior.
+  `font_jogo()` (`core/font.c`) escolhe o maior cuja linha de texto não passa de 2,5 mm no painel (`FONT_FITS` em
+  `font.h`, a única regra): o de 240 px nas telas de 1,54" (2,2 mm; o `--hd` daria 2,9) e na deitada de 1,14", o
+  `--hd` na redonda de 466. A escolha é feita **na compilação**: o CMake lê `BOARD_LCD_W` e `BOARD_LCD_WIDTH_UM` do
+  `board.h` da placa e passa `PORT_DISPLAY_W` e `PORT_DISPLAY_WIDTH_UM`, e cada binário leva só o jogo que usa (as
+  placas de 240 px não carregam as letras `--hd`). O simulador, que troca de perfil sem recompilar, leva os dois e
+  escolhe na partida.
+- As telas são desenhadas em **unidades**: uma unidade é um pixel na escala das letras (1 pixel com o jogo de 240 px,
+  4/3 com o `--hd`). O plano põe um quadro na área útil e diz quantas unidades ele tem (`UW` × `UH`): 240×240 nas
+  placas de 240×240, onde o desenho é o de sempre, pixel a pixel.
+- **A organização sai da forma e do tamanho do quadro** (`screen()->form`):
+  - quadrada: o agente em cima e o texto embaixo, como sempre. Uma tela mais larga ou mais alta mostra mais (mais
+    linhas, mais ícones por página, opções numa coluna), em vez de esticar;
+  - deitada (5:4 ou mais larga e com menos de `SCREEN_COLUMN_UH` = 200 unidades de altura, como a de 240×135 do
+    Cardputer): o agente à esquerda e o nome, o estado e o texto ao lado; os pedidos com o título no cabeçalho e as
+    opções em duas colunas; os apps com o número grande em cima e os botões numa fileira. Uma deitada alta (320×240)
+    conta como quadrada;
+  - redonda: o quadro é um quadrado de 68% do diâmetro, dentro do círculo e com folga na borda: nada do que importa
+    fica fora dele. A tela principal usa o círculo inteiro para o agente (a coluna é centrada no círculo e conferida
+    pelas cordas). O fundo cobre o painel todo.
 - `screen_band()` diz de onde a onde uma faixa horizontal cabe (a corda do círculo na redonda): a barra de status usa
   isso para ir até a borda útil de cada tela.
-- As letras vêm em dois jogos (`tools/gen_font.py`): o de 240 px e o `--hd`, 4/3 maior, para as telas densas.
-  `fonts()` escolhe pelo tamanho da unidade, e os emoji acompanham.
+- **O agente cresce em passos inteiros** (`ui_avatar_scale` e `ui_draw_avatar` em `ui_kit.c`): o desenho de 116 px
+  das telas de 240 é a arte, e o tamanho é o maior número inteiro de pixels por pixel da arte que cabe no espaço livre
+  (1 nas telas de 240, 2 na redonda de 466: 232 px). Sem lugar nem para 1, a miniatura (`ui_draw_mini`), como na
+  deitada. Quem quiser o agente menor com informações em volta pede um passo menor ao mesmo par de funções.
+- **Alvos de toque de pelo menos 7 mm** (`TOUCH_MIN_UM`, `screen_touch_min()`): os ícones do menu, os botões dos apps
+  (o alvo cresce para cima e para baixo até 7 mm) e os botões de baixo dos pedidos (o alvo vai até o pé da tela).
+- Cada tela registra os botões que desenhou (`ui_target`, em `ui_kit.h`: o id, o nome e a área); o toque é conferido
+  nesse registro (`ui_target_at`), que é o mesmo que o Charm virtual mostra aos testes (`targets` em `/api/state`).
 - Os gestos (deslizar, segurar parado, toque duplo) são medidos em micrômetros pela densidade do painel; onde o dedo
-  tocou chega às telas em unidades (`touch_where`), e os botões de cada tela são conferidos no mesmo quadro em que
-  foram desenhados.
+  tocou chega às telas em unidades (`touch_where`).
 - Num AMOLED o fundo é preto de verdade (o pixel apaga e não gasta).
 
 O núcleo só conhece a placa por `board()`: quantos botões há, se o PWR chega ao processador, o nome que vai no hello
@@ -67,7 +87,7 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
   art (grades de 12×12 na flash), em escala inteira; o que muda com o aparelho (barras do Wi-Fi, carga, volume, versão
   nova) vem no `icon_state_t`.
 - `core/launcher.c` monta a grade pelo tamanho mínimo de um alvo de toque, 7 mm: 3×3 por página nas telas de 240 px,
-  3×2 na redonda de 466. Quem abre cada ícone é `app.c` (`launcher()`).
+  3×2 na redonda de 466, 3×1 na deitada de 240×135 e 4×3 numa de 320×240. Quem abre cada ícone é `app.c` (`launcher()`).
 
 | Placa | Abrir o menu | Próximo ícone | Abrir o ícone | Trocar a página | Voltar |
 |---|---|---|---|---|---|

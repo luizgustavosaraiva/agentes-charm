@@ -2468,7 +2468,7 @@ static void volume_screen(void) {
     if (g == TOUCH_TAP) {
       int x, y;
       touch_where(&x, &y);
-      dir = x < SCREEN_UNITS / 2 ? -1 : 1;
+      dir = ui_volume_hit(x, y);
     }
     if (!dir) continue;
     settings_step(SET_VOLUME, dir);

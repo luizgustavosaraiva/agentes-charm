@@ -24,32 +24,47 @@
 #include "sticker.h"
 #include "update.h"
 
+// Cada tela tem um plano pela forma (screen.h). Nas quadradas as medidas são as das telas de 240×240, com o que fica
+// embaixo preso ao pé do quadro (UH) e o que fica no meio, ao centro (UW / 2): numa tela maior sobra lugar para mais
+// linhas, e nas de 240 o desenho é o mesmo de sempre. A deitada (WIDE) tem planos próprios, com o agente à esquerda e
+// o texto ao lado.
+
+// ---- Listas (Ajustes, Wi-Fi, Sobre, o relatório do autoteste) -----------------------------------------------------
+
 #define MARGIN 10
 #define ROW_H 26
-#define LIST_TOP 40
-#define LIST_BOTTOM 200
-#define VISIBLE ((LIST_BOTTOM - LIST_TOP) / ROW_H)
+
+// O título, as linhas que cabem entre o topo e a dica, e a dica embaixo.
+typedef struct {
+  int title_y, top, rows, hint_y;
+} list_geom_t;
+
+static list_geom_t list_geom(void) {
+  if (WIDE) return (list_geom_t){6, 32, (UH - 22 - 32) / ROW_H, UH - 18};
+  return (list_geom_t){11, 40, (UH - 80) / ROW_H, UH - 26};
+}
 
 void ui_draw_settings(uint16_t *fb, int selected, bool editing, bool touch) {
+  const list_geom_t g = list_geom();
   clear(fb);
-  draw_text(fb, F_TITLE, 14, 11, "Ajustes", INK, ALIGN_LEFT);
+  draw_text(fb, F_TITLE, 14, g.title_y, "Ajustes", INK, ALIGN_LEFT);
 
   // A lista rola quando os itens não cabem; o selecionado fica sempre à vista.
-  int first = selected >= VISIBLE ? selected - VISIBLE + 1 : 0;
-  int rows = SET_COUNT - first < VISIBLE ? SET_COUNT - first : VISIBLE;
-  round_rect(fb, MARGIN, LIST_TOP, 240 - 2 * MARGIN, rows * ROW_H, 10, RAISED);
+  int first = selected >= g.rows ? selected - g.rows + 1 : 0;
+  int rows = SET_COUNT - first < g.rows ? SET_COUNT - first : g.rows;
+  round_rect(fb, MARGIN, g.top, UW - 2 * MARGIN, rows * ROW_H, 10, RAISED);
 
   for (int r = 0; r < rows; r++) {
-    int i = first + r, y = LIST_TOP + r * ROW_H;
+    int i = first + r, y = g.top + r * ROW_H;
     bool sel = i == selected;
-    if (r > 0) rect(fb, MARGIN + 12, y, 240 - 2 * MARGIN - 24, 1, LINE);
-    if (sel) round_rect(fb, MARGIN + 2, y + 2, 240 - 2 * MARGIN - 4, ROW_H - 4, 8, AGENT_SOFT);
+    if (r > 0) rect(fb, MARGIN + 12, y, UW - 2 * MARGIN - 24, 1, LINE);
+    if (sel) round_rect(fb, MARGIN + 2, y + 2, UW - 2 * MARGIN - 4, ROW_H - 4, 8, AGENT_SOFT);
     int lw = draw_text(fb, F_BODY, MARGIN + 12, y + 5, settings_label(i), sel ? INK : MUTED, ALIGN_LEFT);
     if (i == SET_UPDATE && update_pending()) round_rect(fb, MARGIN + 18 + lw, y + 10, 8, 8, 4, OK);
 
     char value[24];
     settings_value_text(i, value, sizeof value);
-    int right = 240 - MARGIN - 12;
+    int right = UW - MARGIN - 12;
     if (sel && editing) {  // valor em edição: pílula na cor do agente
       int w = text_w(F_BODY, value) + 16;
       round_rect(fb, right - w + 6, y + 4, w, ROW_H - 8, 9, AGENT);
@@ -59,7 +74,7 @@ void ui_draw_settings(uint16_t *fb, int selected, bool editing, bool touch) {
     }
   }
 
-  draw_text(fb, F_SMALL, 120, 214,
+  draw_text(fb, F_SMALL, UW / 2, g.hint_y,
             touch ? (editing ? "Direita +  ·  esquerda -  ·  2 toques salva" : "Deslize · toque entra · direita sai")
                   : (editing ? "PLUS +  ·  BOOT -  ·  PWR ok" : "PLUS próximo · BOOT mudar · PWR sair"),
             FAINT,
@@ -68,41 +83,40 @@ void ui_draw_settings(uint16_t *fb, int selected, bool editing, bool touch) {
 
 void ui_draw_menu(uint16_t *fb, const char *title, const char *const *labels, const char *const *values, int count,
                   int selected, const char *hint) {
+  const list_geom_t g = list_geom();
   clear(fb);
-  draw_text(fb, F_TITLE, 14, 11, title, INK, ALIGN_LEFT);
-  int first = selected >= VISIBLE ? selected - VISIBLE + 1 : 0;
-  int rows = count - first < VISIBLE ? count - first : VISIBLE;
-  if (rows > 0) round_rect(fb, MARGIN, LIST_TOP, 240 - 2 * MARGIN, rows * ROW_H, 10, RAISED);
+  draw_text(fb, F_TITLE, 14, g.title_y, title, INK, ALIGN_LEFT);
+  int first = selected >= g.rows ? selected - g.rows + 1 : 0;
+  int rows = count - first < g.rows ? count - first : g.rows;
+  if (rows > 0) round_rect(fb, MARGIN, g.top, UW - 2 * MARGIN, rows * ROW_H, 10, RAISED);
   for (int r = 0; r < rows; r++) {
-    int i = first + r, y = LIST_TOP + r * ROW_H;
+    int i = first + r, y = g.top + r * ROW_H;
     bool sel = i == selected;
-    if (r > 0) rect(fb, MARGIN + 12, y, 240 - 2 * MARGIN - 24, 1, LINE);
-    if (sel) round_rect(fb, MARGIN + 2, y + 2, 240 - 2 * MARGIN - 4, ROW_H - 4, 8, AGENT_SOFT);
+    if (r > 0) rect(fb, MARGIN + 12, y, UW - 2 * MARGIN - 24, 1, LINE);
+    if (sel) round_rect(fb, MARGIN + 2, y + 2, UW - 2 * MARGIN - 4, ROW_H - 4, 8, AGENT_SOFT);
     char label[64];
-    ui_fit(F_BODY, labels[i], values && values[i][0] ? 130 : 196, label, sizeof label);
+    ui_fit(F_BODY, labels[i], values && values[i][0] ? UW - 110 : UW - 44, label, sizeof label);
     draw_text(fb, F_BODY, MARGIN + 12, y + 5, label, sel ? INK : MUTED, ALIGN_LEFT);
     if (values && values[i][0])
-      draw_text(fb, F_SMALL, 240 - MARGIN - 12, y + 7, values[i], sel ? AGENT : FAINT, ALIGN_RIGHT);
+      draw_text(fb, F_SMALL, UW - MARGIN - 12, y + 7, values[i], sel ? AGENT : FAINT, ALIGN_RIGHT);
   }
-  if (hint) draw_text(fb, F_SMALL, 120, 214, hint, FAINT, ALIGN_CENTER);
+  if (hint) draw_text(fb, F_SMALL, UW / 2, g.hint_y, hint, FAINT, ALIGN_CENTER);
 }
 
 void ui_draw_message(uint16_t *fb, const char *title, const char *detail) {
   clear(fb);
-  draw_text(fb, F_TITLE, 120, 100, title, INK, ALIGN_CENTER);
-  if (detail) draw_text(fb, F_SMALL, 120, 130, detail, MUTED, ALIGN_CENTER);
+  draw_text(fb, F_TITLE, UW / 2, UH / 2 - 20, title, INK, ALIGN_CENTER);
+  if (detail) draw_text(fb, F_SMALL, UW / 2, UH / 2 + 10, detail, MUTED, ALIGN_CENTER);
 }
 
 // ---- Wi-Fi --------------------------------------------------------------
 
-#include <math.h>
-#include <stdio.h>
-
 #include "qrcodegen.h"
 #include "wifi.h"
 
-// O QR (qrcodegen, de Project Nayuki, MIT), centralizado com 2 módulos de margem branca de cada lado.
-static void qr(uint16_t *fb, const char *text, int y, int max) {
+// O QR (qrcodegen, de Project Nayuki, MIT), centrado em `cx`, com 2 módulos de margem branca de cada lado, num
+// quadrado de até `max` unidades a partir de `y`.
+static void qr(uint16_t *fb, const char *text, int cx, int y, int max) {
   static uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], temp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
   if (!qrcodegen_encodeText(text, temp, code, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, 10, qrcodegen_Mask_AUTO,
                             true))
@@ -110,7 +124,7 @@ static void qr(uint16_t *fb, const char *text, int y, int max) {
   // Cada módulo tem um número inteiro de pixels (um QR com módulos tortos não lê bem): a conta é em pixels.
   int n = qrcodegen_getSize(code);
   int scale = su(max) / (n + 4);
-  int side = scale * (n + 4), x0 = sx(0) + (su(SCREEN_UNITS) - side) / 2, y0 = sy(y);
+  int side = scale * (n + 4), x0 = sx(cx) - (side + 1) / 2, y0 = sy(y);
   fill_round(fb, x0, y0, side, side, su(6), WHITE);
   for (int qy = 0; qy < n; qy++)
     for (int qx = 0; qx < n; qx++)
@@ -120,28 +134,42 @@ static void qr(uint16_t *fb, const char *text, int y, int max) {
 
 void ui_draw_setup(uint16_t *fb) {
   clear(fb);
-  draw_text(fb, F_BODY, 120, 10, "Configurar Wi-Fi", INK, ALIGN_CENTER);
   // Texto padrão de rede Wi-Fi em QR: a câmera do celular oferece entrar nela.
-  char text[96];
+  char text[96], line[48];
   snprintf(text, sizeof text, "WIFI:T:WPA;S:%s;P:%s;;", wifi_setup_ssid(), wifi_setup_pass());
-  qr(fb, text, 34, 132);
-  char line[48];
+  if (WIDE) {  // o QR à esquerda, do alto ao pé; a rede e a senha ao lado
+    int side = UH - 8, tx = side + 12, cx = tx + (UW - tx) / 2, width = UW - tx - 6;
+    qr(fb, text, 4 + side / 2, 4, side);
+    int y = ui_draw_wrapped_center(fb, F_BODY, cx, 4, width, "Configurar Wi-Fi", INK, 2) * lh(F_BODY) + 8;
+    snprintf(line, sizeof line, "Rede %s", wifi_setup_ssid());
+    y += ui_draw_wrapped_center(fb, F_SMALL, cx, y, width, line, INK, 2) * lh(F_SMALL) + 4;
+    snprintf(line, sizeof line, "Senha %s", wifi_setup_pass());
+    ui_draw_wrapped_center(fb, F_SMALL, cx, y, width, line, AGENT, 2);
+    // A dica em duas linhas, uma de cada lado do "·".
+    const char *hint = HINT_SETUP, *dot = strstr(hint, "  ·  ");
+    snprintf(line, sizeof line, "%.*s", dot ? (int)(dot - hint) : (int)strlen(hint), hint);
+    draw_text(fb, F_SMALL, cx, UH - 2 * lh(F_SMALL) - 2, line, FAINT, ALIGN_CENTER);
+    if (dot) {
+      ui_fit(F_SMALL, dot + strlen("  ·  "), width, line, sizeof line);
+      draw_text(fb, F_SMALL, cx, UH - lh(F_SMALL) - 2, line, FAINT, ALIGN_CENTER);
+    }
+    return;
+  }
+  draw_text(fb, F_BODY, UW / 2, 10, "Configurar Wi-Fi", INK, ALIGN_CENTER);
+  qr(fb, text, UW / 2, 34, UH - 108);
   snprintf(line, sizeof line, "Rede  %s", wifi_setup_ssid());
-  draw_text(fb, F_BODY, 120, 172, line, INK, ALIGN_CENTER);
+  draw_text(fb, F_BODY, UW / 2, UH - 68, line, INK, ALIGN_CENTER);
   snprintf(line, sizeof line, "Senha  %s", wifi_setup_pass());
-  draw_text(fb, F_BODY, 120, 192, line, AGENT, ALIGN_CENTER);
-  draw_text(fb, F_SMALL, 120, 218, HINT_SETUP, FAINT, ALIGN_CENTER);
+  draw_text(fb, F_BODY, UW / 2, UH - 48, line, AGENT, ALIGN_CENTER);
+  draw_text(fb, F_SMALL, UW / 2, UH - 22, HINT_SETUP, FAINT, ALIGN_CENTER);
 }
 
 // Pontinho no canto superior direito: verde conectado, âmbar procurando, cinza sem rede.
 void ui_draw_wifi_badge(uint16_t *fb) {
   wifi_status_t s = wifi_status();
   uint16_t c = s.state == WIFI_CONNECTED ? OK : s.state == WIFI_NO_NETWORKS ? FAINT : WARN;
-  round_rect(fb, 216, 14, 10, 10, 5, c);
+  round_rect(fb, UW - 24, 14, 10, 10, 5, c);
 }
-
-#define BODY 116
-#define BODY_Y 52
 
 static ui_status_t status;
 void ui_set_status(const ui_status_t *s) { status = *s; }
@@ -174,51 +202,139 @@ static void draw_wifi(uint16_t *fb, int x, int y, int bars, bool server) {
   }
 }
 
-// A barra de status mora na faixa de cima (y de 6 a STATUS_BOTTOM): a hora à esquerda, o resto à direita, até onde a
-// faixa cabe na tela (screen_band: o painel inteiro na quadrada, a corda do círculo na redonda).
-#define STATUS_BOTTOM 20
-static void draw_status(uint16_t *fb) {
+// A barra de status mora numa faixa de STATUS_H unidades a partir de `y` (6 nas telas quadradas): a hora à esquerda,
+// o resto à direita, até onde a faixa cabe na tela (screen_band: o painel inteiro na quadrada, a corda do círculo na
+// redonda).
+#define STATUS_H 14
+static void draw_status(uint16_t *fb, int y) {
   const power_t *p = &status.power;
   int left, right;
-  screen_band(6, STATUS_BOTTOM, 14, &left, &right);
+  screen_band(y, y + STATUS_H, 14, &left, &right);
   if (p->battery) {
-    draw_battery(fb, right - 22, 8, 22, 12, p, status.t);
+    draw_battery(fb, right - 22, y + 2, 22, 12, p, status.t);
     char pct[8];
     snprintf(pct, sizeof pct, "%u%%", p->percent);
     right -= 28;
-    right -= draw_text(fb, F_SMALL, right, 6, pct, p->charging ? OK : p->percent <= 20 ? WARN : MUTED, ALIGN_RIGHT);
+    right -= draw_text(fb, F_SMALL, right, y, pct, p->charging ? OK : p->percent <= 20 ? WARN : MUTED, ALIGN_RIGHT);
   } else if (p->usb) {
-    right -= draw_text(fb, F_SMALL, right, 6, "USB", MUTED, ALIGN_RIGHT);
+    right -= draw_text(fb, F_SMALL, right, y, "USB", MUTED, ALIGN_RIGHT);
   }
-  draw_wifi(fb, right - 26, 8, status.wifi_bars, status.server);
+  draw_wifi(fb, right - 26, y + 2, status.wifi_bars, status.server);
   if (status.update) {  // versão nova: um círculo verde com uma seta para cima
-    int cx = right - 40, cy = 14;
+    int cx = right - 40, cy = y + 8;
     round_rect(fb, cx - 7, cy - 7, 14, 14, 7, OK);
     rect(fb, cx - 1, cy - 3, 2, 7, BG);
     for (int k = 0; k < 4; k++) rect(fb, cx - k, cy - 4 + k, 2 * k + 1, 1, BG);
     right -= 18;
   }
-  if (status.muted) draw_text(fb, F_SMALL, right - 34, 6, "mudo", FAINT, ALIGN_RIGHT);
-  if (status.clock[0]) draw_text(fb, F_SMALL, left, 6, status.clock, MUTED, ALIGN_LEFT);
+  // O "mudo" só se não encostar no relógio (no alto da redonda a faixa é curta: o relógio fica).
+  int clock_end = status.clock[0] ? left + text_w(F_SMALL, status.clock) + 6 : left;
+  if (status.muted && right - 34 - text_w(F_SMALL, "mudo") >= clock_end)
+    draw_text(fb, F_SMALL, right - 34, y, "mudo", FAINT, ALIGN_RIGHT);
+  if (status.clock[0]) draw_text(fb, F_SMALL, left, y, status.clock, MUTED, ALIGN_LEFT);
 }
 
 void ui_draw_charging(uint16_t *fb, const power_t *p, float t, const char *line) {
   clear(fb);
-  draw_battery(fb, 50, 66, 132, 64, p, t);
+  int top = UH / 2 - 54;  // a bateria grande, a porcentagem e a linha, no meio da tela
+  if (WIDE) top = UH / 2 - 50;
+  draw_battery(fb, UW / 2 - 70, top, 132, WIDE ? 50 : 64, p, t);
   char pct[8];
   snprintf(pct, sizeof pct, "%u%%", p->percent);
-  draw_text(fb, F_TITLE, 120, 150, pct, INK, ALIGN_CENTER);
-  if (line) draw_text(fb, F_SMALL, 120, 180, line, p->charging ? OK : MUTED, ALIGN_CENTER);
+  int y = top + (WIDE ? 56 : 84);
+  draw_text(fb, F_TITLE, UW / 2, y, pct, INK, ALIGN_CENTER);
+  if (line) draw_text(fb, F_SMALL, UW / 2, y + (WIDE ? 24 : 30), line, p->charging ? OK : MUTED, ALIGN_CENTER);
 }
 
-#define AGENT_TOP (BODY_Y - 28)
-#define AGENT_BOTTOM (BODY_Y + BODY + 6)
+// ---- A tela principal ----------------------------------------------------------------------------------------------
+// O plano: a barra de status, o agente e os textos (o nome, a legenda e os pontos do carrossel), pela forma da tela.
+// O agente usa o maior passo inteiro da arte que couber (ui_avatar_scale): 1 nas telas de 240 px, 2 na redonda de
+// 466, onde a coluna usa o círculo inteiro; sem lugar nem para a arte (a deitada), a miniatura. As duas funções da
+// tela (inteira e só a animação) usam o mesmo plano.
 
-static void draw_agent_area(uint16_t *fb, const agent_t *a, bool done, const agent_pose_t *pose) {
-  draw_agent(fb, a, (240 - BODY) / 2, BODY_Y, BODY, pose);
+typedef struct {
+  int status_y;
+  int ax, ay, as;      // o corpo do agente: canto e lado, em unidades
+  int k;               // o passo da arte (0: a miniatura, de lado `as`)
+  int clear_x1;        // a animação limpa de 0 a clear_x1 (até a coluna do texto, na deitada)
+  int text_cx;         // o centro dos textos
+  int name_y, caption_y, caption_lines, dots_y;
+  bool fit_name;       // o nome cortado na largura (as telas de 240 px o deixam inteiro, como sempre)
+} home_plan_t;
+
+// Quanto a coluna da tela principal ocupa acima e abaixo do corpo: a barra de status e o que o acessório e os pontos
+// de "pensando" pedem em cima (52 unidades até o corpo, como nas telas de 240 px); o nome, a legenda e os pontos do
+// carrossel embaixo (72).
+#define HOME_ABOVE 52
+#define HOME_BELOW 72
+
+// Se a coluna com o corpo de `as` unidades cabe no círculo com o topo da barra de status em `top`.
+static bool home_fits_circle(int top, int as) {
+  int cx, cy, r, l, rr;
+  screen_circle(&cx, &cy, &r);
+  int ay = top + HOME_ABOVE;
+  if (top < cy - r + 4 || ay + as + HOME_BELOW > cy + r - 4) return false;
+  screen_band(top, top + STATUS_H, 14, &l, &rr);
+  if (rr - l < 150) return false;  // a hora, o Wi-Fi e a bateria
+  screen_band(ay, ay + as, 0, &l, &rr);
+  return rr - l >= as + 8;
+}
+
+static void home_plan(home_plan_t *p) {
+  memset(p, 0, sizeof *p);
+  p->clear_x1 = UW;
+  p->status_y = 6;
+  if (WIDE) {
+    // O agente à esquerda, do tamanho que a altura deixa (a miniatura), e o nome e a legenda ao lado.
+    p->as = (UH - 34) * 3 / 4;
+    p->ax = 14, p->ay = 24 + (UH - 24 - p->as) / 3;
+    p->k = ui_avatar_scale(p->as, p->as);
+    if (p->k > 0) p->as = ui_avatar_units(p->k);
+    int text_x = p->ax + p->as + 12;
+    p->clear_x1 = text_x - 4;
+    p->text_cx = text_x + (UW - 6 - text_x) / 2;
+    p->name_y = 30;
+    p->caption_y = p->name_y + lh(F_TITLE) + 4;
+    p->caption_lines = (UH - 18 - p->caption_y) / lh(F_SMALL);
+    p->dots_y = UH - 12;
+    p->fit_name = true;
+    return;
+  }
+  p->text_cx = UW / 2;
+  if (screen()->form == SCREEN_ROUND) {
+    // No círculo: o maior passo cuja coluna inteira cabe nele, centrada no meio da tela.
+    int cx, cy, r;
+    screen_circle(&cx, &cy, &r);
+    for (int k = ui_avatar_scale(2 * r, 2 * r); k >= 1; k--) {
+      int as = ui_avatar_units(k), top = cy - (HOME_ABOVE + as + HOME_BELOW) / 2;
+      if (!home_fits_circle(top, as)) continue;
+      p->k = k, p->as = as;
+      p->status_y = top;
+      p->ax = cx - as / 2, p->ay = top + HOME_ABOVE;
+      p->text_cx = cx;
+      p->fit_name = true;
+      break;
+    }
+  }
+  if (!p->as) {  // no quadro: o corpo no espaço entre a barra e os textos
+    int room = UH - HOME_ABOVE - HOME_BELOW;
+    p->k = ui_avatar_scale(UW - 40, room);
+    p->as = p->k ? ui_avatar_units(p->k) : room;
+    p->ax = (UW - p->as) / 2, p->ay = HOME_ABOVE + (room - p->as) / 2;
+  }
+  p->name_y = p->ay + p->as + 10;
+  p->caption_y = p->ay + p->as + 34;
+  p->caption_lines = 1;
+  p->dots_y = p->ay + p->as + 58;
+}
+
+static void draw_agent_area(uint16_t *fb, const home_plan_t *p, const agent_t *a, bool done,
+                            const agent_pose_t *pose) {
+  if (p->k > 0) ui_draw_avatar(fb, a, p->ax, p->ay, p->k, pose);
+  else draw_agent(fb, a, p->ax, p->ay, p->as, pose);
   (void)done;  // "terminou" do escolhido vai na legenda, em verde, e não por cima do rosto
   if (pose && pose->active && !pose->writing) {  // pensando: três pontos que acendem em sequência, acima da cabeça
-    int x0 = (240 + BODY) / 2 - 14, y0 = BODY_Y - 22;
+    int x0 = p->ax + p->as - 14, y0 = p->ay - 22;
     for (int i = 0; i < 3; i++) {
       int lit = ((int)(pose->t * 4) % 3) == i;
       round_rect(fb, x0 + i * 11, y0 - (lit ? 2 : 0), 7, 7, 3, lit ? INK : MUTED);
@@ -227,88 +343,134 @@ static void draw_agent_area(uint16_t *fb, const agent_t *a, bool done, const age
 }
 
 void ui_draw_home_agent(uint16_t *fb, const agent_t *a, bool done, const agent_pose_t *pose, int *y0, int *y1) {
-  // Um chapéu alto passa de AGENT_TOP (e o corpo flutua até 4% acima): a faixa limpa sobe até ele, e a barra de status
-  // que ela cobrir é desenhada de novo, por cima, como na tela inteira.
+  home_plan_t p;
+  home_plan(&p);
+  // Um chapéu alto passa do topo da área (e o corpo flutua até 4% acima): a faixa limpa sobe até ele, e a barra de
+  // status que ela cobrir é desenhada de novo, por cima, como na tela inteira.
   float left, top, right, bottom;
   agent_overhang(a, &left, &top, &right, &bottom);
-  int from = BODY_Y - (int)ceilf((top + 0.05f) * BODY);
-  if (from > AGENT_TOP) from = AGENT_TOP;
-  if (from < 0) from = 0;
-  clear_rows(fb, from, AGENT_BOTTOM, y0, y1);
-  draw_agent_area(fb, a, done, pose);
-  if (from < STATUS_BOTTOM) draw_status(fb);
+  int from = p.ay - (int)ceilf((top + 0.05f) * p.as), agent_top = p.ay - 28, to = p.ay + p.as + 6;
+  if (p.k > 1) to = p.ay + p.as + p.as / 10;  // a sombra e o flutuar crescem com o passo
+  if (from > agent_top) from = agent_top;
+  if (from < p.status_y - 6) from = p.status_y - 6;
+  if (p.clear_x1 < UW) {  // na deitada, só a coluna do agente: o texto fica ao lado, nas mesmas linhas
+    if (from < p.status_y + STATUS_H + 2) from = p.status_y + STATUS_H + 2;
+    rect(fb, 0, from, p.clear_x1, to - from, BG);
+    *y0 = sy(from), *y1 = sy(to);
+  } else {
+    clear_rows(fb, from, to, y0, y1);
+  }
+  draw_agent_area(fb, &p, a, done, pose);
+  if (from < p.status_y + STATUS_H) draw_status(fb, p.status_y);
 }
 
 void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
                   const char *caption, bool warn) {
+  home_plan_t p;
+  home_plan(&p);
   clear(fb);
-  draw_agent_area(fb, a, count > 0 && marks && marks[index] == 2, pose);
-  draw_text(fb, F_TITLE, 120, BODY_Y + BODY + 10, a->name, INK, ALIGN_CENTER);
+  draw_agent_area(fb, &p, a, count > 0 && marks && marks[index] == 2, pose);
+  char line[160];
+  int left, right;
+  if (p.fit_name) {
+    screen_band(p.name_y, p.name_y + lh(F_TITLE), 10, &left, &right);
+    if (WIDE) left = p.clear_x1 + 4, right = UW - 6;
+    ui_fit(F_TITLE, a->name, right - left, line, sizeof line);
+    draw_text(fb, F_TITLE, p.text_cx, p.name_y, line, INK, ALIGN_CENTER);
+  } else {
+    draw_text(fb, F_TITLE, p.text_cx, p.name_y, a->name, INK, ALIGN_CENTER);
+  }
   if (caption && caption[0]) {
-    char line[160];
-    ui_fit(F_SMALL, caption, 220, line, sizeof line);
     bool done = count > 0 && marks && marks[index] == 2;
-    draw_text(fb, F_SMALL, 120, BODY_Y + BODY + 34, line, warn ? WARN : done ? OK : MUTED, ALIGN_CENTER);
+    uint16_t color = warn ? WARN : done ? OK : MUTED;
+    if (WIDE) {
+      ui_draw_wrapped_center(fb, F_SMALL, p.text_cx, p.caption_y, UW - 6 - (p.clear_x1 + 4), caption, color,
+                             p.caption_lines);
+    } else {
+      screen_band(p.caption_y, p.caption_y + lh(F_SMALL), 10, &left, &right);
+      ui_fit(F_SMALL, caption, right - left, line, sizeof line);
+      draw_text(fb, F_SMALL, p.text_cx, p.caption_y, line, color, ALIGN_CENTER);
+    }
   }
   if (count > 1) {  // carrossel: um ponto por agente, o escolhido mais largo e na cor dele; quem trabalha, em âmbar
     int gap = count > 10 ? 9 : 12, w = (count - 1) * gap + 14;
-    int x = 120 - w / 2;
+    int x = p.text_cx - w / 2;
     for (int i = 0; i < count; i++) {
       if (i == index) {
-        round_rect(fb, x, 226, 14, 6, 3, agent_accent(a));
+        round_rect(fb, x, p.dots_y, 14, 6, 3, agent_accent(a));
         x += 14 + gap - 6;
       } else {
         uint16_t c = !marks ? LINE : marks[i] == 1 ? WARN : marks[i] == 2 ? OK : LINE;
-        round_rect(fb, x, 226, 6, 6, 3, c);
+        round_rect(fb, x, p.dots_y, 6, 6, 3, c);
         x += gap;
       }
     }
   }
-  draw_status(fb);
+  draw_status(fb, p.status_y);
 }
 
-#define REPLY_TOP 66
-#define REPLY_BOTTOM 212
+// ---- A resposta e a figurinha ---------------------------------------------------------------------------------------
+
 #define REPLY_LINES 32
+
+// O rosto pequeno da resposta: na deitada, menor, para o texto ter mais linhas.
+#define REPLY_FACE (WIDE ? 28 : 40)
+#define REPLY_TEXT_X (WIDE ? 46 : 66)
 
 int ui_draw_reply(uint16_t *fb, const agent_t *a, const agent_pose_t *face, const char *subtitle, bool warn,
                   const char *text, int page, const char *hint) {
   clear(fb);
   ui_draw_reply_face(fb, a, face);
   char line[160];
-  ui_fit(F_TITLE, a->name, 240 - 66 - 24, line, sizeof line);
-  draw_text(fb, F_TITLE, 66, 16, line, INK, ALIGN_LEFT);
+  const int tx = REPLY_TEXT_X, top = WIDE ? 46 : 66, bottom = UH - 28, hint_y = UH - 20;
+  ui_fit(F_TITLE, a->name, UW - tx - 24, line, sizeof line);
+  draw_text(fb, F_TITLE, tx, WIDE ? 2 : 16, line, INK, ALIGN_LEFT);
   if (subtitle) {
-    ui_fit(F_SMALL, subtitle, 240 - 66 - 10, line, sizeof line);
-    draw_text(fb, F_SMALL, 66, 40, line, warn ? WARN : MUTED, ALIGN_LEFT);
+    ui_fit(F_SMALL, subtitle, UW - tx - 10, line, sizeof line);
+    draw_text(fb, F_SMALL, tx, WIDE ? 26 : 40, line, warn ? WARN : MUTED, ALIGN_LEFT);
   }
   BIG_STATIC static const char *starts[REPLY_LINES * 8];
   BIG_STATIC static int lens[REPLY_LINES * 8];
-  int n = ui_wrap(F_BODY, text ? text : "", 240 - 2 * 14, starts, lens, REPLY_LINES * 8);
-  int per = (REPLY_BOTTOM - REPLY_TOP) / lh(F_BODY);
+  int n = ui_wrap(F_BODY, text ? text : "", UW - 2 * 14, starts, lens, REPLY_LINES * 8);
+  int per = (bottom - top) / lh(F_BODY);
   int pages = n ? (n + per - 1) / per : 1;
   if (page >= pages) page = pages - 1;
   for (int i = 0; i < per && page * per + i < n; i++) {
     int k = page * per + i, len = lens[k] < (int)sizeof line - 1 ? lens[k] : (int)sizeof line - 1;
     memcpy(line, starts[k], len);
     line[len] = 0;
-    draw_text(fb, F_BODY, 14, REPLY_TOP + i * lh(F_BODY), line, INK, ALIGN_LEFT);
+    draw_text(fb, F_BODY, 14, top + i * lh(F_BODY), line, INK, ALIGN_LEFT);
   }
-  if (hint) draw_text(fb, F_SMALL, 14, 220, hint, FAINT, ALIGN_LEFT);
+  if (hint) draw_text(fb, F_SMALL, 14, hint_y, hint, FAINT, ALIGN_LEFT);
   if (pages > 1) {
     snprintf(line, sizeof line, "%d/%d", page + 1, pages);
-    draw_text(fb, F_SMALL, 226, 220, line, FAINT, ALIGN_RIGHT);
+    draw_text(fb, F_SMALL, UW - 14, hint_y, line, FAINT, ALIGN_RIGHT);
   }
   ui_draw_wifi_badge(fb);
   return pages;
 }
 
-#define STICKER_SIDE 172  // o quadrado da figurinha, no alto da tela
+void ui_draw_reply_face(uint16_t *fb, const agent_t *a, const agent_pose_t *pose) {
+  const int s = REPLY_FACE, x = WIDE ? 8 : 14, y = WIDE ? 8 : 16;
+  rect(fb, 0, 0, x + s + 8, y + s + 6, BG);
+  draw_agent(fb, a, x, y, s, pose);
+}
+
+// O quadrado da figurinha: no alto da tela (o nome e a legenda embaixo), ou à esquerda na deitada.
+#define STICKER_SIDE (WIDE ? UH - 6 : UH - 68)
+#define STICKER_X (WIDE ? 6 : (UW - STICKER_SIDE) / 2)
+#define STICKER_Y (WIDE ? 3 : 0)
 
 void ui_draw_sticker_frame(uint16_t *fb, const agent_t *a, const char *mood, float t, int *y1) {
-  *y1 = sy(STICKER_SIDE);  // do alto do painel até o fim da figurinha
-  fill_rect(fb, 0, 0, screen()->w, *y1, BG);
-  sticker_draw(fb, a, mood, t, sx((SCREEN_UNITS - STICKER_SIDE) / 2), sy(0), su(STICKER_SIDE));
+  const int side = STICKER_SIDE;
+  if (WIDE) {
+    *y1 = screen()->h;
+    rect(fb, 0, 0, STICKER_X + side + 2, UH, BG);
+  } else {
+    *y1 = sy(side);  // do alto do painel até o fim da figurinha
+    fill_rect(fb, 0, 0, screen()->w, *y1, BG);
+  }
+  sticker_draw(fb, a, mood, t, sx(STICKER_X), sy(STICKER_Y), su(side));
   ui_draw_wifi_badge(fb);
 }
 
@@ -317,72 +479,115 @@ void ui_draw_sticker(uint16_t *fb, const agent_t *a, const char *mood, float t, 
   int y1;
   ui_draw_sticker_frame(fb, a, mood, t, &y1);
   char line[160];
-  ui_fit(F_TITLE, a->name, 220, line, sizeof line);
-  draw_text(fb, F_TITLE, 120, STICKER_SIDE + 2, line, INK, ALIGN_CENTER);
-  ui_fit(F_SMALL, caption, 220, line, sizeof line);
-  draw_text(fb, F_SMALL, 120, STICKER_SIDE + 28, line, MUTED, ALIGN_CENTER);
-  if (hint) draw_text(fb, F_SMALL, 120, 220, hint, FAINT, ALIGN_CENTER);
-}
-
-void ui_draw_reply_face(uint16_t *fb, const agent_t *a, const agent_pose_t *pose) {
-  rect(fb, 0, 0, 62, 62, BG);
-  draw_agent(fb, a, 14, 16, 40, pose);
+  const int side = STICKER_SIDE;
+  if (WIDE) {  // o nome, a legenda e a dica ao lado da figurinha
+    int x = STICKER_X + side + 8, w = UW - 6 - x, cx = x + w / 2, y = 30;
+    ui_fit(F_TITLE, a->name, w, line, sizeof line);
+    draw_text(fb, F_TITLE, cx, y, line, INK, ALIGN_CENTER);
+    y += lh(F_TITLE) + 4;
+    ui_draw_wrapped_center(fb, F_SMALL, cx, y, w, caption, MUTED, 2);
+    if (hint) ui_draw_wrapped_center(fb, F_SMALL, cx, UH - 2 * lh(F_SMALL) - 2, w, hint, FAINT, 2);
+    return;
+  }
+  ui_fit(F_TITLE, a->name, UW - 20, line, sizeof line);
+  draw_text(fb, F_TITLE, UW / 2, side + 2, line, INK, ALIGN_CENTER);
+  ui_fit(F_SMALL, caption, UW - 20, line, sizeof line);
+  draw_text(fb, F_SMALL, UW / 2, side + 28, line, MUTED, ALIGN_CENTER);
+  if (hint) draw_text(fb, F_SMALL, UW / 2, UH - 20, hint, FAINT, ALIGN_CENTER);
 }
 
 void fill_round_bar(uint16_t *fb, int percent) {
-  round_rect(fb, 30, 160, 180, 10, 5, LINE);
-  round_rect(fb, 30, 160, 180 * (percent < 3 ? 3 : percent) / 100, 10, 5, AGENT);
+  int y = WIDE ? UH / 2 + 32 : UH - 80;
+  round_rect(fb, 30, y, UW - 60, 10, 5, LINE);
+  round_rect(fb, 30, y, (UW - 60) * (percent < 3 ? 3 : percent) / 100, 10, 5, AGENT);
 }
 
 void ui_draw_update_offer(uint16_t *fb, const char *title, const char *detail, const char *current) {
   clear(fb);
-  draw_text(fb, F_TITLE, 120, 70, title, INK, ALIGN_CENTER);
+  int mid = WIDE ? UH / 2 + 6 : UH / 2;
+  draw_text(fb, F_TITLE, UW / 2, mid - 50, title, INK, ALIGN_CENTER);
   char line[160];
-  ui_fit(F_SMALL, detail, 210, line, sizeof line);
-  draw_text(fb, F_SMALL, 120, 104, line, MUTED, ALIGN_CENTER);
+  ui_fit(F_SMALL, detail, UW - 30, line, sizeof line);
+  draw_text(fb, F_SMALL, UW / 2, mid - 16, line, MUTED, ALIGN_CENTER);
   char now[48];
   snprintf(now, sizeof now, "Agora: %s", current);
-  draw_text(fb, F_SMALL, 120, 128, now, FAINT, ALIGN_CENTER);
-  draw_text(fb, F_SMALL, 120, 200, HINT_UPDATE, FAINT, ALIGN_CENTER);
+  draw_text(fb, F_SMALL, UW / 2, mid + 8, now, FAINT, ALIGN_CENTER);
+  draw_text(fb, F_SMALL, UW / 2, WIDE ? UH - 20 : UH - 40, HINT_UPDATE, FAINT, ALIGN_CENTER);
 }
 
 // ---- Pedidos que esperam a pessoa ----------------------------------------------------------------------------------
 // O desenho segue o app: o cabeçalho e o botão de aceitar levam o degradê do agente que pede. Embaixo do título cabe um
 // só tipo de bloco (as opções, o `body` paginado, a mudança de aparência, a proposta de agente, o resumo em linhas ou
 // só o motivo). O plano de onde cada coisa fica é calculado num lugar (dec_plan) e serve ao desenho, às páginas e ao
-// toque: o que a pessoa vê é o que as páginas contam.
+// toque: o que a pessoa vê é o que as páginas contam. Na deitada o título vai no cabeçalho, numa linha, e o bloco
+// ganha a largura toda; as opções ficam em duas colunas.
 
-#define DEC_HDR_Y 4
-#define DEC_HDR_H 40
-#define DEC_TOP 50       // onde começa o título
-#define DEC_BLOCK_END 170
-#define DEC_BTN_Y 176
-#define DEC_BTN_H 34
-#define DEC_OPT_END 214  // as opções vão mais para baixo: no lugar dos botões
-#define DEC_TEXT_W 212   // largura do texto solto
-#define DEC_BODY_W 190   // do texto dentro do cartão do `body` (sobra a barra de progresso)
 #define DEC_BODY_MAX 1210  // um `body` tem até 1200 caracteres: no pior caso, uma linha por caractere
 #define DEC_MINI_MAX 64
 
+// As medidas do cartão nesta tela.
+typedef struct {
+  int hdr_x, hdr_y, hdr_w, hdr_h;
+  int top;            // onde começa o texto debaixo do cabeçalho
+  int text_x, text_w; // o texto solto
+  int card_x, card_w; // os cartões (o bloco, o porquê)
+  int btn_y, btn_h;   // os botões de baixo
+  int block_end;      // até onde vai o bloco quando há botões
+  int opt_end;        // até onde vão as opções (no lugar dos botões)
+  int opt_cols;
+  int hint_y;
+  bool title_in_hdr;  // deitada: o título é a primeira linha do cabeçalho
+} dec_geom_t;
+
+static dec_geom_t dec_geom(void) {
+  if (WIDE) {
+    int btn_h = 28, hint_y = UH - 16, btn_y = hint_y - 2 - btn_h;
+    return (dec_geom_t){4, 2, UW - 8, 34, 40, 10, UW - 20, 6, UW - 12, btn_y, btn_h, btn_y - 4, hint_y - 2, 2,
+                        hint_y, true};
+  }
+  int btn_y = UH - 64;
+  return (dec_geom_t){8, 4, UW - 16, 40, 50, 14, UW - 28, 10, UW - 20, btn_y, 34, btn_y - 6, UH - 26, 1, UH - 22,
+                      false};
+}
+
 typedef enum { BLK_NONE, BLK_BODY, BLK_PROPOSAL, BLK_CHANGE, BLK_LINES, BLK_OPTIONS } dec_block_t;
 typedef struct {
-  int title_y, title_n;
+  dec_geom_t g;
+  int title_y, title_n;  // o título debaixo do cabeçalho (0 linhas: ele está no cabeçalho)
   int where_y, where_n;
   int why_y, why_n;      // o motivo de ser no app (cartão com a barra âmbar)
+  const font_t *why_font;  // a letra dele
   int detail_y, detail_n;
   dec_block_t block;
-  int by, bh;            // o cartão do bloco (as opções: de by até DEC_OPT_END)
+  int by, bh;            // o cartão do bloco (as opções: de by até opt_end)
   int per_page, pages;   // BLK_BODY
   int body_n;            // BLK_BODY: as linhas do `body` já quebradas, em dec_starts/dec_lens
-  int opt_h;             // BLK_OPTIONS: altura de cada botão
+  int opt_h, opt_w;      // BLK_OPTIONS: o tamanho de cada botão
 } dec_plan_t;
 
 BIG_STATIC static const char *dec_starts[DEC_BODY_MAX];
 BIG_STATIC static int dec_lens[DEC_BODY_MAX];
 
+// As opções em `cols` colunas a partir de `y` até `end`: o tamanho de cada botão (de até 34 de altura).
+static void option_grid(const dec_geom_t *g, int n, int y, int end, int *w, int *h) {
+  int cols = n < g->opt_cols ? n : g->opt_cols, rows = (n + cols - 1) / cols;
+  *w = (UW - 24 - (cols - 1) * 6) / cols;
+  *h = (end - y - (rows - 1) * 4) / rows;
+  if (*h > 34) *h = 34;
+}
+
+// O canto do botão da opção `i`.
+static void option_at(const dec_geom_t *g, int n, int by, int w, int h, int i, int *x, int *y) {
+  int cols = n < g->opt_cols ? n : g->opt_cols;
+  *x = 12 + (i % cols) * (w + 6);
+  *y = by + (i / cols) * (h + 4);
+}
+
 static void dec_plan(const ui_decision_t *d, dec_plan_t *p) {
   const link_decision_t *x = d->x;
   memset(p, 0, sizeof *p);
+  p->g = dec_geom();
+  const dec_geom_t *g = &p->g;
   bool decide = !x || x->mode == LINK_DEC_DECIDE;
   bool options = x && x->option_count >= 2;
   bool body = x && x->body[0];
@@ -390,36 +595,41 @@ static void dec_plan(const ui_decision_t *d, dec_plan_t *p) {
   bool proposal = x && x->has_look;
   bool lines = x && x->line_count > 0;
   bool plain = !options && !body && !proposal && !lines;
-  int y = DEC_TOP;
-  p->title_y = y;
-  p->title_n = ui_count_lines(F_BODY, d->title, DEC_TEXT_W, plain ? 3 : 2);
-  y += p->title_n * lh(F_BODY) + 3;
-  if (x && x->where[0]) {
+  int y = g->top;
+  // Na deitada o título fica no cabeçalho; só sem bloco, e se não couber numa linha, ele vem inteiro aqui embaixo.
+  // Num aviso (só abrir no app, só recusar) o porquê ocupa esse lugar: o título fica no cabeçalho.
+  if (!g->title_in_hdr || (plain && decide && text_w(F_BODY, d->title) > g->hdr_w - 42)) {
+    p->title_y = y;
+    p->title_n = ui_count_lines(F_BODY, d->title, g->text_w, plain ? 3 : 2);
+    y += p->title_n * lh(F_BODY) + 3;
+  }
+  if (x && x->where[0] && !(g->title_in_hdr && !plain)) {
     p->where_y = y;
-    p->where_n = ui_count_lines(F_SMALL, x->where, DEC_TEXT_W, 2);
+    p->where_n = ui_count_lines(F_SMALL, x->where, g->text_w, 2);
     y += p->where_n * lh(F_SMALL) + 3;
   }
   if (!decide && x->why_app[0]) {
     p->why_y = y;
-    p->why_n = ui_count_lines(F_BODY, x->why_app, DEC_TEXT_W - 16, 3);
-    y += p->why_n * lh(F_BODY) + 12;
+    p->why_font = g->title_in_hdr ? F_SMALL : F_BODY;  // na deitada, letra pequena: cabe o porquê inteiro
+    int room = (g->block_end - y - 8) / lh(p->why_font);
+    p->why_n = ui_count_lines(p->why_font, x->why_app, g->text_w - 16, room < 3 ? (room < 1 ? 1 : room) : 3);
+    y += p->why_n * lh(p->why_font) + 12;
   }
-  int end = options ? DEC_OPT_END : DEC_BLOCK_END;
+  int end = options ? g->opt_end : g->block_end;
   if (options) {
     p->block = BLK_OPTIONS;
-    int n = x->option_count;
+    int n = x->option_count, cols = n < g->opt_cols ? n : g->opt_cols, rows = (n + cols - 1) / cols;
     // Uma linha do porquê, se sobrar lugar para os botões com a altura cheia.
-    if (d->detail && d->detail[0] && end - (y + lh(F_SMALL)) >= n * 30 + (n - 1) * 4) {
+    if (d->detail && d->detail[0] && end - (y + lh(F_SMALL)) >= rows * 30 + (rows - 1) * 4) {
       p->detail_y = y;
       p->detail_n = 1;
       y += lh(F_SMALL) + 4;
     }
     p->by = y;
-    p->opt_h = (end - y - (n - 1) * 4) / n;
-    if (p->opt_h > 34) p->opt_h = 34;
+    option_grid(g, n, y, end, &p->opt_w, &p->opt_h);
   } else if (body && (decide || end - y >= 2 * lh(F_SMALL) + 10 + 12)) {
     p->block = BLK_BODY;
-    int n = p->body_n = ui_wrap(F_SMALL, x->body, DEC_BODY_W, dec_starts, dec_lens, DEC_BODY_MAX);
+    int n = p->body_n = ui_wrap(F_SMALL, x->body, g->card_w - 30, dec_starts, dec_lens, DEC_BODY_MAX);
     // O porquê (uma linha) só entra se o texto ainda couber numa página com ele: não custa páginas a quem lê.
     int with_detail = (end - (y + lh(F_SMALL) + 3) - 10) / lh(F_SMALL);
     if (d->detail && d->detail[0] && decide && n <= with_detail) {
@@ -430,6 +640,7 @@ static void dec_plan(const ui_decision_t *d, dec_plan_t *p) {
     p->by = y;
     p->bh = end - y;
     p->per_page = (p->bh - 10) / lh(F_SMALL);
+    if (p->per_page < 1) p->per_page = 1;
     p->pages = n ? (n + p->per_page - 1) / p->per_page : 1;
   } else if (proposal) {
     p->block = change ? BLK_CHANGE : BLK_PROPOSAL;
@@ -438,12 +649,15 @@ static void dec_plan(const ui_decision_t *d, dec_plan_t *p) {
   } else if (lines) {
     p->block = BLK_LINES;
     p->by = y;
-    p->bh = 10 + x->line_count * lh(F_SMALL);
+    int rows = x->line_count, room = (end - y - 10) / lh(F_SMALL);
+    if (rows > room) rows = room > 1 ? room : 1;
+    p->bh = 10 + rows * lh(F_SMALL);
     y += p->bh + 4;
   }
   if (p->block == BLK_LINES || plain) {  // o resto da tela é o porquê
     p->detail_y = y;
     p->detail_n = d->detail && d->detail[0] ? (end - y) / lh(F_SMALL) : 0;
+    if (p->detail_n < 0) p->detail_n = 0;
   }
   if (p->pages < 1) p->pages = 1;
 }
@@ -461,41 +675,15 @@ static void dec_buttons(const ui_decision_t *d, bool *two, bool *accept_only) {
   *accept_only = mode == LINK_DEC_OPEN_APP;
 }
 
-ui_decision_hit_t ui_decision_hit(const ui_decision_t *d, int x, int y, int *option) {
-  dec_plan_t p;
-  dec_plan(d, &p);
-  if (p.block == BLK_OPTIONS) {
-    int n = d->x->option_count;
-    for (int i = 0; i < n; i++) {
-      int top = p.by + i * (p.opt_h + 4);
-      if (y >= top - 2 && y < top + p.opt_h + 2) {
-        *option = i;
-        return DEC_HIT_OPTION;
-      }
-    }
-    return DEC_HIT_NONE;
-  }
-  if (y >= DEC_BTN_Y - 4 && y < DEC_BTN_Y + DEC_BTN_H + 6) {
-    bool two, accept_only;
-    dec_buttons(d, &two, &accept_only);
-    if (two) return x >= 120 ? DEC_HIT_YES : DEC_HIT_NO;
-    return accept_only ? DEC_HIT_YES : DEC_HIT_NO;
-  }
-  if (p.block == BLK_BODY && y >= p.by && y < p.by + p.bh) return DEC_HIT_TEXT;
-  return DEC_HIT_NONE;
-}
+// Os alvos dos pedidos e das respostas rápidas: o tipo no byte de baixo e a opção acima.
+#define HIT_ID(kind, i) ((kind) | ((i) << 8))
 
-// Desenha o agente dentro da caixa (bx, by, bw, bh) com o corpo de até `max` px, encolhendo até o acessório (coroa,
-// chapéu, antena, fone…) caber inteiro nela. Fica centrado na caixa.
-static void draw_mini(uint16_t *fb, const agent_t *a, int bx, int by, int bw, int bh, int max) {
-  float l, t, r, b;
-  agent_overhang(a, &l, &t, &r, &b);
-  int s = max;
-  if (bw < s * (1 + l + r)) s = (int)(bw / (1 + l + r));
-  if (bh < s * (1 + t + b)) s = (int)(bh / (1 + t + b));
-  int x = bx + (bw - (int)(s * (1 + l + r))) / 2 + (int)(s * l);
-  int y = by + (bh - (int)(s * (1 + t + b))) / 2 + (int)(s * t);
-  draw_agent(fb, a, x, y, s, NULL);
+ui_decision_hit_t ui_decision_hit(const ui_decision_t *d, int x, int y, int *option) {
+  (void)d;  // o toque é conferido nos alvos que o desenho deste pedido deixou
+  int id = ui_target_at(x, y);
+  if (id < 0) return DEC_HIT_NONE;
+  if ((id & 255) == DEC_HIT_OPTION) *option = id >> 8;
+  return (ui_decision_hit_t)(id & 255);
 }
 
 // Uma seta para a direita (antes → depois), com o centro em (cx, cy).
@@ -517,24 +705,83 @@ static const char *dec_hint(const ui_decision_t *d, const dec_plan_t *p) {
   return HINT_DECISION;
 }
 
-// Cabeçalho dos pedidos: o degradê do agente, o rosto num ladrilho escuro (o corpo tem a mesma cor da faixa), o nome
-// e, embaixo, `subtitle` ("Precisa de você") e o selo de risco.
-static void dec_header(uint16_t *fb, const agent_t *who, const char *subtitle, bool risk_high, uint32_t top,
-                       uint32_t bottom) {
+// Cabeçalho dos pedidos: o degradê do agente, o rosto num ladrilho escuro (o corpo tem a mesma cor da faixa) e duas
+// linhas: `first` (o nome; na deitada, o título do pedido) e, embaixo, `second` ("Precisa de você"), com o selo de
+// risco à direita.
+static void dec_header(uint16_t *fb, const dec_geom_t *g, const agent_t *who, const char *first, const char *second,
+                       bool risk_high, uint32_t top, uint32_t bottom) {
   char line[160];
   uint16_t on = ui_on_gradient(top, bottom);
-  ui_round_grad(fb, 8, DEC_HDR_Y, 224, DEC_HDR_H, 12, top, bottom);
-  round_rect(fb, 13, DEC_HDR_Y + 4, 32, 32, 9, BG);
-  draw_agent(fb, who, 16, DEC_HDR_Y + 7, 26, NULL);
-  ui_fit(F_BODY, who->name, 232 - 52 - 28, line, sizeof line);
-  draw_text(fb, F_BODY, 52, DEC_HDR_Y + 2, line, on, ALIGN_LEFT);
-  draw_text(fb, F_SMALL, 52, DEC_HDR_Y + 21, subtitle, on, ALIGN_LEFT);
+  const int x = g->hdr_x, y = g->hdr_y, right = g->hdr_x + g->hdr_w;
+  ui_round_grad(fb, x, y, g->hdr_w, g->hdr_h, 12, top, bottom);
+  int tile = WIDE ? 26 : 32, tx = x + 5, text_x = tx + tile + 7;
+  round_rect(fb, tx, y + (g->hdr_h - tile) / 2, tile, tile, tile * 9 / 32, BG);
+  draw_agent(fb, who, tx + 3, y + (g->hdr_h - tile) / 2 + 3, tile - 6, NULL);
+  int badge = risk_high ? text_w(F_SMALL, "Risco alto") + 14 : 0;
+  ui_fit(F_BODY, first, right - text_x - 28, line, sizeof line);
+  draw_text(fb, F_BODY, text_x, y + 2, line, on, ALIGN_LEFT);
+  int sub_y = y + g->hdr_h - 19;
+  ui_fit(F_SMALL, second, right - text_x - (badge ? badge + 10 : 6), line, sizeof line);
+  draw_text(fb, F_SMALL, text_x, sub_y, line, on, ALIGN_LEFT);
   if (risk_high) {
-    int w = text_w(F_SMALL, "Risco alto") + 14;
+    int w = badge, bx = right - 6;
     // Um selo discreto: fundo vinho e texto vermelho claro (claro de ver, sem gritar).
-    round_rect(fb, 226 - w, DEC_HDR_Y + 21, w, 17, 8, BG);
-    round_rect(fb, 227 - w, DEC_HDR_Y + 22, w - 2, 15, 7, rgb565(0x3a, 0x16, 0x14));
-    draw_text(fb, F_SMALL, 226 - w / 2, DEC_HDR_Y + 21, "Risco alto", rgb565(0xff, 0x8a, 0x78), ALIGN_CENTER);
+    round_rect(fb, bx - w, sub_y, w, 17, 8, BG);
+    round_rect(fb, bx + 1 - w, sub_y + 1, w - 2, 15, 7, rgb565(0x3a, 0x16, 0x14));
+    draw_text(fb, F_SMALL, bx - w / 2, sub_y, "Risco alto", rgb565(0xff, 0x8a, 0x78), ALIGN_CENTER);
+  }
+}
+
+// Os botões de baixo dos pedidos (recusar e aceitar, ou um só). O alvo de cada um vai do botão até o pé da tela.
+static void dec_draw_buttons(uint16_t *fb, const dec_geom_t *g, const char *no, const char *yes, bool locked,
+                             bool two, bool accept_only, int no_id, int yes_id, uint32_t top, uint32_t bottom) {
+  char line[160];
+  uint16_t on = ui_on_gradient(top, bottom);
+  const int y = g->btn_y, h = g->btn_h, half = (UW - 32) / 2, ty = y + (h - lh(F_BODY)) / 2 + 1;
+  const int hit_y = y - 4, hit_h = UH - hit_y;
+  if (two) {
+    round_rect(fb, 12, y, half, h, 10, LINE);
+    ui_fit(F_BODY, no, half - 8, line, sizeof line);
+    draw_text(fb, F_BODY, 12 + half / 2, ty, line, INK, ALIGN_CENTER);
+    ui_target(no_id, no, 0, hit_y, UW / 2, hit_h);
+    int yx = 12 + half + 8;
+    if (locked) {  // ainda há o que ler: o aceitar espera, e a tela diz por quê
+      round_rect(fb, yx, y, half, h, 10, LINE);
+      draw_text(fb, F_SMALL, yx + half / 2, y + (h - lh(F_SMALL)) / 2 + 1, "Leia até o fim", FAINT, ALIGN_CENTER);
+    } else {
+      ui_round_grad(fb, yx, y, half, h, 10, top, bottom);
+      ui_fit(F_BODY, yes, half - 8, line, sizeof line);
+      draw_text(fb, F_BODY, yx + half / 2, ty, line, on, ALIGN_CENTER);
+    }
+    ui_target(yes_id, yes, UW / 2, hit_y, UW - UW / 2, hit_h);
+  } else if (accept_only) {
+    ui_round_grad(fb, 12, y, UW - 24, h, 10, top, bottom);
+    draw_text(fb, F_BODY, UW / 2, ty, yes, on, ALIGN_CENTER);
+    ui_target(yes_id, yes, 0, hit_y, UW, hit_h);
+  } else {
+    round_rect(fb, 12, y, UW - 24, h, 10, LINE);
+    ui_fit(F_BODY, no, UW - 40, line, sizeof line);
+    draw_text(fb, F_BODY, UW / 2, ty, line, INK, ALIGN_CENTER);
+    ui_target(no_id, no, 0, hit_y, UW, hit_h);
+  }
+}
+
+// As opções empilhadas (ou em duas colunas, na deitada); a realçada leva o degradê do agente. O alvo de cada uma cobre
+// a fileira inteira (empilhadas) ou a célula dela.
+static void draw_options(uint16_t *fb, const dec_geom_t *g, const char (*labels)[40], int n, int by, int w, int h,
+                         int selected, int kind, uint32_t top, uint32_t bottom) {
+  char line[160];
+  uint16_t on = ui_on_gradient(top, bottom);
+  int cols = n < g->opt_cols ? n : g->opt_cols;
+  for (int i = 0; i < n; i++) {
+    int x, y;
+    option_at(g, n, by, w, h, i, &x, &y);
+    if (i == selected) ui_round_grad(fb, x, y, w, h, 10, top, bottom);
+    else round_rect(fb, x, y, w, h, 10, LINE);
+    ui_fit(F_BODY, labels[i], w - 20, line, sizeof line);
+    draw_text(fb, F_BODY, x + w / 2, y + (h - lh(F_BODY)) / 2 + 1, line, i == selected ? on : INK, ALIGN_CENTER);
+    if (cols == 1) ui_target(HIT_ID(kind, i), labels[i], 0, y - 2, UW, h + 4);
+    else ui_target(HIT_ID(kind, i), labels[i], x - 3, y - 2, w + 6, h + 4);
   }
 }
 
@@ -542,49 +789,57 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
   const link_decision_t *x = d->x;
   dec_plan_t p;
   dec_plan(d, &p);
+  const dec_geom_t *g = &p.g;
   clear(fb);
   char line[160];
   uint32_t top, bottom;
   agent_rgb(d->who, &top, &bottom);
-  uint16_t on = ui_on_gradient(top, bottom);
-  dec_header(fb, d->who, "Precisa de você", x && x->risk_high, top, bottom);
-
-  ui_draw_wrapped(fb, F_BODY, 14, p.title_y, DEC_TEXT_W, d->title, INK, p.title_n);
-  if (p.where_n) ui_draw_wrapped(fb, F_SMALL, 14, p.where_y, DEC_TEXT_W, x->where, INK, p.where_n);
-  if (p.why_n) {  // por que isto fica no app: o cartão com a barra âmbar
-    int h = p.why_n * lh(F_BODY) + 8;
-    round_rect(fb, 10, p.why_y, 220, h, 8, RAISED);
-    rect(fb, 10, p.why_y + 6, 3, h - 12, WARN);
-    ui_draw_wrapped(fb, F_BODY, 20, p.why_y + 4, DEC_TEXT_W - 16, x->why_app, INK, p.why_n);
+  if (g->title_in_hdr) {
+    snprintf(line, sizeof line, "%s · Precisa de você", d->who->name);
+    dec_header(fb, g, d->who, p.title_n ? "Precisa de você" : d->title, p.title_n ? d->who->name : line,
+               x && x->risk_high, top, bottom);
+  } else {
+    dec_header(fb, g, d->who, d->who->name, "Precisa de você", x && x->risk_high, top, bottom);
   }
-  if (p.detail_n) ui_draw_wrapped(fb, F_SMALL, 14, p.detail_y, DEC_TEXT_W, d->detail, MUTED, p.detail_n);
 
+  if (p.title_n) ui_draw_wrapped(fb, F_BODY, g->text_x, p.title_y, g->text_w, d->title, INK, p.title_n);
+  if (p.where_n) ui_draw_wrapped(fb, F_SMALL, g->text_x, p.where_y, g->text_w, x->where, INK, p.where_n);
+  if (p.why_n) {  // por que isto fica no app: o cartão com a barra âmbar
+    int h = p.why_n * lh(p.why_font) + 8;
+    round_rect(fb, g->card_x, p.why_y, g->card_w, h, 8, RAISED);
+    rect(fb, g->card_x, p.why_y + 6, 3, h - 12, WARN);
+    ui_draw_wrapped(fb, p.why_font, g->card_x + 10, p.why_y + 4, g->text_w - 16, x->why_app, INK, p.why_n);
+  }
+  if (p.detail_n) ui_draw_wrapped(fb, F_SMALL, g->text_x, p.detail_y, g->text_w, d->detail, MUTED, p.detail_n);
+
+  const int cx = g->card_x, cw = g->card_w, mid = cx + cw / 2;
   switch (p.block) {
     case BLK_BODY: {
-      round_rect(fb, 10, p.by, 220, p.bh, 10, RAISED);
+      round_rect(fb, cx, p.by, cw, p.bh, 10, RAISED);
       int n = p.body_n;
       int page = d->page < p.pages ? d->page : p.pages - 1;
       for (int i = 0; i < p.per_page && page * p.per_page + i < n; i++) {
         int k = page * p.per_page + i, len = dec_lens[k] < (int)sizeof line - 1 ? dec_lens[k] : (int)sizeof line - 1;
         memcpy(line, dec_starts[k], len);
         line[len] = 0;
-        draw_text(fb, F_SMALL, 18, p.by + 5 + i * lh(F_SMALL), line, INK, ALIGN_LEFT);
+        draw_text(fb, F_SMALL, cx + 8, p.by + 5 + i * lh(F_SMALL), line, INK, ALIGN_LEFT);
       }
       if (p.pages > 1) {  // a barra de progresso: onde está esta página entre todas
         int track = p.bh - 16, thumb = track / p.pages < 6 ? 6 : track / p.pages;
-        round_rect(fb, 222, p.by + 8, 3, track, 1, LINE);
-        round_rect(fb, 222, p.by + 8 + (track - thumb) * page / (p.pages - 1), 3, thumb, 1, AGENT);
+        round_rect(fb, cx + cw - 8, p.by + 8, 3, track, 1, LINE);
+        round_rect(fb, cx + cw - 8, p.by + 8 + (track - thumb) * page / (p.pages - 1), 3, thumb, 1, AGENT);
       }
+      ui_target(DEC_HIT_TEXT, "texto", 0, p.by, UW, p.bh);
       break;
     }
     case BLK_PROPOSAL: {
       // O cartão como no app: a miniatura e, ao lado, as linhas do servidor (@handle · papel, Pensa com…, canais).
-      round_rect(fb, 10, p.by, 220, p.bh, 12, RAISED);
+      round_rect(fb, cx, p.by, cw, p.bh, 12, RAISED);
       int s = p.bh - 16 > 52 ? 52 : p.bh - 16;
-      if (s < 40) s = 40;
+      if (s < 40 && p.bh - 8 >= 40) s = 40;
       // A caixa da miniatura cobre o corpo e o que o acessório passa dele.
-      draw_mini(fb, &x->look, 14, p.by + 4, s + 16, p.bh - 8, s);
-      int tx = 14 + s + 16 + 6, tw = 228 - tx, ty = p.by + 6, rows = (p.bh - 10) / lh(F_SMALL);
+      ui_draw_mini(fb, &x->look, cx + 4, p.by + 4, s + 16, p.bh - 8, s, NULL);
+      int tx = cx + 4 + s + 16 + 6, tw = cx + cw - 2 - tx, ty = p.by + 6, rows = (p.bh - 10) / lh(F_SMALL);
       // Cabendo tudo, cada linha quebra como precisar; senão, uma linha só cada uma (com reticências).
       int need = 0;
       for (int i = 0; i < x->line_count; i++) need += ui_count_lines(F_SMALL, x->lines[i], tw, 3);
@@ -602,40 +857,30 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
     }
     case BLK_CHANGE: {
       // Antes → depois, lado a lado, com a legenda embaixo de cada uma.
-      round_rect(fb, 10, p.by, 220, p.bh, 12, RAISED);
+      round_rect(fb, cx, p.by, cw, p.bh, 12, RAISED);
       int bw = 80, gap = 36, bh = p.bh - 8 - lh(F_SMALL) - 2, y = p.by + 4;
-      int x0 = 120 - gap / 2 - bw, x1 = 120 + gap / 2;
-      draw_mini(fb, &x->look_from, x0, y, bw, bh, DEC_MINI_MAX);
-      draw_mini(fb, &x->look, x1, y, bw, bh, DEC_MINI_MAX);
-      draw_arrow(fb, 120, y + bh / 2, MUTED);
+      int x0 = mid - gap / 2 - bw, x1 = mid + gap / 2;
+      ui_draw_mini(fb, &x->look_from, x0, y, bw, bh, DEC_MINI_MAX, NULL);
+      ui_draw_mini(fb, &x->look, x1, y, bw, bh, DEC_MINI_MAX, NULL);
+      draw_arrow(fb, mid, y + bh / 2, MUTED);
       int ly = y + bh + 1;
       draw_text(fb, F_SMALL, x0 + bw / 2, ly, "Antes", FAINT, ALIGN_CENTER);
       draw_text(fb, F_SMALL, x1 + bw / 2, ly, "Depois", INK, ALIGN_CENTER);
       break;
     }
     case BLK_LINES: {
-      round_rect(fb, 10, p.by, 220, p.bh, 10, RAISED);
-      for (int i = 0; i < x->line_count; i++) {
-        ui_fit(F_SMALL, x->lines[i], DEC_TEXT_W - 8, line, sizeof line);
-        draw_text(fb, F_SMALL, 18, p.by + 5 + i * lh(F_SMALL), line, i == 0 ? INK : MUTED, ALIGN_LEFT);
+      round_rect(fb, cx, p.by, cw, p.bh, 10, RAISED);
+      for (int i = 0; i < x->line_count && 5 + (i + 1) * lh(F_SMALL) <= p.bh; i++) {
+        ui_fit(F_SMALL, x->lines[i], g->text_w - 8, line, sizeof line);
+        draw_text(fb, F_SMALL, cx + 8, p.by + 5 + i * lh(F_SMALL), line, i == 0 ? INK : MUTED, ALIGN_LEFT);
       }
       break;
     }
-    case BLK_OPTIONS: {
-      // De 2 a 4 botões empilhados; o realçado leva o degradê do agente (BOOT confirma, PLUS troca).
-      for (int i = 0; i < x->option_count; i++) {
-        int y = p.by + i * (p.opt_h + 4);
-        if (i == d->selected) {
-          ui_round_grad(fb, 12, y, 216, p.opt_h, 10, top, bottom);
-        } else {
-          round_rect(fb, 12, y, 216, p.opt_h, 10, LINE);
-        }
-        ui_fit(F_BODY, x->options[i], 196, line, sizeof line);
-        draw_text(fb, F_BODY, 120, y + (p.opt_h - lh(F_BODY)) / 2 + 1, line, i == d->selected ? on : INK,
-                  ALIGN_CENTER);
-      }
+    case BLK_OPTIONS:
+      // De 2 a 4 botões; o realçado leva o degradê do agente (BOOT confirma, PLUS troca).
+      draw_options(fb, g, x->options, x->option_count, p.by, p.opt_w, p.opt_h, d->selected, DEC_HIT_OPTION, top,
+                   bottom);
       break;
-    }
     case BLK_NONE:
       break;
   }
@@ -643,37 +888,21 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
   if (p.block != BLK_OPTIONS) {
     bool two, accept_only;
     dec_buttons(d, &two, &accept_only);
-    int ty = DEC_BTN_Y + (DEC_BTN_H - lh(F_BODY)) / 2 + 1;
-    if (two) {
-      round_rect(fb, 12, DEC_BTN_Y, 104, DEC_BTN_H, 10, LINE);
-      ui_fit(F_BODY, d->no, 96, line, sizeof line);
-      draw_text(fb, F_BODY, 64, ty, line, INK, ALIGN_CENTER);
-      if (d->locked) {  // ainda há o que ler: o aceitar espera, e a tela diz por quê
-        round_rect(fb, 124, DEC_BTN_Y, 104, DEC_BTN_H, 10, LINE);
-        draw_text(fb, F_SMALL, 176, DEC_BTN_Y + (DEC_BTN_H - lh(F_SMALL)) / 2 + 1, "Leia até o fim", FAINT,
-                  ALIGN_CENTER);
-      } else {
-        ui_round_grad(fb, 124, DEC_BTN_Y, 104, DEC_BTN_H, 10, top, bottom);
-        ui_fit(F_BODY, d->yes, 96, line, sizeof line);
-        draw_text(fb, F_BODY, 176, ty, line, on, ALIGN_CENTER);
-      }
-    } else if (accept_only) {
-      ui_round_grad(fb, 12, DEC_BTN_Y, 216, DEC_BTN_H, 10, top, bottom);
-      draw_text(fb, F_BODY, 120, ty, "Entendi", on, ALIGN_CENTER);
-    } else {
-      round_rect(fb, 12, DEC_BTN_Y, 216, DEC_BTN_H, 10, LINE);
-      ui_fit(F_BODY, d->no, 200, line, sizeof line);
-      draw_text(fb, F_BODY, 120, ty, line, INK, ALIGN_CENTER);
-    }
+    dec_draw_buttons(fb, g, d->no, accept_only ? "Entendi" : d->yes, d->locked, two, accept_only, DEC_HIT_NO,
+                     DEC_HIT_YES, top, bottom);
   }
-  bool shown_status = d->status && d->status[0];
-  draw_text(fb, F_SMALL, p.block == BLK_BODY && p.pages > 1 ? 14 : 120, 218, shown_status ? d->status : dec_hint(d, &p),
-            shown_status ? (d->warn ? WARN : MUTED) : FAINT, p.block == BLK_BODY && p.pages > 1 ? ALIGN_LEFT : ALIGN_CENTER);
-  if (p.block == BLK_BODY && p.pages > 1) {  // 1/N: a página do `body`
+  bool shown_status = d->status && d->status[0], paged = p.block == BLK_BODY && p.pages > 1;
+  char hint[160];  // na deitada a dica é cortada na largura; nas outras ela sempre coube
+  const char *said = shown_status ? d->status : dec_hint(d, &p);
+  if (WIDE) ui_fit(F_SMALL, said, paged ? UW - 60 : UW - 16, hint, sizeof hint);
+  else strlcpy(hint, said, sizeof hint);
+  draw_text(fb, F_SMALL, paged ? 14 : UW / 2, g->hint_y, hint, shown_status ? (d->warn ? WARN : MUTED) : FAINT,
+            paged ? ALIGN_LEFT : ALIGN_CENTER);
+  if (paged) {  // 1/N: a página do `body`
     snprintf(line, sizeof line, "%d/%d", (d->page < p.pages ? d->page : p.pages - 1) + 1, p.pages);
-    draw_text(fb, F_SMALL, 226, 218, line, INK, ALIGN_RIGHT);
+    draw_text(fb, F_SMALL, UW - 14, g->hint_y, line, INK, ALIGN_RIGHT);
   }
-  ui_draw_wifi_badge(fb);
+  if (!WIDE) ui_draw_wifi_badge(fb);
 }
 
 // ---- Respostas rápidas ---------------------------------------------------------------------------------------------
@@ -681,38 +910,43 @@ void ui_draw_decision(uint16_t *fb, const ui_decision_t *d) {
 // segmentos diz em qual está; a última tela confere o que foi escolhido antes de mandar tudo de uma vez. O plano
 // (qk_plan) serve ao desenho e ao toque, como o dos pedidos.
 
-#define QK_BAR_Y 47    // a barra das etapas, logo abaixo do cabeçalho
-#define QK_TOP 54      // onde começa a pergunta
 #define QK_OPT_MIN 28  // o botão de opção mais baixo que ainda é um alvo bom de toque
 
 typedef struct {
+  dec_geom_t g;
+  int bar_y, top;   // a barra das etapas, logo abaixo do cabeçalho, e onde começa a pergunta
   bool review;      // a conferência: todas respondidas
   int title_n;      // linhas da pergunta (ou do título, na conferência)
-  int by, opt_h, n; // as opções: a partir de `by`, `n` botões de `opt_h`
+  int by, opt_h, opt_w, n;  // as opções: a partir de `by`, `n` botões de opt_w × opt_h
   int rows_y, row_h, rows;  // a conferência: uma linha por pergunta
 } qk_plan_t;
 
 static void qk_plan(const ui_quick_t *q, qk_plan_t *p) {
   const link_decision_t *x = q->x;
   memset(p, 0, sizeof *p);
+  p->g = dec_geom();
+  const dec_geom_t *g = &p->g;
+  p->g.title_in_hdr = false;  // nas respostas rápidas o cabeçalho diz quem pergunta e em qual pergunta está
+  p->bar_y = g->hdr_y + g->hdr_h + 3;
+  p->top = p->bar_y + 7;
   p->review = q->step >= x->step_count;
   if (p->review) {
-    p->title_n = ui_count_lines(F_BODY, q->title, DEC_TEXT_W, 2);
-    p->rows_y = QK_TOP + p->title_n * lh(F_BODY) + 8;
+    p->title_n = WIDE ? 0 : ui_count_lines(F_BODY, q->title, g->text_w, 2);  // na deitada o lugar é das respostas
+    p->rows_y = p->top + p->title_n * lh(F_BODY) + (WIDE ? 4 : 8);
     p->row_h = lh(F_SMALL) + 3;
     p->rows = x->step_count;
-    while (p->rows > 1 && p->rows_y + p->rows * p->row_h > DEC_BLOCK_END) p->rows--;
+    while (p->rows > 1 && p->rows_y + p->rows * p->row_h > g->block_end) p->rows--;
     return;
   }
   const link_dec_step_t *st = &x->steps[q->step];
   int n = p->n = st->option_count;
-  // A pergunta toma até 3 linhas enquanto os botões continuam bons de tocar; senão 2 (o resto, com reticências).
-  int lines = ui_count_lines(F_BODY, st->title, DEC_TEXT_W, 3);
-  while (lines > 1 && DEC_OPT_END - (QK_TOP + lines * lh(F_BODY) + 6) < n * QK_OPT_MIN + (n - 1) * 4) lines--;
+  int cols = n < g->opt_cols ? n : g->opt_cols, rows = (n + cols - 1) / cols;
+  // A pergunta toma até 3 linhas enquanto os botões continuam bons de tocar; senão menos (o resto, com reticências).
+  int lines = ui_count_lines(F_BODY, st->title, g->text_w, 3);
+  while (lines > 1 && g->opt_end - (p->top + lines * lh(F_BODY) + 6) < rows * QK_OPT_MIN + (rows - 1) * 4) lines--;
   p->title_n = lines;
-  p->by = QK_TOP + lines * lh(F_BODY) + 6;
-  p->opt_h = (DEC_OPT_END - p->by - (n - 1) * 4) / n;
-  if (p->opt_h > 34) p->opt_h = 34;
+  p->by = p->top + lines * lh(F_BODY) + 6;
+  option_grid(g, n, p->by, g->opt_end, &p->opt_w, &p->opt_h);
 }
 
 static const char *qk_hint(const qk_plan_t *p) {
@@ -725,81 +959,68 @@ void ui_draw_quick(uint16_t *fb, const ui_quick_t *q) {
   const link_decision_t *x = q->x;
   qk_plan_t p;
   qk_plan(q, &p);
+  const dec_geom_t *g = &p.g;
   clear(fb);
   char line[160];
   uint32_t top, bottom;
   agent_rgb(q->who, &top, &bottom);
-  uint16_t on = ui_on_gradient(top, bottom);
   int n = x->step_count;
   if (p.review) snprintf(line, sizeof line, "Confira e envie");
   else snprintf(line, sizeof line, "Pergunta %d de %d", q->step + 1, n);
-  dec_header(fb, q->who, line, x->risk_high, top, bottom);
+  dec_header(fb, g, q->who, q->who->name, line, x->risk_high, top, bottom);
 
   // A barra das etapas: as respondidas na cor do agente, a da tela em tinta, as que faltam apagadas.
-  int gap = 4, seg = (216 - (n - 1) * gap) / n;
+  int gap = 4, seg = (UW - 24 - (n - 1) * gap) / n;
   for (int i = 0; i < n; i++) {
     uint16_t c = i < q->step ? ui_mix(top, bottom, 1, 2) : i == q->step ? INK : LINE;
-    round_rect(fb, 12 + i * (seg + gap), QK_BAR_Y, seg, 3, 1, c);
+    round_rect(fb, 12 + i * (seg + gap), p.bar_y, seg, 3, 1, c);
   }
 
   if (p.review) {
-    ui_draw_wrapped(fb, F_BODY, 14, QK_TOP, DEC_TEXT_W, q->title, INK, p.title_n);
-    round_rect(fb, 10, p.rows_y - 4, 220, p.rows * p.row_h + 6, 10, RAISED);
+    if (p.title_n) ui_draw_wrapped(fb, F_BODY, g->text_x, p.top, g->text_w, q->title, INK, p.title_n);
+    round_rect(fb, g->card_x, p.rows_y - 4, g->card_w, p.rows * p.row_h + 6, 10, RAISED);
+    const int right = g->card_x + g->card_w - 8;
     for (int i = 0; i < p.rows; i++) {
       const link_dec_step_t *st = &x->steps[i];
       int pick = q->picks[i], y = p.rows_y + i * p.row_h;
       char answer[48], question[160];
-      ui_fit(F_SMALL, pick >= 0 && pick < st->option_count ? st->options[pick] : "—", 112, answer, sizeof answer);
+      ui_fit(F_SMALL, pick >= 0 && pick < st->option_count ? st->options[pick] : "—", (UW - 16) / 2, answer,
+             sizeof answer);
       int aw = text_w(F_SMALL, answer);
       char numbered[sizeof st->title + 16];  // número, ". " e a pergunta inteira; o ui_fit corta para a linha
       snprintf(numbered, sizeof numbered, "%d. %s", i + 1, st->title);
-      ui_fit(F_SMALL, numbered, 212 - 8 - aw - 10, question, sizeof question);
-      draw_text(fb, F_SMALL, 18, y, question, MUTED, ALIGN_LEFT);
-      draw_text(fb, F_SMALL, 222, y, answer, INK, ALIGN_RIGHT);
+      ui_fit(F_SMALL, numbered, g->text_w - 8 - aw - 10, question, sizeof question);
+      draw_text(fb, F_SMALL, g->card_x + 8, y, question, MUTED, ALIGN_LEFT);
+      draw_text(fb, F_SMALL, right, y, answer, INK, ALIGN_RIGHT);
     }
     if (p.rows < n) {  // não coube tudo: diz quantas ficaram de fora (todas vão juntas)
       snprintf(line, sizeof line, "+%d %s", n - p.rows, n - p.rows == 1 ? "resposta" : "respostas");
-      draw_text(fb, F_SMALL, 222, p.rows_y + p.rows * p.row_h, line, FAINT, ALIGN_RIGHT);
+      draw_text(fb, F_SMALL, right, p.rows_y + p.rows * p.row_h, line, FAINT, ALIGN_RIGHT);
     }
-    int ty = DEC_BTN_Y + (DEC_BTN_H - lh(F_BODY)) / 2 + 1;
-    round_rect(fb, 12, DEC_BTN_Y, 104, DEC_BTN_H, 10, LINE);
-    draw_text(fb, F_BODY, 64, ty, "Refazer", INK, ALIGN_CENTER);
-    ui_round_grad(fb, 124, DEC_BTN_Y, 104, DEC_BTN_H, 10, top, bottom);
-    draw_text(fb, F_BODY, 176, ty, "Enviar", on, ALIGN_CENTER);
+    dec_draw_buttons(fb, g, "Refazer", "Enviar", false, true, false, QUICK_HIT_REDO, QUICK_HIT_SEND, top, bottom);
   } else {
     const link_dec_step_t *st = &x->steps[q->step];
-    ui_draw_wrapped(fb, F_BODY, 14, QK_TOP, DEC_TEXT_W, st->title, INK, p.title_n);
-    // As opções empilhadas; a realçada (a escolhida antes, ao voltar) leva o degradê do agente.
-    for (int i = 0; i < p.n; i++) {
-      int y = p.by + i * (p.opt_h + 4);
-      if (i == q->selected) ui_round_grad(fb, 12, y, 216, p.opt_h, 10, top, bottom);
-      else round_rect(fb, 12, y, 216, p.opt_h, 10, LINE);
-      ui_fit(F_BODY, st->options[i], 196, line, sizeof line);
-      draw_text(fb, F_BODY, 120, y + (p.opt_h - lh(F_BODY)) / 2 + 1, line, i == q->selected ? on : INK, ALIGN_CENTER);
-    }
+    ui_draw_wrapped(fb, F_BODY, g->text_x, p.top, g->text_w, st->title, INK, p.title_n);
+    draw_options(fb, g, st->options, p.n, p.by, p.opt_w, p.opt_h, q->selected, QUICK_HIT_OPTION, top, bottom);
   }
   bool shown_status = q->status && q->status[0];
-  draw_text(fb, F_SMALL, 120, 218, shown_status ? q->status : qk_hint(&p),
-            shown_status ? (q->warn ? WARN : MUTED) : FAINT, ALIGN_CENTER);
-  ui_draw_wifi_badge(fb);
+  char hint[160];
+  const char *said = shown_status ? q->status : qk_hint(&p);
+  if (WIDE) ui_fit(F_SMALL, said, UW - 16, hint, sizeof hint);
+  else strlcpy(hint, said, sizeof hint);
+  draw_text(fb, F_SMALL, UW / 2, g->hint_y, hint, shown_status ? (q->warn ? WARN : MUTED) : FAINT, ALIGN_CENTER);
+  if (!WIDE) ui_draw_wifi_badge(fb);
 }
 
 ui_quick_hit_t ui_quick_hit(const ui_quick_t *q, int x, int y, int *option) {
-  qk_plan_t p;
-  qk_plan(q, &p);
-  if (p.review) {
-    if (y >= DEC_BTN_Y - 4 && y < DEC_BTN_Y + DEC_BTN_H + 6) return x >= 120 ? QUICK_HIT_SEND : QUICK_HIT_REDO;
-    return QUICK_HIT_NONE;
-  }
-  for (int i = 0; i < p.n; i++) {
-    int top = p.by + i * (p.opt_h + 4);
-    if (y >= top - 2 && y < top + p.opt_h + 2) {
-      *option = i;
-      return QUICK_HIT_OPTION;
-    }
-  }
-  return QUICK_HIT_NONE;
+  (void)q;  // o toque é conferido nos alvos que o desenho desta pergunta deixou
+  int id = ui_target_at(x, y);
+  if (id < 0) return QUICK_HIT_NONE;
+  if ((id & 255) == QUICK_HIT_OPTION) *option = id >> 8;
+  return (ui_quick_hit_t)(id & 255);
 }
+
+// ---- Encontrar -----------------------------------------------------------------------------------------------------
 
 // A cor entre o fundo e a do agente: `k` 0..255 (0 = fundo).
 static uint16_t fade_to_agent(int k) {
@@ -810,11 +1031,17 @@ static uint16_t fade_to_agent(int k) {
   return rgb565((uint8_t)c[0], (uint8_t)c[1], (uint8_t)c[2]);
 }
 
+// Até `max` linhas de `text` centradas em `cx` a partir de `y`; devolve onde a última termina.
+static int lines_center(uint16_t *fb, const font_t *f, int cx, int y, int width, const char *text, uint16_t color,
+                        int max) {
+  return y + ui_draw_wrapped_center(fb, f, cx, y, width, text, color, max) * lh(f);
+}
+
 void ui_draw_find(uint16_t *fb, const char *who, int seconds_left, float t) {
   clear(fb);
   // Três ondas saindo do centro, a mais nova forte e a mais velha quase apagada. Da maior para a menor: o miolo de
-  // cada anel apaga o que está dentro dele, e as menores ficam por cima.
-  const int cx = 120, cy = 50, start = 13, reach = 38, thick = 3;
+  // cada anel apaga o que está dentro dele, e as menores ficam por cima. Na deitada, à esquerda do texto.
+  const int cx = WIDE ? 50 : UW / 2, cy = WIDE ? UH / 2 : 50, start = 13, reach = 38, thick = 3;
   float phase = t * 0.8f - (int)(t * 0.8f);
   int radius[3], fade[3];
   for (int i = 0; i < 3; i++) {
@@ -834,114 +1061,155 @@ void ui_draw_find(uint16_t *fb, const char *who, int seconds_left, float t) {
   }
   round_rect(fb, cx - 11, cy - 11, 22, 22, 11, AGENT);
 
-  // O motivo: quem procura (ou "Alguém"), em até duas linhas.
+  // O motivo: quem procura (ou "Alguém"), em até duas linhas; como parar, e quando para sozinho.
   char title[96], line[96];
   snprintf(title, sizeof title, "%.30s está procurando este Charm", who && who[0] ? who : "Alguém");
-  static const char *starts[8];
-  static int lens[8];
-  int n = ui_wrap(F_TITLE, title, 240 - 28, starts, lens, 8);
-  int y = 104;
-  for (int i = 0; i < n && i < 2; i++, y += lh(F_TITLE)) {
-    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
-    memcpy(line, starts[i], len);
-    line[len] = 0;
-    draw_text(fb, F_TITLE, 120, y, line, INK, ALIGN_CENTER);
-  }
-  // Como parar, e quando para sozinho.
-  y += 6;
-  n = ui_wrap(F_SMALL, HINT_FIND, 240 - 28, starts, lens, 8);
-  for (int i = 0; i < n && i < 2; i++, y += lh(F_SMALL)) {
-    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
-    memcpy(line, starts[i], len);
-    line[len] = 0;
-    draw_text(fb, F_SMALL, 120, y, line, AGENT, ALIGN_CENTER);
-  }
   snprintf(line, sizeof line, "Para sozinho em %d:%02d", seconds_left / 60, seconds_left % 60);
-  draw_text(fb, F_SMALL, 120, 214, line, FAINT, ALIGN_CENTER);
+  if (WIDE) {
+    int x = cx + reach + start + 6, w = UW - 6 - x, tcx = x + w / 2;
+    int y = lines_center(fb, F_BODY, tcx, 8, w, title, INK, 3) + 4;
+    lines_center(fb, F_SMALL, tcx, y, w, HINT_FIND, AGENT, 2);
+    draw_text(fb, F_SMALL, tcx, UH - 18, line, FAINT, ALIGN_CENTER);
+    return;
+  }
+  int y = lines_center(fb, F_TITLE, UW / 2, 104, UW - 28, title, INK, 2) + 6;
+  lines_center(fb, F_SMALL, UW / 2, y, UW - 28, HINT_FIND, AGENT, 2);
+  draw_text(fb, F_SMALL, UW / 2, UH - 26, line, FAINT, ALIGN_CENTER);
 }
 
+// ---- Conectar ao agentes.chat --------------------------------------------------------------------------------------
 // Ainda não conectado, como uma TV que pede para ser ligada a uma conta: o código sempre na tela, o que fazer com ele
 // e dois botões, "Pedir para conectar" (o pedido vai a quem está com o agentes.chat aberto nesta internet) e "Ver QR
 // Code". Com `show_qr`, o QR do link de confirmação no lugar das instruções. `note` diz o que deu o último pedido
-// (`warn`: não deu certo, e o que fazer).
+// (`warn`: não deu certo, e o que fazer). Na deitada, a instrução à esquerda e os botões empilhados à direita.
+
+// Um botão com o texto em até duas linhas pequenas (os botões estreitos da deitada).
+static void small_button(uint16_t *fb, int x, int y, int w, int h, const char *label, uint16_t bg, uint16_t ink) {
+  round_rect(fb, x, y, w, h, 10, bg);
+  int n = ui_count_lines(F_SMALL, label, w - 8, 2);
+  ui_draw_wrapped_center(fb, F_SMALL, x + w / 2, y + (h - n * lh(F_SMALL)) / 2, w - 8, label, ink, 2);
+}
+
 void ui_draw_pairing(uint16_t *fb, const char *user_code, const char *url, bool show_qr, const char *note, bool warn) {
   clear(fb);
-  char shown[16], line[160];
+  char shown[16];
   snprintf(shown, sizeof shown, "%.3s·%s", user_code, user_code + 3);  // K7Q·4ZP, como o app mostra
-  if (show_qr) {
-    draw_text(fb, F_BODY, 120, 8, "Leia com a câmera do celular", INK, ALIGN_CENTER);
-    qr(fb, url, 30, 136);
-    draw_text(fb, F_TITLE, 120, 172, shown, AGENT, ALIGN_CENTER);
-    draw_text(fb, F_SMALL, 120, 200, "Confira este código no celular", MUTED, ALIGN_CENTER);
-    draw_text(fb, F_SMALL, 120, 220, HINT_PAIR_QR, FAINT, ALIGN_CENTER);
-    return;
-  }
-  draw_text(fb, F_BODY, 120, 8, "Não conectado ao agentes.chat", INK, ALIGN_CENTER);
-  draw_text(fb, F_TITLE, 120, 32, shown, AGENT, ALIGN_CENTER);
-  // A instrução, ou o que deu o pedido: até 5 linhas pequenas, acima dos botões.
-  static const char *starts[16];
-  static int lens[16];
   const char *text = note && note[0] ? note : "No agentes.chat, abra Dispositivos > Conectar > Agentes Charm e digite este código. Ou peça daqui:";
   uint16_t color = note && note[0] ? (warn ? WARN : OK) : MUTED;
-  int n = ui_wrap(F_SMALL, text, 240 - 24, starts, lens, 16);
-  int y = 64;
-  for (int i = 0; i < n && y + lh(F_SMALL) <= 146; i++, y += lh(F_SMALL)) {
-    int len = lens[i] < (int)sizeof line - 1 ? lens[i] : (int)sizeof line - 1;
-    memcpy(line, starts[i], len);
-    line[len] = 0;
-    draw_text(fb, F_SMALL, 120, y, line, color, ALIGN_CENTER);
+  if (WIDE) {
+    if (show_qr) {
+      int side = UH - 8, x = side + 12, w = UW - 6 - x, cx = x + w / 2;
+      qr(fb, url, 4 + side / 2, 4, side);
+      int y = lines_center(fb, F_SMALL, cx, 6, w, "Leia com a câmera do celular", INK, 2) + 4;
+      draw_text(fb, F_TITLE, cx, y, shown, AGENT, ALIGN_CENTER);
+      lines_center(fb, F_SMALL, cx, y + lh(F_TITLE) + 2, w, "Confira este código no celular", MUTED, 2);
+      lines_center(fb, F_SMALL, cx, UH - 2 * lh(F_SMALL) - 2, w, HINT_PAIR_QR, FAINT, 2);
+      return;
+    }
+    draw_text(fb, F_SMALL, UW / 2, 2, "Não conectado ao agentes.chat", INK, ALIGN_CENTER);
+    draw_text(fb, F_TITLE, UW / 2, 18, shown, AGENT, ALIGN_CENTER);
+    const int top = 46, col = UW - 96, bh = (UH - 18 - top - 6) / 2;
+    int room = (UH - 18 - top) / lh(F_SMALL);
+    ui_draw_wrapped(fb, F_SMALL, 8, top, col - 16, text, color, room);
+    small_button(fb, col, top, UW - 6 - col, bh, "Pedir para conectar", AGENT, ON_AGENT);
+    small_button(fb, col, top + bh + 6, UW - 6 - col, bh, "Ver QR Code", LINE, INK);
+    ui_target(PAIRING_HIT_ASK, "Pedir para conectar", col - 4, top - 4, UW - col + 4, bh + 7);
+    ui_target(PAIRING_HIT_QR, "Ver QR Code", col - 4, top + bh + 3, UW - col + 4, UH - (top + bh + 3));
+    draw_text(fb, F_SMALL, 8, UH - 17, HINT_PAIR, FAINT, ALIGN_LEFT);
+    return;
   }
-  // Dois botões, um sobre o outro (o toque acerta a faixa inteira de cada um): ui_pairing_hit.
-  round_rect(fb, 12, 148, 216, 32, 10, AGENT);
-  draw_text(fb, F_BODY, 120, 155, "Pedir para conectar", ON_AGENT, ALIGN_CENTER);
-  round_rect(fb, 12, 186, 216, 30, 10, LINE);
-  draw_text(fb, F_BODY, 120, 192, "Ver QR Code", INK, ALIGN_CENTER);
-  draw_text(fb, F_SMALL, 120, 222, HINT_PAIR, FAINT, ALIGN_CENTER);
+  if (show_qr) {
+    draw_text(fb, F_BODY, UW / 2, 8, "Leia com a câmera do celular", INK, ALIGN_CENTER);
+    qr(fb, url, UW / 2, 30, UH - 104);
+    draw_text(fb, F_TITLE, UW / 2, UH - 68, shown, AGENT, ALIGN_CENTER);
+    draw_text(fb, F_SMALL, UW / 2, UH - 40, "Confira este código no celular", MUTED, ALIGN_CENTER);
+    draw_text(fb, F_SMALL, UW / 2, UH - 20, HINT_PAIR_QR, FAINT, ALIGN_CENTER);
+    return;
+  }
+  draw_text(fb, F_BODY, UW / 2, 8, "Não conectado ao agentes.chat", INK, ALIGN_CENTER);
+  draw_text(fb, F_TITLE, UW / 2, 32, shown, AGENT, ALIGN_CENTER);
+  // A instrução, ou o que deu o pedido: as linhas pequenas que couberem acima dos botões.
+  const int ask_y = UH - 92, qr_y = UH - 54;
+  int room = (ask_y - 2 - 64) / lh(F_SMALL);
+  ui_draw_wrapped_center(fb, F_SMALL, UW / 2, 64, UW - 24, text, color, room);
+  // Dois botões, um sobre o outro (o toque acerta a faixa inteira de cada um).
+  round_rect(fb, 12, ask_y, UW - 24, 32, 10, AGENT);
+  draw_text(fb, F_BODY, UW / 2, ask_y + 7, "Pedir para conectar", ON_AGENT, ALIGN_CENTER);
+  round_rect(fb, 12, qr_y, UW - 24, 30, 10, LINE);
+  draw_text(fb, F_BODY, UW / 2, qr_y + 6, "Ver QR Code", INK, ALIGN_CENTER);
+  ui_target(PAIRING_HIT_ASK, "Pedir para conectar", 4, ask_y - 6, UW - 8, qr_y - 3 - (ask_y - 6));
+  ui_target(PAIRING_HIT_QR, "Ver QR Code", 4, qr_y - 3, UW - 8, UH - 20 - (qr_y - 3));
+  draw_text(fb, F_SMALL, UW / 2, UH - 18, HINT_PAIR, FAINT, ALIGN_CENTER);
 }
 
 ui_pairing_hit_t ui_pairing_hit(int x, int y) {
-  if (x < 4 || x > 236) return PAIRING_HIT_NONE;
-  if (y >= 142 && y < 183) return PAIRING_HIT_ASK;
-  if (y >= 183 && y < 220) return PAIRING_HIT_QR;
-  return PAIRING_HIT_NONE;
+  int id = ui_target_at(x, y);
+  return id == PAIRING_HIT_ASK || id == PAIRING_HIT_QR ? (ui_pairing_hit_t)id : PAIRING_HIT_NONE;
 }
 
 // ---- Telas do menu de ícones ---------------------------------------------------------------------------------------
 
 void ui_draw_hint(uint16_t *fb, const char *hint) {
   char line[96];
-  ui_fit(F_SMALL, hint, 220, line, sizeof line);
-  draw_text(fb, F_SMALL, SCREEN_UNITS / 2, 214, line, FAINT, ALIGN_CENTER);
+  ui_fit(F_SMALL, hint, UW - 20, line, sizeof line);
+  draw_text(fb, F_SMALL, UW / 2, WIDE ? UH - 18 : UH - 26, line, FAINT, ALIGN_CENTER);
 }
+
+enum { VOLUME_DOWN = 1, VOLUME_UP };
 
 void ui_draw_volume(uint16_t *fb, int volume, const char *hint) {
   clear(fb);
-  draw_text(fb, F_TITLE, SCREEN_UNITS / 2, 34, "Volume", INK, ALIGN_CENTER);
   char pct[8];
   snprintf(pct, sizeof pct, volume ? "%d%%" : "Mudo", volume);
-  draw_text(fb, F_TITLE, SCREEN_UNITS / 2, 74, pct, volume ? AGENT : WARN, ALIGN_CENTER);
+  int base = UH - 84, hint_y = UH - 64, hint_lines = 3;
+  if (WIDE) {  // o título e o nível numa linha só, em cima
+    draw_text(fb, F_TITLE, 14, 6, "Volume", INK, ALIGN_LEFT);
+    draw_text(fb, F_TITLE, UW - 14, 6, pct, volume ? AGENT : WARN, ALIGN_RIGHT);
+    base = UH - 38, hint_y = UH - 35, hint_lines = 2;
+  } else {
+    draw_text(fb, F_TITLE, UW / 2, 34, "Volume", INK, ALIGN_CENTER);
+    draw_text(fb, F_TITLE, UW / 2, 74, pct, volume ? AGENT : WARN, ALIGN_CENTER);
+  }
   // Dez degraus, de 10 em 10, crescendo da esquerda para a direita (o "-" e o "+" nas pontas: onde tocar).
-  const int steps = 10, x0 = 40, w = SCREEN_UNITS - 2 * x0, gap = 4, bar = (w - (steps - 1) * gap) / steps, base = 156;
+  const int steps = 10, x0 = 40, w = UW - 2 * x0, gap = 4, bar = (w - (steps - 1) * gap) / steps;
   for (int i = 0; i < steps; i++) {
     int h = 10 + i * 4, x = x0 + i * (bar + gap);
     round_rect(fb, x, base - h, bar, h, 2, volume >= (i + 1) * 10 ? AGENT : LINE);
   }
   draw_text(fb, F_TITLE, 20, base - 26, "-", MUTED, ALIGN_CENTER);
-  draw_text(fb, F_TITLE, SCREEN_UNITS - 20, base - 26, "+", MUTED, ALIGN_CENTER);
-  ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, 176, 212, hint, FAINT, 3);
+  draw_text(fb, F_TITLE, UW - 20, base - 26, "+", MUTED, ALIGN_CENTER);
+  ui_draw_wrapped_center(fb, F_SMALL, UW / 2, hint_y, UW - 28, hint, FAINT, hint_lines);
+  // O toque na metade esquerda abaixa e na direita aumenta.
+  ui_target(VOLUME_DOWN, "-", 0, 0, UW / 2, UH);
+  ui_target(VOLUME_UP, "+", UW / 2, 0, UW - UW / 2, UH);
+}
+
+int ui_volume_hit(int x, int y) {
+  int id = ui_target_at(x, y);
+  return id == VOLUME_DOWN ? -1 : id == VOLUME_UP ? 1 : 0;
 }
 
 void ui_draw_find_info(uint16_t *fb, const char *note, const char *hint) {
   clear(fb);
-  draw_text(fb, F_TITLE, SCREEN_UNITS / 2, 22, "Encontrar", INK, ALIGN_CENTER);
-  ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, 54, 212,
-                         "Perdeu o Charm? No agentes.chat, abra Dispositivos e toque em Encontrar dispositivo: ele "
-                         "toca alto até alguém tocar na tela.",
-                         MUTED, 4);
-  round_rect(fb, 12, 150, 216, 32, 10, AGENT);
-  draw_text(fb, F_BODY, SCREEN_UNITS / 2, 157, "Testar o som", ON_AGENT, ALIGN_CENTER);
-  if (note && note[0]) draw_text(fb, F_SMALL, SCREEN_UNITS / 2, 128, note, OK, ALIGN_CENTER);
-  ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, 196, 212, hint, FAINT, 2);
+  static const char text[] = "Perdeu o Charm? No agentes.chat, abra Dispositivos e toque em Encontrar dispositivo: "
+                             "ele toca alto até alguém tocar na tela.";
+  int btn_y = UH - 90, btn_h = 32;
+  if (WIDE) {
+    btn_y = UH - 52;
+    draw_text(fb, F_TITLE, UW / 2, 2, "Encontrar", INK, ALIGN_CENTER);
+    int lines = note && note[0] ? 2 : 3;
+    ui_draw_wrapped_center(fb, F_SMALL, UW / 2, 30, UW - 20, text, MUTED, lines);
+    if (note && note[0]) draw_text(fb, F_SMALL, UW / 2, 30 + 2 * lh(F_SMALL), note, OK, ALIGN_CENTER);
+  } else {
+    draw_text(fb, F_TITLE, UW / 2, 22, "Encontrar", INK, ALIGN_CENTER);
+    ui_draw_wrapped_center(fb, F_SMALL, UW / 2, 54, UW - 28, text, MUTED, 4);
+    if (note && note[0]) draw_text(fb, F_SMALL, UW / 2, btn_y - 22, note, OK, ALIGN_CENTER);
+  }
+  round_rect(fb, 12, btn_y, UW - 24, btn_h, 10, AGENT);
+  draw_text(fb, F_BODY, UW / 2, btn_y + 7, "Testar o som", ON_AGENT, ALIGN_CENTER);
+  ui_target(1, "Testar o som", 4, btn_y - 6, UW - 8, btn_h + 12);
+  if (WIDE) ui_draw_hint(fb, hint);
+  else ui_draw_wrapped_center(fb, F_SMALL, UW / 2, UH - 44, UW - 28, hint, FAINT, 2);
 }
 
-bool ui_find_info_hit(int x, int y) { return x >= 4 && x < SCREEN_UNITS - 4 && y >= 144 && y < 188; }
+bool ui_find_info_hit(int x, int y) { return ui_target_at(x, y) == 1; }

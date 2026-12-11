@@ -24,3 +24,5 @@ void sim_out(int kind, int id, int op, const void *data, size_t len);
 void sim_display(int w, int h, bool round, bool oled, int width_um);
 // O diretório de estado do aparelho simulado (armazenamento, atualização).
 const char *sim_state_dir(void);
+// Guarda os alvos de toque da tela que acabou de ir para o painel (os que o núcleo desenhou), para agsim_targets.
+void sim_targets_shown(void);

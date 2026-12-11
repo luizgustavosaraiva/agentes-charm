@@ -24,6 +24,13 @@ uint32_t agsim_frame(uint8_t *out);
 int agsim_screen_w(void);
 int agsim_screen_h(void);
 int agsim_backlight(void);
+// O plano da tela (core/screen.h), depois que o núcleo o montou: em `out` (8 números) o quadro em pixels (x, y, w,
+// h), os pixels por unidade ×256, o quadro em unidades (largura, altura) e a forma (0 quadrada, 1 deitada,
+// 2 redonda). Devolve 0 antes de o núcleo montar o plano.
+int agsim_screen_plan(int32_t *out);
+// Os alvos de toque da tela mostrada (os botões que o núcleo desenhou), em JSON:
+// [{"id":…,"label":"Enviar","x":…,"y":…,"w":…,"h":…}, …] em pixels do painel. Devolve o tamanho escrito em `out`.
+int agsim_targets(char *out, int cap);
 
 // Entradas.
 void agsim_touch(int down, int x, int y);

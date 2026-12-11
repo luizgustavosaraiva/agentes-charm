@@ -1,11 +1,11 @@
 # Próximos passos
 
-O que está planejado para o Charm, na ordem em que deve vir. Nada aqui está pronto; cada item ganha o seu lugar no
-[CHANGELOG](CHANGELOG.md) quando chegar.
+O que está planejado para o Charm, na ordem em que deve vir. Cada item ganha o seu lugar no [CHANGELOG](CHANGELOG.md)
+quando chega; o que já chegou diz o que ainda falta.
 
 ## 1. Animação do agente
 
-**Feito (Não lançado no [CHANGELOG](CHANGELOG.md)):** o agente da tela principal em camadas (sombra, corpo, acessório e
+**Feito (0.23.0 no [CHANGELOG](CHANGELOG.md)):** o agente da tela principal em camadas (sombra, corpo, acessório e
 olhos, cada plano com o seu deslocamento) flutuando sobre a sombra, a 12 quadros por segundo parado e 20 quando algo
 acontece, enviando só o retângulo que mudou. Falta: medir na placa (os números do CHANGELOG são do computador e de
 estimativa; o Charm já manda `fps`, `frameUs`, `sentFps` e `sentKpx` a cada minuto) e ajustar as taxas pelo que a
@@ -24,10 +24,19 @@ feito de planos.
 
 ## 2. Telas de vários tamanhos e formatos
 
-**Feito (Não lançado no [CHANGELOG](CHANGELOG.md)):** a porta diz a tela, o núcleo desenha em unidades e o plano encaixa
-o quadro no retângulo ou no círculo (veja "A tela" em [ARQUITETURA.md](ARQUITETURA.md)); o Charm virtual tem o perfil de
-teste `redonda-466`. Falta: o driver da placa redonda quando ela chegar (o painel e o toque), o cuidado com o
-"burn-in" do AMOLED (mover um pouco o que fica parado) e telas que aproveitem a borda do círculo em vez do quadrado.
+**Feito (0.23.0 no [CHANGELOG](CHANGELOG.md)):** a porta diz a tela, e o resto sai dela: a letra pela densidade
+(escolhida na compilação, cada binário só com a sua), a organização pela forma (quadrada, deitada com o agente à
+esquerda, redonda dentro do círculo), o agente em passos inteiros da arte e os toques de pelo menos 7 mm (veja "A tela"
+em [ARQUITETURA.md](ARQUITETURA.md)). O Charm virtual tem os perfis de teste `redonda-466` e `deitada-240x135`, e os
+testes tocam nos botões pelo nome. Falta:
+
+- **A placa redonda de verdade:** o driver do painel (CO5300/SH8601 por QSPI) e do toque, e o `boards/<placa>/`,
+  quando a placa chegar (o modelo ainda não está definido).
+- O cuidado com o "burn-in" do AMOLED (mover um pouco o que fica parado).
+- A redonda usa o círculo inteiro só na tela principal; as outras telas ficam no quadrado de dentro.
+- Nas telas de 240, as opções empilhadas dos pedidos (passo de 38 unidades, 4,4 mm) e, na deitada, os botões dos
+  pedidos e dos apps ficam abaixo de 7 mm: não há altura para mais sem mudar o desenho de 240, que ficou idêntico.
+- O agente menor com informações em volta (o par `ui_avatar_scale` e `ui_draw_avatar` já aceita um passo menor).
 
 O plano original:
 
@@ -41,7 +50,7 @@ O plano original:
 
 ## 3. Menu de ícones
 
-**Feito (Não lançado no [CHANGELOG](CHANGELOG.md)):** a grade de toque com os ícones em pixel art e dither, nas cores
+**Feito (0.23.0 no [CHANGELOG](CHANGELOG.md)):** a grade de toque com os ícones em pixel art e dither, nas cores
 dos agentes; abre deslizando para cima (ou segurando o PLUS) e anda também pelos botões (veja "As telas e o menu de
 ícones" em [ARQUITETURA.md](ARQUITETURA.md)). Falta: arrastar a página acompanhando o dedo (hoje troca ao soltar) e
 ícones para os apps que vierem depois.
@@ -57,7 +66,7 @@ dither, mas moderno), para chegar a tudo sem decorar botões.
 
 ## 4. Apps do Charm
 
-**Feito no Charm (Não lançado no [CHANGELOG](CHANGELOG.md)):** Relógio com alarme, Cronômetro, Temporizador e
+**Feito no Charm (0.23.0 no [CHANGELOG](CHANGELOG.md)):** Relógio com alarme, Cronômetro, Temporizador e
 Calorias (veja "Os apps" em [ARQUITETURA.md](ARQUITETURA.md)). Falta no servidor (agentes.chat):
 
 - ~~Anunciar `"note"` e aceitar `{ "type": "note", "agentId", "app", "text" }`~~ **feito no servidor (lab):** a anotação
@@ -81,9 +90,9 @@ servidor, nunca só no aparelho.
 
 ## 5. Respostas rápidas de várias etapas
 
-**No forno (Não lançado no [CHANGELOG](CHANGELOG.md)):** a tela própria (uma pergunta por tela, a conferência com
+**Feito (0.23.0 no [CHANGELOG](CHANGELOG.md)):** a tela própria (uma pergunta por tela, a conferência com
 Refazer e Enviar) no firmware e no servidor do lab, com o protocolo em [DECISOES.md](DECISOES.md#respostas-rápidas).
-Falta: provar na placa e lançar numa versão; uma pergunta com mais de 4 opções (rolagem) continua no app.
+Falta: provar na placa; uma pergunta com mais de 4 opções (rolagem) continua no app.
 
 O plano original:
 

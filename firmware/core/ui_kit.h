@@ -1,6 +1,6 @@
-// O que as telas do núcleo têm em comum: as cores do tema e o desenho em unidades (screen.h). Cada medida aqui é em
-// unidades do quadro de 240×240; estas funções a levam para os pixels da tela. Uma borda vai para o pixel dela, e não
-// o tamanho, para dois blocos vizinhos continuarem colados em qualquer escala.
+// O que as telas do núcleo têm em comum: as cores do tema, o desenho em unidades (screen.h), os alvos de toque e o
+// tamanho do agente. Cada medida aqui é em unidades do quadro (UW × UH); estas funções a levam para os pixels da tela.
+// Uma borda vai para o pixel dela, e não o tamanho, para dois blocos vizinhos continuarem colados em qualquer escala.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -52,8 +52,31 @@ static inline void draw_agent(uint16_t *fb, const agent_t *a, int x, int y, int 
   agent_draw(fb, a, sx(x), sy(y), su(s), pose);
 }
 
-// A tela inteira no fundo (também o que fica fora do quadro, nos cantos da redonda ou nas sobras de um painel largo).
-static inline void clear(uint16_t *fb) { fill_rect(fb, 0, 0, screen()->w, screen()->h, BG); }
+// ---- Os alvos de toque --------------------------------------------------------------------------------------------
+// O que se pode tocar na tela desenhada por último. Cada tela diz onde ficam os seus botões (em unidades) ao
+// desenhá-los, e o toque é conferido nessa mesma lista: o que a pessoa vê é o que responde. O simulador mostra a lista
+// (os testes tocam pelo nome, em qualquer tela). clear() começa uma lista nova.
+#define UI_TARGETS 24
+typedef struct {
+  int x, y, w, h;  // a área que responde ao toque (pode ser maior que o desenho)
+  int id;          // o que a tela quer saber (o botão, a opção…)
+  char label[32];  // o nome que a pessoa lê nele
+} ui_target_t;
+void ui_targets_reset(void);
+void ui_target(int id, const char *label, int x, int y, int w, int h);
+// O id do alvo no ponto (x, y) unidades, ou -1.
+int ui_target_at(int x, int y);
+// A lista da tela de agora (para o simulador).
+const ui_target_t *ui_targets(int *count);
+// A faixa de toque de um botão de `h` unidades de altura em `y`: cresce para cima e para baixo até o lado mínimo de um
+// alvo (7 mm), sem passar de `room` unidades de cada lado (o espaço até o vizinho). Devolve o topo e a altura.
+void ui_touch_band(int y, int h, int room, int *top, int *height);
+
+// A tela inteira no fundo (também o que fica fora do quadro, nos cantos da redonda), e uma lista nova de alvos.
+static inline void clear(uint16_t *fb) {
+  fill_rect(fb, 0, 0, screen()->w, screen()->h, BG);
+  ui_targets_reset();
+}
 
 // Uma faixa da tela de ponta a ponta (de y0 a y1 unidades) no fundo; devolve as linhas em pixels, para enviar só elas.
 static inline void clear_rows(uint16_t *fb, int y0, int y1, int *py0, int *py1) {
@@ -61,6 +84,23 @@ static inline void clear_rows(uint16_t *fb, int y0, int y1, int *py0, int *py1) 
   fill_rect(fb, 0, *py0, screen()->w, *py1 - *py0, BG);
 }
 
+// ---- O agente da tela principal ------------------------------------------------------------------------------------
+// O agente é pixel art: o desenho de AGENT_ART_PX pixels (o das telas de 240 px) é a arte, e numa tela com mais lugar
+// cada pixel dela vira um quadrado de k×k pixels, k inteiro, nunca uma escala quebrada (que borra o pontilhado). Se nem
+// a arte inteira cabe (k = 0), vai a miniatura: o agente desenhado do tamanho que couber, como nos cartões.
+#define AGENT_ART_PX 116
+// O maior k cujo corpo (k × AGENT_ART_PX pixels) cabe em `w`×`h` unidades; 0 se nem k = 1 cabe.
+int ui_avatar_scale(int w, int h);
+// O lado do corpo com o passo `k`, em unidades.
+int ui_avatar_units(int k);
+// O agente com o corpo de canto em (x, y) unidades e o passo `k` (1 ou mais). O que o acessório, a sombra e o
+// flutuar ocupam em volta é redesenhado junto.
+void ui_draw_avatar(uint16_t *fb, const agent_t *a, int x, int y, int k, const agent_pose_t *pose);
+// A miniatura: o agente inteiro (com o acessório) dentro da caixa (bx, by, bw, bh) unidades, com o corpo de até `max`
+// unidades, centrado nela.
+void ui_draw_mini(uint16_t *fb, const agent_t *a, int bx, int by, int bw, int bh, int max, const agent_pose_t *pose);
+
+// ---- Texto --------------------------------------------------------------------------------------------------------
 // Corta o texto para caber em `width` unidades, com reticências.
 void ui_fit(const font_t *f, const char *in, int width, char *out, size_t size);
 // Quebra `text` em linhas de até `width` unidades, por palavra. Devolve quantas linhas (até `max`).

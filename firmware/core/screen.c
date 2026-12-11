@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "board_info.h"
+#include "font.h"
 #include "os.h"
 
 // Na tela redonda o quadro é um quadrado de 68% do diâmetro: o inscrito seria 70,7%, e a diferença é a folga que
@@ -20,12 +21,27 @@ void screen_init(void) {
   now.round = d->round, now.oled = d->oled;
   width_um = d->width_um > 0 ? d->width_um : 27720;  // sem a medida, a de uma tela de 1,54"
   now.px_per_mm = (int)((int64_t)d->w * 100000 / width_um);
-  int side = d->w < d->h ? d->w : d->h;
-  if (d->round) side = side * ROUND_FILL_PCT / 100;
-  now.frame = (rect_t){(d->w - side) / 2, (d->h - side) / 2, side, side};
-  now.unit_q8 = side * 256 / SCREEN_UNITS;
-  LOGI("tela", "%dx%d%s%s, %d,%02d px/mm; quadro de %d px em (%d, %d), %d,%02d px por unidade", now.w, now.h,
-       now.round ? " redonda" : "", now.oled ? " AMOLED" : "", now.px_per_mm / 100, now.px_per_mm % 100, side,
+  const font_jogo_t *jogo = font_jogo(now.px_per_mm);
+  now.unit_q8 = jogo->unit_q8;
+  if (d->round) {
+    int side = (d->w < d->h ? d->w : d->h) * ROUND_FILL_PCT / 100;
+    now.frame = (rect_t){(d->w - side) / 2, (d->h - side) / 2, side, side};
+  } else {
+    now.frame = (rect_t){0, 0, d->w, d->h};
+  }
+  now.uw = now.frame.w * 256 / now.unit_q8;
+  now.uh = now.frame.h * 256 / now.unit_q8;
+  // A forma: redonda; deitada quando é mais larga que alta (5:4 ou mais) E baixa demais para as telas em coluna
+  // (menos de SCREEN_COLUMN_UH unidades: o agente vai para a esquerda); quadrada no resto, inclusive uma deitada alta
+  // (320×240), que só ganha largura.
+  now.form = d->round                                                  ? SCREEN_ROUND
+             : d->w * 4 >= d->h * 5 && now.uh < SCREEN_COLUMN_UH ? SCREEN_WIDE
+                                                                  : SCREEN_SQUARE;
+  if (jogo->set.body->line_height != (jogo->unit_q8 > 256 ? FONT_BODY_LINE_HD : FONT_BODY_LINE))
+    LOGE("tela", "FONT_BODY_LINE (font.h) não confere com as letras geradas: a escolha pela densidade erra");
+  static const char *const FORMS[] = {"quadrada", "deitada", "redonda"};
+  LOGI("tela", "%dx%d %s%s, %d,%02d px/mm; quadro de %dx%d unidades em (%d, %d), %d,%02d px por unidade", now.w,
+       now.h, FORMS[now.form], now.oled ? " AMOLED" : "", now.px_per_mm / 100, now.px_per_mm % 100, now.uw, now.uh,
        now.frame.x, now.frame.y, now.unit_q8 / 256, now.unit_q8 % 256 * 100 / 256);
 }
 
@@ -44,6 +60,14 @@ void screen_to_units(int *x, int *y) {
 
 int screen_um_px(int um) { return div_round((int64_t)um * now.w, width_um); }
 int screen_um_units(int um) { return us(screen_um_px(um)); }
+
+int screen_touch_min(void) { return screen_um_units(TOUCH_MIN_UM); }
+
+void screen_circle(int *cx, int *cy, int *r) {
+  *cx = us(now.w / 2 - now.frame.x);
+  *cy = us(now.h / 2 - now.frame.y);
+  *r = us((now.w < now.h ? now.w : now.h) / 2);
+}
 
 void screen_band(int y0, int y1, int inset, int *x0, int *x1) {
   int left = us(-now.frame.x), right = us(now.w - now.frame.x);

@@ -50,6 +50,8 @@ const { symbols: sim } = dlopen(libPath, {
   agsim_screen_w: { args: [], returns: FFIType.i32 },
   agsim_screen_h: { args: [], returns: FFIType.i32 },
   agsim_backlight: { args: [], returns: FFIType.i32 },
+  agsim_targets: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+  agsim_screen_plan: { args: [FFIType.ptr], returns: FFIType.i32 },
   agsim_touch: { args: [FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
   agsim_button: { args: [FFIType.i32, FFIType.i32], returns: FFIType.void },
   agsim_mic: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.void },
@@ -73,6 +75,22 @@ sim.agsim_setup(
   profile.plus ? 1 : 0,
   profile.pwr ? 1 : 0,
 );
+
+
+// Os alvos de toque da tela mostrada (os botões que o núcleo desenhou), em pixels do painel: os testes tocam por nome.
+type Target = { label: string; x: number; y: number; w: number; h: number };
+const targetBuf = new Uint8Array(8192);
+function targets(): Target[] {
+  const n = sim.agsim_targets(ptr(targetBuf), targetBuf.length);
+  return JSON.parse(new TextDecoder().decode(targetBuf.subarray(0, n)));
+}
+// O plano da tela que o núcleo montou (core/screen.h): onde o quadro cai, a unidade e o tamanho em unidades.
+const planBuf = new Int32Array(8);
+function screenPlan() {
+  if (!sim.agsim_screen_plan(ptr(planBuf))) return null;
+  const [x, y, w, h, unitQ8, uw, uh, form] = planBuf;
+  return { frame: { x, y, w, h }, unitQ8, uw, uh, form: ["quadrada", "deitada", "redonda"][form] };
+}
 
 // ---- o que o aparelho fez (para a página e os testes) ----------------------------------------------------------
 
@@ -415,8 +433,11 @@ servers.push(Bun.serve({
         sounds: cues,
         lastSound: cues.at(-1) ?? null,
         speaker: speakerStats,
+        targets: targets(),
+        plan: screenPlan(),
       });
     if (url.pathname === "/api/frames") return Response.json(frames);
+    if (url.pathname === "/api/targets") return Response.json(targets());
     if (url.pathname === "/api/http") return Response.json(exchanges);
     if (url.pathname === "/api/notes") {
       const since = Number(url.searchParams.get("since") ?? 0);

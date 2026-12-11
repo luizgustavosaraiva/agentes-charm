@@ -7,12 +7,29 @@
 #include "emoji.h"
 #include "screen.h"
 
-const font_set_t *fonts(void) {
-  static const font_set_t sd = {&font_small, &font_body, &font_title};
-  static const font_set_t hd = {&font_small_hd, &font_body_hd, &font_title_hd};
-  // O jogo de letras mais perto do tamanho da unidade: 1 pixel (256) ou 4/3 (341).
-  return screen()->unit_q8 >= (256 + 341) / 2 ? &hd : &sd;
+// Os jogos de letras. Com a tela dada na compilação (PORT_DISPLAY_W e PORT_DISPLAY_WIDTH_UM, board_info.h), só o jogo
+// dela é declarado aqui: o outro fica sem referência, e o ligador o deixa fora do binário.
+#define JOGO_SD {{&font_small, &font_body, &font_title}, 256}
+#define JOGO_HD {{&font_small_hd, &font_body_hd, &font_title_hd}, 341}
+#ifdef PORT_DISPLAY_W
+#define FIXED_PX_PER_MM (PORT_DISPLAY_W * 100000 / PORT_DISPLAY_WIDTH_UM)  // no #if, a conta é em intmax_t
+#if FONT_FITS(FONT_BODY_LINE_HD, FIXED_PX_PER_MM)
+static const font_jogo_t fixed = JOGO_HD;
+#else
+static const font_jogo_t fixed = JOGO_SD;
+#endif
+const font_jogo_t *font_jogo(int px_per_mm) {
+  (void)px_per_mm;  // a escolha já foi feita na compilação, com a mesma regra
+  return &fixed;
 }
+#else
+const font_jogo_t *font_jogo(int px_per_mm) {
+  static const font_jogo_t sd = JOGO_SD, hd = JOGO_HD;
+  return FONT_FITS(FONT_BODY_LINE_HD, px_per_mm) ? &hd : &sd;
+}
+#endif
+
+const font_set_t *fonts(void) { return &font_jogo(screen()->px_per_mm)->set; }
 
 // O próximo código UTF-8 de `s`. Uma sequência cortada no fim do texto vira U+FFFD, sem ler além do \0.
 static uint32_t next_code(const char **s) {

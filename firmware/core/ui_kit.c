@@ -1,7 +1,97 @@
 #include "ui_kit.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
+
+#include "os.h"
+
+// ---- Os alvos de toque --------------------------------------------------------------------------------------------
+
+BIG_STATIC static ui_target_t targets[UI_TARGETS];  // só a CPU usa: na PSRAM
+static int target_count;
+
+void ui_targets_reset(void) { target_count = 0; }
+
+void ui_target(int id, const char *label, int x, int y, int w, int h) {
+  if (target_count >= UI_TARGETS) return;
+  ui_target_t *t = &targets[target_count++];
+  *t = (ui_target_t){x, y, w, h, id, ""};
+  strlcpy(t->label, label ? label : "", sizeof t->label);
+}
+
+int ui_target_at(int x, int y) {
+  for (int i = 0; i < target_count; i++) {
+    const ui_target_t *t = &targets[i];
+    if (x >= t->x && x < t->x + t->w && y >= t->y && y < t->y + t->h) return t->id;
+  }
+  return -1;
+}
+
+const ui_target_t *ui_targets(int *count) {
+  *count = target_count;
+  return targets;
+}
+
+void ui_touch_band(int y, int h, int room, int *top, int *height) {
+  int grow = (screen_touch_min() - h + 1) / 2;
+  if (grow < 0) grow = 0;
+  if (grow > room) grow = room;
+  *top = y - grow;
+  *height = h + 2 * grow;
+}
+
+// ---- O agente da tela principal ------------------------------------------------------------------------------------
+
+int ui_avatar_scale(int w, int h) {
+  int side = su(w < h ? w : h);
+  return side / AGENT_ART_PX;
+}
+
+int ui_avatar_units(int k) { return us(k * AGENT_ART_PX); }
+
+void ui_draw_avatar(uint16_t *fb, const agent_t *a, int x, int y, int k, const agent_pose_t *pose) {
+  const int W = screen()->w, H = screen()->h, art = AGENT_ART_PX;
+  int px = sx(x), py = sy(y);
+  if (k <= 1) {
+    agent_draw(fb, a, px, py, art, pose);
+    return;
+  }
+  // A arte em volta do corpo, em pixels dela: o acessório que passa, o quanto o corpo anda ao virar e flutuar, e a
+  // sombra no chão.
+  float l, t, r, b;
+  agent_overhang(a, &l, &t, &r, &b);
+  int side = (int)ceilf((l > r ? l : r) * art) + art * 6 / 100 + 2;
+  int top = (int)ceilf((t + 0.06f) * art) + 2, bottom = (int)ceilf(b * art) + art * 8 / 100 + 2;
+  int bw = side + art + side, bh = top + art + bottom;
+  int x0 = px - k * side, y0 = py - k * top;
+  if (x0 < 0 || y0 < 0 || x0 + k * bw > W || y0 + k * bh > H) {  // não cabe no painel: a arte, sem aumentar
+    agent_draw(fb, a, px + (k - 1) * art / 2, py + (k - 1) * art / 2, art, pose);
+    return;
+  }
+  // A arte no canto da caixa final, depois cada pixel dela vira k×k. De baixo para cima e da direita para a esquerda,
+  // cada pixel lido ainda é o da arte: ele fica sempre acima ou à esquerda do que está sendo escrito.
+  fill_rect(fb, x0, y0, k * bw, k * bh, BG);
+  agent_draw(fb, a, x0 + side, y0 + top, art, pose);
+  for (int j = k * bh - 1; j >= 0; j--) {
+    const uint16_t *src = fb + (y0 + j / k) * W + x0;
+    uint16_t *dst = fb + (y0 + j) * W + x0;
+    for (int i = k * bw - 1; i >= 0; i--) dst[i] = src[i / k];
+  }
+}
+
+void ui_draw_mini(uint16_t *fb, const agent_t *a, int bx, int by, int bw, int bh, int max, const agent_pose_t *pose) {
+  float l, t, r, b;
+  agent_overhang(a, &l, &t, &r, &b);
+  int s = max;
+  if (bw < s * (1 + l + r)) s = (int)(bw / (1 + l + r));
+  if (bh < s * (1 + t + b)) s = (int)(bh / (1 + t + b));
+  int x = bx + (bw - (int)(s * (1 + l + r))) / 2 + (int)(s * l);
+  int y = by + (bh - (int)(s * (1 + t + b))) / 2 + (int)(s * t);
+  draw_agent(fb, a, x, y, s, pose);
+}
+
+// ---- Texto --------------------------------------------------------------------------------------------------------
 
 void ui_fit(const font_t *f, const char *in, int width, char *out, size_t size) {
   strlcpy(out, in, size);

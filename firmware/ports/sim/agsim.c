@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "app.h"
+#include "screen.h"
+#include "ui_kit.h"
 #include "board_info.h"
 #include "os.h"
 #include "sim.h"
@@ -100,4 +102,51 @@ int agsim_connect_result(char *out, int cap) {
   if (!app_connect_result(&o)) return 0;
   snprintf(out, (size_t)cap, "%s\t%s", o.state, o.code);
   return 1;
+}
+
+// ---- o plano da tela ------------------------------------------------------
+
+int agsim_screen_plan(int32_t *out) {
+  const screen_t *s = screen();
+  if (!s->unit_q8) return 0;
+  int32_t v[8] = {s->frame.x, s->frame.y, s->frame.w, s->frame.h, s->unit_q8, s->uw, s->uh, (int32_t)s->form};
+  memcpy(out, v, sizeof v);
+  return 1;
+}
+
+// ---- alvos de toque --------------------------------------------------------
+// Copiados quando a tela vai para o painel (na tarefa do núcleo, que é quem desenha), lidos pelo hospedeiro.
+
+static pthread_mutex_t targets_lock = PTHREAD_MUTEX_INITIALIZER;
+static ui_target_t shown[UI_TARGETS];
+static int shown_count;
+
+void sim_targets_shown(void) {
+  int n;
+  const ui_target_t *t = ui_targets(&n);
+  pthread_mutex_lock(&targets_lock);
+  memcpy(shown, t, (size_t)n * sizeof *t);
+  shown_count = n;
+  pthread_mutex_unlock(&targets_lock);
+}
+
+int agsim_targets(char *out, int cap) {
+  int len = snprintf(out, (size_t)cap, "[");
+  pthread_mutex_lock(&targets_lock);
+  for (int i = 0; i < shown_count && len < cap; i++) {
+    const ui_target_t *t = &shown[i];
+    char label[sizeof t->label * 2];
+    int k = 0;
+    for (const char *c = t->label; *c && k < (int)sizeof label - 2; c++) {  // o nome em JSON: só " e \ escapam
+      if (*c == '"' || *c == '\\') label[k++] = '\\';
+      label[k++] = *c;
+    }
+    label[k] = 0;
+    int x0 = sx(t->x), y0 = sy(t->y);
+    len += snprintf(out + len, (size_t)(cap - len), "%s{\"id\":%d,\"label\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
+                    i ? "," : "", t->id, label, x0, y0, sx(t->x + t->w) - x0, sy(t->y + t->h) - y0);
+  }
+  pthread_mutex_unlock(&targets_lock);
+  if (len < cap) len += snprintf(out + len, (size_t)(cap - len), "]");
+  return len < cap ? len : cap - 1;
 }

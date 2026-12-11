@@ -6,8 +6,13 @@
 
 #include "ui_kit.h"
 
-#define HIT_MIN_UM 7000  // a altura mínima de um alvo de toque
-#define HINT_Y 214
+// Nas telas quadradas as medidas são as das de 240×240, com a dica presa ao pé do quadro e tudo centrado em UW / 2.
+// Na deitada (WIDE) cada app tem o seu arranjo: o número grande em cima, os botões mais baixos e a dica numa linha.
+#define HINT_Y (WIDE ? UH - 17 : UH - 26)  // 214 nas telas de 240
+#define BUTTON_H (WIDE ? 28 : 34)
+
+// Os alvos de toque que não são botões da lista (os botões são 0, 1, 2…).
+enum { ALARM_TOGGLE = 100, TIMER_MINUS, TIMER_PLUS };
 
 int app_button_hit(const app_buttons_t *bs, int x, int y) {
   for (int i = 0; i < bs->count; i++) {
@@ -17,12 +22,24 @@ int app_button_hit(const app_buttons_t *bs, int x, int y) {
   return -1;
 }
 
+// Guarda o botão na lista da tela e nos alvos de toque (o que o simulador mostra).
+static void add_button(app_buttons_t *out, app_button_t b) {
+  if (out->count >= APP_MAX_BUTTONS) return;
+  out->b[out->count++] = b;
+  ui_target(out->count - 1, b.label, b.x, b.hit_y0, b.w, b.hit_y1 - b.hit_y0);
+}
+
+// Quanto o alvo de um botão de `h` unidades cresce para cima e para baixo até 7 mm (pelo menos 4).
+static int grow_of(int h) {
+  int grow = (screen_touch_min() - h + 1) / 2;
+  return grow < 4 ? 4 : grow;
+}
+
 // Uma fileira de até 3 botões lado a lado em `y`, com o alvo de toque crescendo para cima e para baixo até 7 mm.
 static void button_row(uint16_t *fb, int y, const char *const *labels, int count, int primary, int focus,
                        app_buttons_t *out) {
-  const int h = 34, gap = 8, x0 = 12, w = (SCREEN_UNITS - 2 * x0 - (count - 1) * gap) / (count ? count : 1);
-  int grow = (screen_um_units(HIT_MIN_UM) - h + 1) / 2;
-  if (grow < 4) grow = 4;
+  const int h = BUTTON_H, gap = 8, x0 = 12, w = (UW - 2 * x0 - (count - 1) * gap) / (count ? count : 1);
+  int grow = grow_of(h);
   char line[40];
   for (int i = 0; i < count && out->count < APP_MAX_BUTTONS; i++) {
     int x = x0 + i * (w + gap);
@@ -31,7 +48,7 @@ static void button_row(uint16_t *fb, int y, const char *const *labels, int count
     round_rect(fb, x, y, w, h, 10, main ? AGENT : RAISED);
     ui_fit(F_BODY, labels[i], w - 8, line, sizeof line);
     draw_text(fb, F_BODY, x + w / 2, y + (h - lh(F_BODY)) / 2, line, main ? ON_AGENT : INK, ALIGN_CENTER);
-    out->b[out->count++] = (app_button_t){x, y, w, h, y - grow, y + h + grow, labels[i], main};
+    add_button(out, (app_button_t){x, y, w, h, y - grow, y + h + grow, labels[i], main});
   }
 }
 
@@ -40,146 +57,223 @@ static void hint_line(uint16_t *fb, const char *hint) {
   int left, right;
   screen_band(HINT_Y, HINT_Y + lh(F_SMALL), 8, &left, &right);
   ui_fit(F_SMALL, hint ? hint : "", right - left, line, sizeof line);
-  draw_text(fb, F_SMALL, SCREEN_UNITS / 2, HINT_Y, line, FAINT, ALIGN_CENTER);
+  draw_text(fb, F_SMALL, UW / 2, HINT_Y, line, FAINT, ALIGN_CENTER);
 }
 
 static void title_line(uint16_t *fb, const char *title) {
-  draw_text(fb, F_BODY, SCREEN_UNITS / 2, 8, title, MUTED, ALIGN_CENTER);
+  draw_text(fb, F_BODY, UW / 2, WIDE ? 2 : 8, title, MUTED, ALIGN_CENTER);
 }
 
 void ui_draw_clock_app(uint16_t *fb, const char *clock, const char *date, const char *alarm, const char *warn,
                        int focus, const char *hint, app_buttons_t *out) {
   clear(fb);
   out->count = 0;
-  title_line(fb, "Relógio");
-  ui_draw_big(fb, SCREEN_UNITS / 2, 40, 8, clock[0] ? clock : "--:--", INK, RAISED);
-  draw_text(fb, F_BODY, SCREEN_UNITS / 2, 106, date, MUTED, ALIGN_CENTER);
-  // O cartão do alarme: um botão inteiro, que abre a edição.
-  int y = 128, h = 44;
-  if (focus == 0) round_rect(fb, 9, y - 3, SCREEN_UNITS - 18, h + 6, 14, INK);
-  round_rect(fb, 12, y, SCREEN_UNITS - 24, h, 12, RAISED);
-  draw_text(fb, F_SMALL, 24, y + 5, "Alarme", FAINT, ALIGN_LEFT);
-  draw_text(fb, F_BODY, 24, y + 5 + lh(F_SMALL), alarm, INK, ALIGN_LEFT);
+  // A hora grande, a data e o cartão do alarme (um botão inteiro, que abre a edição). Na deitada, sem o título: a hora
+  // menor em cima e o cartão mais baixo.
+  int big_y = 40, cell = 8, date_y = 106, y = 128, h = 44, warn_y = 178;
+  if (WIDE) {
+    big_y = 2, cell = 6, date_y = 46, y = 80, h = 34, warn_y = date_y;  // o aviso (2 linhas) no lugar da data
+  } else {
+    title_line(fb, "Relógio");
+  }
+  ui_draw_big(fb, UW / 2, big_y, cell, clock[0] ? clock : "--:--", INK, RAISED);
+  draw_text(fb, F_BODY, UW / 2, date_y, date, MUTED, ALIGN_CENTER);
+  if (focus == 0) round_rect(fb, 9, y - 3, UW - 18, h + 6, 14, INK);
+  round_rect(fb, 12, y, UW - 24, h, 12, RAISED);
+  int label_y = y + (h - lh(F_SMALL) - lh(F_BODY)) / 2;
+  if (!WIDE) label_y = y + 5;
+  draw_text(fb, F_SMALL, 24, label_y, "Alarme", FAINT, ALIGN_LEFT);
+  draw_text(fb, F_BODY, 24, label_y + lh(F_SMALL), alarm, INK, ALIGN_LEFT);
   // A seta de "abre": dois traços em pixel art.
   for (int i = 0; i < 4; i++) {
-    rect(fb, SCREEN_UNITS - 32 + i * 2, y + h / 2 - 8 + i * 2, 3, 2, MUTED);
-    rect(fb, SCREEN_UNITS - 32 + i * 2, y + h / 2 + 6 - i * 2, 3, 2, MUTED);
+    rect(fb, UW - 32 + i * 2, y + h / 2 - 8 + i * 2, 3, 2, MUTED);
+    rect(fb, UW - 32 + i * 2, y + h / 2 + 6 - i * 2, 3, 2, MUTED);
   }
-  out->b[out->count++] = (app_button_t){12, y, SCREEN_UNITS - 24, h, y - 4, y + h + 4, "Alarme", false};
-  if (warn && warn[0]) ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, 178, 212, warn, WARN, 2);
+  add_button(out, (app_button_t){12, y, UW - 24, h, y - 4, y + h + 4, "Alarme", false});
+  if (warn && warn[0]) ui_draw_wrapped_center(fb, F_SMALL, UW / 2, warn_y, UW - 28, warn, WARN, 2);
   hint_line(fb, hint);
+}
+
+// O liga/desliga do alarme: o seu retângulo (o alvo de toque é ele com folga).
+static rect_t alarm_toggle(void) {
+  if (WIDE) return (rect_t){UW - 62, 38, 54, 36};
+  return (rect_t){40, 170, UW - 80, 30};
 }
 
 void ui_draw_alarm_edit(uint16_t *fb, int hour, int minute, bool on, int field, const char *hint, app_buttons_t *out) {
   clear(fb);
   out->count = 0;
-  title_line(fb, "Alarme");
-  // Dois campos, cada um com + em cima e − embaixo; o realce dos botões físicos é um sublinhado.
-  const int cell = 7, y = 70, cols[2] = {66, 174};
+  // Dois campos, cada um com + em cima e − embaixo; o realce dos botões físicos é um sublinhado. Na deitada os campos
+  // ficam à esquerda e o liga/desliga à direita deles.
+  const int cell = WIDE ? 5 : 7, y = WIDE ? 38 : 70, bh = 30, bw = WIDE ? 64 : 80;
+  const int plus_y = WIDE ? 2 : 30, minus_y = WIDE ? y + 7 * cell + 5 : 132;
+  const int cols[2] = {WIDE ? 46 : UW / 2 - 54, WIDE ? 128 : UW / 2 + 54};
+  const rect_t tg = alarm_toggle();
+  if (!WIDE) title_line(fb, "Alarme");
   char text[4];
   for (int i = 0; i < 2; i++) {
     snprintf(text, sizeof text, "%02d", i == 0 ? hour : minute);
     ui_draw_big(fb, cols[i], y, cell, text, on ? INK : MUTED, RAISED);
-    if (field == i) round_rect(fb, cols[i] - 34, y + 7 * cell + 6, 68, 4, 2, INK);
-    int bx = cols[i] - 40, grow = (screen_um_units(HIT_MIN_UM) - 30 + 1) / 2;
-    round_rect(fb, bx, 30, 80, 30, 10, RAISED);
-    draw_text(fb, F_TITLE, cols[i], 30 + (30 - lh(F_TITLE)) / 2, "+", INK, ALIGN_CENTER);
-    round_rect(fb, bx, 132, 80, 30, 10, RAISED);
-    draw_text(fb, F_TITLE, cols[i], 132 + (30 - lh(F_TITLE)) / 2, "-", INK, ALIGN_CENTER);
-    if (grow < 4) grow = 4;
-    out->b[out->count++] = (app_button_t){bx, 30, 80, 30, 30 - grow, 60 + 6, "+", false};
-    out->b[out->count++] = (app_button_t){bx, 132, 80, 30, 132 - 6, 162 + grow, "-", false};
+    if (field == i) round_rect(fb, cols[i] - 34, y + 7 * cell + (WIDE ? 1 : 6), 68, WIDE ? 3 : 4, 2, INK);
+    int bx = cols[i] - bw / 2, grow = grow_of(bh);
+    round_rect(fb, bx, plus_y, bw, bh, 10, RAISED);
+    draw_text(fb, F_TITLE, cols[i], plus_y + (bh - lh(F_TITLE)) / 2, "+", INK, ALIGN_CENTER);
+    round_rect(fb, bx, minus_y, bw, bh, 10, RAISED);
+    draw_text(fb, F_TITLE, cols[i], minus_y + (bh - lh(F_TITLE)) / 2, "-", INK, ALIGN_CENTER);
+    // O − não invade o liga/desliga (embaixo dele, nas quadradas).
+    int minus_end = minus_y + bh + grow;
+    if (!WIDE && minus_end > tg.y - 6) minus_end = tg.y - 6;
+    add_button(out, (app_button_t){bx, plus_y, bw, bh, plus_y - grow, plus_y + bh + 6, "+", false});
+    add_button(out, (app_button_t){bx, minus_y, bw, bh, minus_y - 6, minus_end, "-", false});
   }
-  ui_draw_big(fb, SCREEN_UNITS / 2, y, cell, ":", on ? INK : MUTED, RAISED);
-  if (field == 2) round_rect(fb, 37, 167, 166, 36, 14, INK);
-  round_rect(fb, 40, 170, 160, 30, 12, on ? OK : RAISED);
-  draw_text(fb, F_BODY, SCREEN_UNITS / 2, 170 + (30 - lh(F_BODY)) / 2, on ? "Ligado" : "Desligado",
-            on ? ON_AGENT : MUTED, ALIGN_CENTER);
+  ui_draw_big(fb, (cols[0] + cols[1]) / 2, y, cell, ":", on ? INK : MUTED, RAISED);
+  if (field == 2) round_rect(fb, tg.x - 3, tg.y - 3, tg.w + 6, tg.h + 6, 14, INK);
+  round_rect(fb, tg.x, tg.y, tg.w, tg.h, 12, on ? OK : RAISED);
+  const char *state = on ? "Ligado" : "Desligado";
+  if (WIDE) {
+    ui_draw_wrapped_center(fb, F_SMALL, tg.x + tg.w / 2, tg.y + (tg.h - lh(F_SMALL)) / 2, tg.w - 4, on ? "Liga" : "Desl.",
+                           on ? ON_AGENT : MUTED, 1);
+  } else {
+    draw_text(fb, F_BODY, UW / 2, tg.y + (tg.h - lh(F_BODY)) / 2, state, on ? ON_AGENT : MUTED, ALIGN_CENTER);
+  }
+  if (WIDE) ui_target(ALARM_TOGGLE, state, tg.x - 6, tg.y - 12, UW - (tg.x - 6), tg.h + 24);
+  else ui_target(ALARM_TOGGLE, state, 30, tg.y - 6, UW - 60, 48);
   hint_line(fb, hint);
 }
 
-bool ui_alarm_toggle_hit(int x, int y) { return x >= 30 && x < SCREEN_UNITS - 30 && y >= 164 && y < 212; }
+bool ui_alarm_toggle_hit(int x, int y) { return ui_target_at(x, y) == ALARM_TOGGLE; }
 
 void ui_draw_stopwatch(uint16_t *fb, const char *elapsed, const char *const *laps, int lap_count,
                        const char *const *labels, int label_count, int focus, const char *note, bool warn,
                        const char *hint, app_buttons_t *out) {
   clear(fb);
   out->count = 0;
-  title_line(fb, "Cronômetro");
-  int cell = ui_big_width(elapsed, 6) <= 216 ? 6 : 5;
-  ui_draw_big(fb, SCREEN_UNITS / 2, 36, cell, elapsed, INK, RAISED);
   // Os botões embaixo: até 2 numa fileira; um terceiro (anotar) ocupa a de baixo, inteiro. Entre o tempo e eles, o
   // aviso da anotação, se houver, ou as últimas voltas.
-  int buttons_top = label_count > 2 ? 132 : 172, y = 88, room = (buttons_top - 4 - y) / lh(F_SMALL);
+  int max_w = UW - 24, top = 36, row2 = 172, buttons_top = label_count > 2 ? 132 : 172, y = 88;
+  if (WIDE) {
+    row2 = HINT_Y - 3 - BUTTON_H, buttons_top = label_count > 2 ? row2 - 8 - BUTTON_H : row2, top = 2;
+  } else {
+    title_line(fb, "Cronômetro");
+  }
+  int cell = WIDE ? 5 : 6;
+  while (cell > 3 && ui_big_width(elapsed, cell) > max_w) cell--;
+  ui_draw_big(fb, UW / 2, top, cell, elapsed, INK, RAISED);
+  if (WIDE) y = top + 7 * cell + 4;
+  int room = (buttons_top - 4 - y) / lh(F_SMALL);
   if (note && note[0]) {
-    ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, y, 212, note, warn ? WARN : OK, room);
+    ui_draw_wrapped_center(fb, F_SMALL, UW / 2, y, UW - 28, note, warn ? WARN : OK, room);
   } else {
     for (int i = 0; i < lap_count && i < room; i++, y += lh(F_SMALL))
-      draw_text(fb, F_SMALL, SCREEN_UNITS / 2, y, laps[i], i ? FAINT : MUTED, ALIGN_CENTER);
+      draw_text(fb, F_SMALL, UW / 2, y, laps[i], i ? FAINT : MUTED, ALIGN_CENTER);
   }
   button_row(fb, buttons_top, labels, label_count < 2 ? label_count : 2, 0, focus, out);
-  if (label_count > 2) button_row(fb, 172, &labels[2], 1, -1, focus == 2 ? 0 : -1, out);
+  if (label_count > 2) button_row(fb, row2, &labels[2], 1, -1, focus == 2 ? 0 : -1, out);
   hint_line(fb, hint);
+}
+
+// Os − e + do Temporizador, ao lado do tempo.
+static void timer_adjust(rect_t *minus, rect_t *plus) {
+  int y = WIDE ? 4 : 50, h = WIDE ? 36 : 40;
+  *minus = (rect_t){4, y, 30, h};
+  *plus = (rect_t){UW - 34, y, 30, h};
 }
 
 void ui_draw_timer(uint16_t *fb, const char *left, int done_pct, bool adjustable, const char *const *labels,
                    int label_count, int focus, const char *hint, app_buttons_t *out) {
   clear(fb);
   out->count = 0;
-  title_line(fb, "Temporizador");
-  ui_draw_big(fb, SCREEN_UNITS / 2, 44, 6, left, INK, RAISED);
+  int big_y = 44, bar_y = 112, row = 172;
+  if (WIDE) {
+    big_y = 4, bar_y = 52, row = HINT_Y - 3 - BUTTON_H;
+  } else {
+    title_line(fb, "Temporizador");
+  }
+  ui_draw_big(fb, UW / 2, big_y, WIDE ? 5 : 6, left, INK, RAISED);
   if (adjustable) {  // − e + ao lado do tempo, só com ele parado
-    int grow = (screen_um_units(HIT_MIN_UM) - 40 + 1) / 2;
-    if (grow < 4) grow = 4;
-    round_rect(fb, 4, 50, 30, 40, 10, RAISED);
-    draw_text(fb, F_TITLE, 19, 70 - lh(F_TITLE) / 2, "-", INK, ALIGN_CENTER);
-    round_rect(fb, SCREEN_UNITS - 34, 50, 30, 40, 10, RAISED);
-    draw_text(fb, F_TITLE, SCREEN_UNITS - 19, 70 - lh(F_TITLE) / 2, "+", INK, ALIGN_CENTER);
+    rect_t m, p;
+    timer_adjust(&m, &p);
+    int grow = grow_of(m.h);
+    round_rect(fb, m.x, m.y, m.w, m.h, 10, RAISED);
+    draw_text(fb, F_TITLE, m.x + m.w / 2, m.y + m.h / 2 - lh(F_TITLE) / 2, "-", INK, ALIGN_CENTER);
+    round_rect(fb, p.x, p.y, p.w, p.h, 10, RAISED);
+    draw_text(fb, F_TITLE, p.x + p.w / 2, p.y + p.h / 2 - lh(F_TITLE) / 2, "+", INK, ALIGN_CENTER);
+    int top = m.y - grow < 0 ? 0 : m.y - grow;
+    if (!WIDE) top = 40;  // as medidas de sempre nas telas quadradas: de 40 a 100, e 46 da borda
+    int h = WIDE ? m.h + 2 * grow : 60;
+    ui_target(TIMER_MINUS, "-", 0, top, 46, h);
+    ui_target(TIMER_PLUS, "+", UW - 46, top, 46, h);
   }
   // A barra do quanto já passou, com o pontilhado dos agentes na parte cheia.
-  rect(fb, 30, 112, 180, 6, LINE);
-  if (done_pct > 0) rect(fb, 30, 112, 180 * (done_pct > 100 ? 100 : done_pct) / 100, 6, WARN);
-  button_row(fb, 172, labels, label_count, 0, focus, out);
+  rect(fb, 30, bar_y, UW - 60, 6, LINE);
+  if (done_pct > 0) rect(fb, 30, bar_y, (UW - 60) * (done_pct > 100 ? 100 : done_pct) / 100, 6, WARN);
+  button_row(fb, row, labels, label_count, 0, focus, out);
   hint_line(fb, hint);
 }
 
 int ui_timer_adjust_hit(int x, int y) {
-  if (y < 40 || y >= 100) return 0;
-  if (x < 46) return -1;
-  if (x >= SCREEN_UNITS - 46) return 1;
-  return 0;
+  int id = ui_target_at(x, y);
+  return id == TIMER_MINUS ? -1 : id == TIMER_PLUS ? 1 : 0;
 }
 
 void ui_draw_calories(uint16_t *fb, const agent_t *agent, const char *who, const char *warn, const char *hint) {
   clear(fb);
-  title_line(fb, "Calorias");
-  if (agent) draw_agent(fb, agent, SCREEN_UNITS / 2 - 26, 42, 52, NULL);
   char line[80];
   snprintf(line, sizeof line, "Diga o que comeu para %s", who);
-  ui_draw_wrapped_center(fb, F_BODY, SCREEN_UNITS / 2, 104, 212, line, INK, 2);
-  ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, 142, 212,
-                         "Segure BOOT (ou o dedo na tela) e fale. Ele soma e guarda o dia na conversa.", MUTED, 3);
-  if (warn && warn[0]) ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, 184, 212, warn, WARN, 2);
+  static const char how[] = "Segure BOOT (ou o dedo na tela) e fale. Ele soma e guarda o dia na conversa.";
+  if (WIDE) {  // o agente à esquerda e o que fazer ao lado
+    title_line(fb, "Calorias");
+    if (agent) ui_draw_mini(fb, agent, 6, 26, 64, UH - 26 - 22, 48, NULL);
+    int x = 76, w = UW - 6 - x, cx = x + w / 2, y = 26;
+    y += ui_draw_wrapped_center(fb, F_BODY, cx, y, w, line, INK, 2) * lh(F_BODY) + 2;
+    bool warned = warn && warn[0];
+    int lines = (HINT_Y - 2 - y) / lh(F_SMALL) - (warned ? 1 : 0);
+    y += ui_draw_wrapped_center(fb, F_SMALL, cx, y, w, how, MUTED, lines) * lh(F_SMALL);
+    if (warned) ui_draw_wrapped_center(fb, F_SMALL, cx, HINT_Y - 2 - lh(F_SMALL), w, warn, WARN, 1);
+    hint_line(fb, hint);
+    return;
+  }
+  title_line(fb, "Calorias");
+  if (agent) draw_agent(fb, agent, UW / 2 - 26, 42, 52, NULL);
+  ui_draw_wrapped_center(fb, F_BODY, UW / 2, 104, UW - 28, line, INK, 2);
+  // O como e o aviso até a dica, sem encostar nela (com as letras --hd as linhas são mais altas).
+  int warn_n = warn && warn[0] ? ui_count_lines(F_SMALL, warn, UW - 28, 2) : 0;
+  int warn_y = warn_n ? HINT_Y - warn_n * lh(F_SMALL) : HINT_Y;
+  if (warn_y > 184) warn_y = 184;
+  int how_n = (warn_y + 6 - 142) / lh(F_SMALL);  // a última linha pode entrar na folga de baixo da do aviso
+  ui_draw_wrapped_center(fb, F_SMALL, UW / 2, 142, UW - 28, how, MUTED, how_n < 3 ? how_n : 3);
+  if (warn_n) ui_draw_wrapped_center(fb, F_SMALL, UW / 2, warn_y, UW - 28, warn, WARN, warn_n);
   hint_line(fb, hint);
 }
 
 void ui_draw_say_instead(uint16_t *fb, const char *title, const char *why, const char *say, const char *hint) {
   clear(fb);
   title_line(fb, title);
-  int y = 34;
-  y += lh(F_SMALL) * ui_draw_wrapped_center(fb, F_SMALL, SCREEN_UNITS / 2, y, 212, why, WARN, 4) + 10;
-  draw_text(fb, F_SMALL, SCREEN_UNITS / 2, y, "Segure BOOT e diga:", MUTED, ALIGN_CENTER);
-  y += lh(F_SMALL) + 6;
-  round_rect(fb, 12, y, SCREEN_UNITS - 24, 210 - y - 6, 12, RAISED);
-  ui_draw_wrapped_center(fb, F_BODY, SCREEN_UNITS / 2, y + 8, 200, say, INK, 4);
+  int y = WIDE ? 24 : 34;
+  y += lh(F_SMALL) * ui_draw_wrapped_center(fb, F_SMALL, UW / 2, y, UW - 28, why, WARN, WIDE ? 2 : 4) + (WIDE ? 4 : 10);
+  if (!WIDE) {  // na deitada a dica embaixo já diz para segurar BOOT
+    draw_text(fb, F_SMALL, UW / 2, y, "Segure BOOT e diga:", MUTED, ALIGN_CENTER);
+    y += lh(F_SMALL) + 6;
+  }
+  int bottom = WIDE ? HINT_Y - 3 : 210 - 6 + (UH - 240);
+  round_rect(fb, 12, y, UW - 24, bottom - y, 12, RAISED);
+  int lines = (bottom - y - 8) / lh(F_BODY);
+  ui_draw_wrapped_center(fb, F_BODY, UW / 2, y + (WIDE ? 4 : 8), UW - 40, say, INK, lines < 4 ? lines : 4);
   hint_line(fb, hint);
 }
 
 void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *detail, float t) {
   clear(fb);
   int wobble = (int)lroundf(6 * sinf(t * 18)) * ((int)(t * 2) % 2 == 0);  // balança em rajadas, como um despertador
-  icon_draw(fb, icon, SCREEN_UNITS / 2 - 40 + wobble, 30, 80, NULL);
-  draw_text(fb, F_TITLE, SCREEN_UNITS / 2, 124, title, INK, ALIGN_CENTER);
-  ui_draw_wrapped_center(fb, F_BODY, SCREEN_UNITS / 2, 152, 212, detail, MUTED, 2);
+  if (WIDE) {  // o ícone à esquerda, o título e o detalhe ao lado
+    int side = UH - 50, x = 14, w = UW - 6 - (x + side + 12), cx = x + side + 12 + w / 2;
+    icon_draw(fb, icon, x + wobble, 12, side, NULL);
+    draw_text(fb, F_TITLE, cx, 20, title, INK, ALIGN_CENTER);
+    ui_draw_wrapped_center(fb, F_BODY, cx, 20 + lh(F_TITLE) + 4, w, detail, MUTED, 2);
+  } else {
+    icon_draw(fb, icon, UW / 2 - 40 + wobble, 30, 80, NULL);
+    draw_text(fb, F_TITLE, UW / 2, 124, title, INK, ALIGN_CENTER);
+    ui_draw_wrapped_center(fb, F_BODY, UW / 2, 152, UW - 28, detail, MUTED, 2);
+  }
   hint_line(fb, "Toque ou aperte um botão para parar");
 }

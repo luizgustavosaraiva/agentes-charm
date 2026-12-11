@@ -11,7 +11,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { startFakeServer } from "./fake-server";
-import { boardProfile, screenPlan } from "./profile";
+import { boardProfile } from "./profile";
 
 const here = import.meta.dir;
 function arg(name: string, fallback?: string) {
@@ -20,9 +20,6 @@ function arg(name: string, fallback?: string) {
 }
 const board = arg("board", "waveshare-154") as string;
 const profile = boardProfile(board);
-// Os pontos de toque dos passos estão em unidades do quadro de 240×240 (core/screen.h), como as telas desenham:
-// o plano da tela os leva para os pixels de cada perfil (os mesmos nas placas de 240 px).
-const plan = screenPlan(profile);
 // --fake: o servidor de teste deste repositório, sem lab nem conta (o CI e as PRs de placa nova usam este).
 const fake = process.argv.includes("--fake");
 const fakePort = Number(arg("fake-port", "3390"));
@@ -72,8 +69,45 @@ async function shot(name: string) {
   writeFileSync(join(out, `${name}.png`), png);
 }
 
-// O dedo em (x, y) unidades.
-const touch = (down: boolean, x: number, y: number) => api("/api/touch", { down, x: plan.x(x), y: plan.y(y) });
+// O plano da tela como o núcleo o montou (core/screen.h, em /api/state): onde o quadro cai, a unidade e o tamanho
+// dele em unidades.
+type Plan = { frame: { x: number; y: number; w: number; h: number }; unitQ8: number; uw: number; uh: number; form: string };
+let plan: Plan | null = null;
+async function planOf(): Promise<Plan> {
+  while (!plan) {
+    const st = (await api("/api/state").catch(() => null)) as { plan?: Plan } | null;
+    if (st?.plan) plan = st.plan;
+    else await sleep(100);
+  }
+  return plan;
+}
+
+// O dedo num ponto da tela. Os gestos dos passos estão no desenho de 240×240 (o meio é 120, 120): o ponto vai para a
+// mesma proporção do quadro de cada tela, e dali para pixels (nas placas de 240 px, o mesmo ponto).
+async function touch(down: boolean, x: number, y: number) {
+  const p = await planOf();
+  const px = (u: number) => Math.sign(u) * Math.floor((Math.abs(u) * p.unitQ8 + 128) / 256);
+  const ux = Math.round((x * p.uw) / 240), uy = Math.round((y * p.uh) / 240);
+  return api("/api/touch", { down, x: p.frame.x + px(ux), y: p.frame.y + px(uy) });
+}
+const touchPx = (down: boolean, x: number, y: number) => api("/api/touch", { down, x, y });
+
+// Os botões que a tela mostrada desenhou (o núcleo registra cada um com o nome e a área de toque, em pixels).
+type Target = { id: number; label: string; x: number; y: number; w: number; h: number };
+const targets = async () => ((await api("/api/state")) as { targets: Target[] }).targets ?? [];
+// Toca no botão `label` (o primeiro com esse nome) no meio da área dele. Espera ele aparecer; `optional` não falha.
+async function tapOn(label: string, optional = false) {
+  const t = optional
+    ? (await targets()).find((t) => t.label === label)
+    : await until(`o botão "${label}"`, 3000, async () => (await targets()).find((t) => t.label === label));
+  if (!t) return false;
+  const x = t.x + Math.floor(t.w / 2), y = t.y + Math.floor(t.h / 2);
+  await touchPx(true, x, y);
+  await sleep(60);
+  await touchPx(false, x, y);
+  await sleep(400);
+  return true;
+}
 
 // Um gesto do dedo: pontos de (x0,y0) a (x1,y1) em `ms` (em unidades).
 async function swipe(x0: number, y0: number, x1: number, y1: number, ms = 250) {
@@ -385,6 +419,16 @@ try {
     return "deslizar para baixo fechou a resposta";
   });
 
+  // Passa as páginas do menu até a do ícone `name` (pelos botões que a tela desenhou); devolve em qual página parou.
+  const iconPage = async (name: string, pages: number) => {
+    for (let i = 0; i < pages; i++) {
+      if ((await targets()).some((t) => t.label === name)) return i;
+      await swipe(200, 120, 40, 120, 250);
+      await sleep(300);
+    }
+    throw new Error(`o ícone ${name} não está no menu`);
+  };
+
   await step("menu", async () => {
     // O menu de ícones: deslizar para cima na tela principal abre; os ícones são alvos de pelo menos 7 mm, então a
     // grade muda com a tela (o Charm conta qual é ao abrir). Abre o Volume, volta, passa a página e fecha.
@@ -396,15 +440,9 @@ try {
     const [, cols, rows, pages] = opened.text.match(/(\d+)×(\d+) por página, (\d+) páginas/)!.map(Number);
     await sleep(400);
     await shot("10-menu");
-    // O ícone `id` (na ordem de icons.h) na grade: a célula dele, em unidades (launcher.c: de 26 a 216).
-    const cell = (id: number) => {
-      const slot = id % (cols * rows), w = 240 / cols, h = Math.floor(190 / rows);
-      return { page: Math.floor(id / (cols * rows)), x: Math.floor((slot % cols) * w + w / 2), y: 26 + Math.floor(slot / cols) * h + Math.floor(h / 2) };
-    };
-    const volume = cell(6);
-    for (let i = 0; i < volume.page; i++) await swipe(200, 120, 40, 120, 250);
+    const page = await iconPage("Volume", pages);
     since = Date.now();
-    await swipe(volume.x, volume.y, volume.x, volume.y, 60);
+    await tapOn("Volume");
     await until("abrir o Volume", 5000, async () =>
       (await notes()).find((n) => n.at >= since && n.text.includes("menu: Volume")),
     );
@@ -412,7 +450,7 @@ try {
     await shot("10-menu-volume");
     await swipe(120, 60, 120, 210, 300);
     await sleep(400);
-    if (volume.page === 0 && pages > 1) await swipe(200, 120, 40, 120, 250);
+    if (page === 0 && pages > 1) await swipe(200, 120, 40, 120, 250);
     await sleep(400);
     await shot("10-menu-pagina");
     since = Date.now();
@@ -431,16 +469,14 @@ try {
     const opened = await until("o menu abrir", 5000, async () =>
       (await notes()).find((n) => n.at >= since && n.text.includes("menu de ícones aberto")),
     );
-    const [, cols, rows] = opened.text.match(/(\d+)×(\d+) por página/)!.map(Number);
+    const [, pages] = opened.text.match(/(\d+) páginas/)!.map(Number);
     await sleep(300);
-    return { cols, rows };
+    return pages;
   };
-  const openApp = async (id: number, name: string) => {
-    const { cols, rows } = await openMenu();
-    const slot = id % (cols * rows), w = 240 / cols, h = Math.floor(190 / rows);
-    const x = Math.floor((slot % cols) * w + w / 2), y = 26 + Math.floor(slot / cols) * h + Math.floor(h / 2);
+  const openApp = async (name: string) => {
+    await iconPage(name, await openMenu());
     const since = Date.now();
-    await swipe(x, y, x, y, 60);
+    await tapOn(name);
     await until(`abrir ${name}`, 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes(`menu: ${name}`)));
     await sleep(400);
   };
@@ -460,14 +496,13 @@ try {
     // "note"; senão, a tela pede para falar o tempo); o temporizador toca no fim; as calorias vão ao agente pela fala
     // marcada com o app. Os toques são nos botões que cada tela desenha (ui_apps.c), em unidades.
     // Cronômetro: Iniciar (a fileira de baixo), Pausar (à esquerda), e Anotar na conversa (a fileira de baixo de novo).
-    await openApp(1, "Cronômetro");
-    await tap(120, 189);
-    await sleep(1600);
+    await openApp("Cronômetro");
+    await tapOn("Iniciar");
+    await sleep(1200);
     await shot("11-cronometro");
-    await tap(64, 189);
-    await sleep(400);
+    await tapOn("Pausar");
     let since = Date.now();
-    await tap(120, 189);
+    await tapOn("Anotar na conversa");
     let noted: string;
     if (fake) {
       const note = await until("a anotação chegar ao servidor", 5000, async () =>
@@ -498,10 +533,10 @@ try {
     }
 
     // Temporizador: − até 30 s (do padrão de 5 min: 3, 2, 1 min, 30 s), Iniciar, e espera tocar.
-    await openApp(2, "Temporizador");
-    for (let i = 0; i < 4; i++) await tap(18, 70);
+    await openApp("Temporizador");
+    for (let i = 0; i < 4; i++) await tapOn("-");
     await shot("11-temporizador");
-    await tap(120, 189);
+    await tapOn("Iniciar");
     const rang = await until("o temporizador tocar", 45000, async () =>
       (await notes()).find((n) => n.text.includes("tocando: Temporizador")),
     );
@@ -513,7 +548,7 @@ try {
     await closeMenu();
 
     // Calorias: segurar BOOT e falar; a fala vai marcada com o app, e a resposta abre na tela principal.
-    await openApp(3, "Calorias");
+    await openApp("Calorias");
     await shot("11-calorias");
     since = Date.now();
     await talk(pergunta);
@@ -529,21 +564,19 @@ try {
     await swipe(120, 60, 120, 210, 300);
 
     // Relógio: a hora e o alarme; tocar no alarme abre a edição, e deslizar para baixo guarda.
-    await openApp(0, "Relógio");
+    await openApp("Relógio");
     await shot("11-relogio");
     since = Date.now();
-    await tap(120, 150);
-    await sleep(400);
-    await tap(66, 45);  // hora +
+    await tapOn("Alarme");
+    await tapOn("+");  // hora +
     await shot("11-alarme");
     await back();
     const alarm = await until("guardar o alarme", 5000, async () =>
       (await notes()).find((n) => n.at >= since && /alarme \d\d:\d\d/.test(n.text)),
     );
     if (alarm.text.endsWith("desligado")) throw new Error(`mudar a hora devia ligar o alarme: ${alarm.text}`);
-    await tap(120, 150);  // desliga de novo, para não tocar no meio de outro teste
-    await sleep(300);
-    await tap(120, 185);
+    await tapOn("Alarme");  // desliga de novo, para não tocar no meio de outro teste
+    await tapOn("Ligado");
     await back();
     await back();
     await closeMenu();
@@ -645,7 +678,7 @@ try {
     await sleep(600);
     await shot("sons-aprovacao");
     const answered = Date.now();
-    await swipe(190, 200, 190, 200, 60);  // "sim"
+    await tapOn("Enviar");  // "sim"
     await heardSound("approved", answered);
     return `attention antes da fala (${ms} ms no total), o pedido silencioso durante a fala, approved ao responder`;
   });
@@ -742,22 +775,21 @@ try {
       await sleep(700);
       if ((await get()).decides.some((d) => d.id === id)) throw new Error(`o Charm respondeu ao pedido ${id} antes da hora`);
     };
-    const tap = (x: number, y: number) => swipe(x, y, x, y, 60);
     const press = async (button: number) => {
       await api("/api/button", { button, pressed: true });
       await sleep(120);
       await api("/api/button", { button, pressed: false });
       await sleep(400);
     };
-    // BOOT confirma onde há botões; a tela, onde só há toque. `touch`: onde tocar.
-    const confirm = (touch: [number, number]) => (profile.plus ? press(0) : tap(...touch));
+    // BOOT confirma onde há botões; a tela, onde só há toque: `label`, o botão a tocar.
+    const confirm = (label: string) => (profile.plus ? press(0) : tapOn(label));
     const expectAnswer = (got: Record<string, any>, want: Record<string, unknown>) => {
       for (const [k, v] of Object.entries(want))
         if (JSON.stringify(got[k]) !== JSON.stringify(v)) throw new Error(`resposta ${JSON.stringify(got)}, esperava ${k}=${JSON.stringify(v)}`);
     };
     // Passa o texto página por página até o aceitar valer, com uma captura de cada. Devolve quantas páginas leu. Onde há
     // botões, BOOT avança e na última aceita; na placa só de toque, o aceitar tocado antes da hora não responde.
-    const readThrough = async (id: string, name: string) => {
+    const readThrough = async (id: string, name: string, accept: string) => {
       let pages = 1;
       if (profile.plus) {
         for (let i = 0; i < 30 && !(await get()).decides.some((d) => d.id === id); i++) {
@@ -766,14 +798,14 @@ try {
           pages = i + 1;
         }
       } else {
-        await tap(176, 192);  // aceitar sem ter lido: a tela diz para ler até o fim
+        await tapOn(accept);  // aceitar sem ter lido: a tela diz para ler até o fim
         await noAnswer(id);
         await shot(`${name}-bloqueado`);
         for (let i = 0; i < 30 && !(await get()).decides.some((d) => d.id === id); i++) {
-          await tap(120, 110);
+          await tapOn("texto");
           await shot(`${name}-${i + 2}`);
           pages = i + 2;
-          await tap(176, 192);
+          await tapOn(accept);
           await sleep(300);
         }
       }
@@ -789,13 +821,13 @@ try {
     // 1. Aprovação simples (frame de sempre, com os campos novos ausentes) respondida pelo toque, nas duas placas.
     let id = await offer({ kind: "approval", title: "Enviar o relatório semanal?", detail: "Vai para a equipe de vendas hoje, às 9h, com os números fechados de ontem.", yes: "Enviar", no: "Agora não" });
     await shot("decisoes-1-simples");
-    await tap(176, 192);
+    await tapOn("Enviar");
     await finish("simples", id, { answer: "yes" });
 
     // 2. Comando curto: o comando literal na tela, onde roda, e uma página só (o aceitar já vale).
     id = await offer({ kind: "approval", title: "Rodar este comando?", detail: "Para conferir a correção das vendas.", yes: "Rodar", no: "Recusar", where: "no computador Mesa · ~/projeto", body: "bun test --filter vendas" });
     await shot("decisoes-2-comando-curto");
-    await confirm([176, 192]);
+    await confirm("Rodar");
     await finish("comando curto", id, { answer: "yes" });
 
     // 3. Comando longo: várias páginas; aceitar só depois da última.
@@ -817,38 +849,38 @@ try {
     ].join("\n");
     id = await offer({ kind: "approval", title: "Rodar este script?", detail: "Publica a versão em staging.", yes: "Rodar", no: "Recusar", where: "no computador Mesa · ~/projeto/loja", body: script });
     await shot("decisoes-3-longo-1");
-    const pages = await readThrough(id, "decisoes-3-longo");
+    const pages = await readThrough(id, "decisoes-3-longo", "Rodar");
     if (pages < 3) throw new Error(`o comando longo devia ter pelo menos 3 páginas (contei ${pages})`);
     await finish("comando longo", id, { answer: "yes" });
 
     // 4. Risco alto: o selo, e a pessoa recusa.
     id = await offer({ kind: "approval", title: "Rodar este comando?", detail: "Limpa o cache e reinicia o serviço.", yes: "Rodar", no: "Recusar", risk: "high", where: "no computador Mesa · /var/cache", body: "sudo rm -rf /var/cache/app && systemctl restart app" });
     await shot("decisoes-4-risco-alto");
-    await tap(64, 192);
+    await tapOn("Recusar");
     await finish("risco alto", id, { answer: "no" });
 
     // 5. E-mail: o destinatário em `where`, assunto e corpo no texto.
     id = await offer({ kind: "approval", title: "Enviar este e-mail?", detail: "Resposta ao pedido de proposta.", yes: "Enviar", no: "Agora não", where: "e-mail para ana.souza@exemplo.com.br", body: "Assunto: Proposta comercial\n\nOi Ana, segue a proposta que combinamos. O prazo de entrega é de 15 dias e o valor fecha em R$ 12.400. Qualquer dúvida, é só falar." });
     await shot("decisoes-5-email");
-    if ((await readThrough(id, "decisoes-5-email")) < 2) throw new Error("o e-mail devia ter mais de uma página");
+    if ((await readThrough(id, "decisoes-5-email", "Enviar")) < 2) throw new Error("o e-mail devia ter mais de uma página");
     await finish("e-mail", id, { answer: "yes" });
 
     // 6. Proposta de agente: miniatura e as linhas do cartão.
     id = await offer({ kind: "agent", agentId: FAKE_AGENTS_ID, title: "Criar o agente Vital?", detail: "O Lodi quer um agente para o atendimento.", yes: "Criar", no: "Agora não", look: violet, lines: ["@vital · Atendimento ao cliente", "Pensa com OpenCode Go", "No canal #atendimento, #vendas", "+2 apps · e-mail · 1 rotina"] });
     await shot("decisoes-6-agente");
-    await tap(176, 192);
+    await tapOn("Criar");
     await finish("agente", id, { answer: "yes" });
 
     // 7. Equipe: a contagem e quem entra.
     id = await offer({ kind: "team", title: "Criar a equipe Vendas?", detail: "Três agentes trabalhando juntos.", yes: "Criar", no: "Agora não", lines: ["3 agentes", "Vital · atendimento", "Rui · propostas", "+1 outro"] });
     await shot("decisoes-7-equipe");
-    await confirm([176, 192]);
+    await confirm("Criar");
     await finish("equipe", id, { answer: "yes" });
 
     // 8. Mudança de aparência: antes → depois.
     id = await offer({ kind: "settings", title: "Mudar a aparência do Lodi?", detail: "Pedido por você na conversa de hoje.", yes: "Mudar", no: "Manter", lookFrom: sky, look: violet, lines: ["Cor: azul → roxo", "Olhos: redondos → felizes"] });
     await shot("decisoes-8-aparencia");
-    await tap(176, 192);
+    await tapOn("Mudar");
     await finish("aparência", id, { answer: "yes" });
 
     // 8b. Cada acessório (chapéu, coroa, antena, fone…) cabe no cartão sem tocar no título nem sair dele: uma captura
@@ -857,11 +889,11 @@ try {
       const look = { ...violet, accessory };
       id = await offer({ kind: "agent", agentId: FAKE_AGENTS_ID, title: "Criar o agente Vital?", detail: "Teste.", yes: "Criar", no: "Agora não", look, lines: ["@vital · Atendimento", "Pensa com OpenCode Go", "No canal #vendas"] });
       await shot(`decisoes-6-agente-${accessory}`);
-      await tap(64, 192);
+      await tapOn("Agora não");
       await finish(`agente ${accessory}`, id, { answer: "no" });
       id = await offer({ kind: "settings", title: "Mudar a aparência do Lodi?", detail: "Teste.", yes: "Mudar", no: "Manter", lookFrom: { ...sky, accessory: accessory === "headset" ? "crown" : "headset" }, look });
       await shot(`decisoes-8-aparencia-${accessory}`);
-      await tap(64, 192);
+      await tapOn("Manter");
       await finish(`aparência ${accessory}`, id, { answer: "no" });
     }
 
@@ -873,20 +905,20 @@ try {
       await shot("decisoes-9-opcoes-2");
       await press(0);
     } else {
-      await tap(120, 147);
+      await tapOn("Amanhã às 14h");
     }
     await finish("opções", id, { choice: 1 });
 
     // 10. open_app: só avisa; "Entendi" manda "seen".
     id = await offer({ kind: "notice", title: "Guardar a chave da API", detail: "O Lodi pediu uma chave nova.", yes: "Entendi", no: "Recusar", mode: "open_app", why_app: "Precisa digitar a chave no app. Por segurança ela não passa pelo Charm." });
     await shot("decisoes-10-abrir-app");
-    await confirm([120, 192]);
+    await confirm("Entendi");
     await finish("abrir no app", id, { answer: "seen" });
 
     // 11. refuse_only: só Recusar.
     id = await offer({ kind: "notice", title: "Apagar o agente Rui?", detail: "Some com as conversas dele.", yes: "Apagar", no: "Recusar", mode: "refuse_only", risk: "high", why_app: "Para apagar, abra o app e confirme lá." });
     await shot("decisoes-11-so-recusar");
-    await confirm([120, 192]);
+    await confirm("Recusar");
     await finish("só recusar", id, { answer: "no" });
 
     // 12. Vencido: some da fila, com o aviso, sem resposta.
@@ -905,7 +937,7 @@ try {
     // 13. Servidor antigo: o frame só com título, motivo e os dois botões.
     id = await offer({ type: "decision", agentId: FAKE_AGENTS_ID, id: "antigo-1", title: "Apagar os rascunhos antigos?", detail: "São 12 rascunhos de mais de 30 dias.", yes: "Apagar", no: "Manter" });
     await shot("decisoes-13-frame-antigo");
-    await tap(64, 192);
+    await tapOn("Manter");
     await finish("frame antigo", id, { answer: "no" });
     return `${done.length} casos ok (${done.join(", ")}); o longo tinha ${pages} páginas`;
   });
@@ -916,15 +948,15 @@ try {
     if (!fake) return "só no servidor falso (ele recusa a anotação sob comando)";
     const why = "Você não pode falar com este agente agora. Veja no app quem fala com ele.";
     await fetch(`${server}/_fake/note-refuse`, { method: "POST", body: JSON.stringify({ message: why }) });
-    await openApp(1, "Cronômetro");
-    await tap(176, 147);  // Zerar, se ficou pausado de outro passo (zerado, ali não há botão)
+    await openApp("Cronômetro");
+    await tapOn("Zerar", true);  // se ficou pausado de outro passo
     await sleep(300);
-    await tap(120, 189);  // Iniciar
+    await tapOn("Iniciar");  // Iniciar
     await sleep(1200);
-    await tap(64, 189);  // Pausar
+    await tapOn("Pausar");  // Pausar
     await sleep(400);
     const since = Date.now();
-    await tap(120, 189);  // Anotar na conversa
+    await tapOn("Anotar na conversa");  // Anotar na conversa
     await until("a anotação sair", 5000, async () =>
       (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "note"),
     );
@@ -992,26 +1024,26 @@ try {
       await shot("13-rapidas-1-troca");
       await press(0);
     } else {
-      await tap(120, 128);
+      await tapOn("Pontinhos");
     }
     await shot("13-rapidas-2");
     // Volta uma pergunta (deslizar para baixo): a escolha de antes vem realçada; escolhe de novo.
     await swipe(120, 60, 120, 210, 300);
     await shot("13-rapidas-2-volta");
-    await tap(120, 128);
-    await tap(120, 172);  // 2ª: "Rosa" (a 3ª de 3)
+    await tapOn("Pontinhos");
+    await tapOn("Rosa");  // 2ª: "Rosa" (a 3ª de 3)
     await shot("13-rapidas-3");
-    await tap(120, 96);  // 3ª: "Sim"
+    await tapOn("Sim");  // 3ª: "Sim"
     await shot("13-rapidas-4-conferencia");
     if (await answered(r.id)) throw new Error("o Charm respondeu antes de a pessoa tocar em Enviar");
     // Refazer volta à primeira, com o que foi escolhido realçado; as mesmas escolhas de novo.
-    await tap(64, 192);
+    await tapOn("Refazer");
     await shot("13-rapidas-5-refazer");
-    await tap(120, 128);
-    await tap(120, 172);
-    await tap(120, 96);
+    await tapOn("Pontinhos");
+    await tapOn("Rosa");
+    await tapOn("Sim");
     if (profile.plus) await press(0);
-    else await tap(176, 192);
+    else await tapOn("Enviar");
     const got = await until("as respostas", 5000, async () => answered(r.id));
     if (JSON.stringify(got.choices) !== "[1,2,0]") throw new Error(`respostas ${JSON.stringify(got)}, esperava [1,2,0]`);
     await sleep(400);
@@ -1040,7 +1072,7 @@ try {
         (e) => e.path === "/api/gadgets/pair/ask" && e.at >= since,
       );
     // Pedir: BOOT onde há botões, o botão da tela onde há só o toque.
-    const ask = async () => (profile.plus ? pressBoot(150) : swipe(120, 164, 120, 164, 60));
+    const ask = async () => (profile.plus ? pressBoot(150) : tapOn("Pedir para conectar"));
     let nobody = "";
     if (fake) {
       const since = Date.now();
@@ -1056,7 +1088,7 @@ try {
       await api("/api/button", { button: 1, pressed: true });
       await sleep(120);
       await api("/api/button", { button: 1, pressed: false });
-    } else await swipe(120, 200, 120, 200, 60);
+    } else await tapOn("Ver QR Code");
     await sleep(500);
     await shot("conectar-qr");
     if (profile.plus) {

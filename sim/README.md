@@ -65,14 +65,16 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, som); confere a linha `AUTOTESTE` sem nenhuma falha |
 | `ota` | o app pede a atualização, o Charm baixa a imagem da sua placa, confere e grava, reinicia e volta |
 
-Os toques dos passos estão em unidades do quadro de desenho (240×240, `firmware/core/screen.h`) e passam pelo plano
-da tela de cada perfil (`screenPlan` em `sim/profile.ts`): o mesmo passo vale na tela de 240 e na redonda de 466.
+Os passos tocam nos botões **pelo nome**: cada tela do núcleo registra os botões que desenhou (o nome e a área, em
+pixels), e `/api/state` os traz em `targets`, junto com o plano da tela (`plan`: onde o quadro cai, a unidade e o
+tamanho em unidades). Os gestos (deslizar, tocar em qualquer lugar) estão no desenho de 240×240 e vão para a mesma
+proporção do quadro de cada tela. O mesmo passo vale na tela de 240, na redonda de 466 e na deitada de 240×135.
 
 O teste só mexe no Charm que ele mesmo pareou (pelo id que o pareamento devolve) e o remove da conta no fim: a
 mesma conta pode ter aparelhos de verdade, que não recebem nada. Telas de cada passo e o registro ficam em
 `sim/out/<placa>/`.
 
-A API do hospedeiro (para outros roteiros): `GET /api/state`, `/api/screen.png`, `/api/frames` (quadros de texto do
+A API do hospedeiro (para outros roteiros): `GET /api/state` (com `plan` e `targets`), `/api/targets`, `/api/screen.png`, `/api/frames` (quadros de texto do
 servidor e os enviados), `/api/http`, `/api/notes`; `POST /api/touch {down,x,y}`, `/api/button {button,pressed}`,
 `/api/mic {wav}`, `/api/wifi {up}`, `/api/power {mv,percent,charging,usb}`, `/api/quit`.
 

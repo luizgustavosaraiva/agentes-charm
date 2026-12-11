@@ -5,7 +5,8 @@ Uso: uvx --with pillow --with brotli --with fonttools python tools/gen_font.py [
        tools/fonts/onest-latin-wght-normal.woff2 core/fonts.c tools/fonts/onest-latin-ext-wght-normal.woff2
 
 Sem --hd: as letras das telas de 240 px (uma unidade de desenho por pixel). Com --hd, em core/fonts_hd.c: as mesmas
-4/3 maiores, para as telas densas (a redonda de 466 px cabe 1,3 pixel numa unidade; core/screen.h).
+4/3 maiores, para as telas densas. Qual jogo cada placa leva sai da densidade (a linha de texto até 2,5 mm: FONT_FITS
+em core/font.h, que repete a altura da linha de cada jogo; core/screen.c avisa se ela mudar aqui).
 Cobre tudo o que a Onest tem do ASCII, do Latin-1 (acentos, ² ³ × ÷ ± ½ ° € …) e da pontuação tipográfica (– — “ ” •).
 O que ela não tem (≥, →, ✓…) o firmware troca por um equivalente em ASCII (font.c), nunca por "?".
 """

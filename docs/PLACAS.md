@@ -14,7 +14,7 @@ ao ligar: ela é escolhida na compilação, e o nome dela fica gravado no binár
 - `boards/<placa>/board.h`: pinos, chips e o que a placa tem (`BOARD_BTN_PLUS -1` = não tem; `BOARD_PWR_USABLE 0` =
   o PWR não chega ao processador). A tela: `BOARD_LCD_W` e `BOARD_LCD_H` (pixels), `BOARD_LCD_ROUND` (1 = redonda),
   `BOARD_LCD_OLED` (1 = AMOLED) e `BOARD_LCD_WIDTH_UM` (a largura da área ativa em micrômetros, para medir os toques em
-  milímetros). O núcleo encaixa as telas nisso sozinho (veja "A tela" em `docs/ARQUITETURA.md`). Só a porta (`ports/esp32/board.h`) lê esses nomes; o núcleo vê a placa por
+  milímetros e escolher a letra). O núcleo encaixa as telas nisso sozinho (veja "A tela" em `docs/ARQUITETURA.md`). Só a porta (`ports/esp32/board.h`) lê esses nomes; o núcleo vê a placa por
   `board()` (veja `docs/ARQUITETURA.md`). O Charm virtual (`sim/`) lê o mesmo arquivo.
 - `boards/<placa>/sdkconfig.defaults`: a escolha da placa (menu "Agentes Charm" › Placa), somada ao
   `sdkconfig.defaults` comum.
@@ -37,9 +37,24 @@ Telas de placas que ainda não chegaram, para testar o núcleo no Charm virtual 
 | Perfil | Tela | Controles |
 |---|---|---|
 | `redonda-466` | redonda AMOLED 466×466, ~35 mm (estimado) | toque e BOOT |
+| `deitada-240x135` | deitada 240×135, 1,14" (a do M5Stack Cardputer), 25,24 mm | toque e BOOT |
 
-`bun sim/test.ts --fake --board redonda-466` roda todos os passos nela. A placa redonda de verdade ainda precisa do
+`bun sim/test.ts --fake --board <perfil>` roda todos os passos em cada um. A placa redonda de verdade ainda precisa do
 driver da tela (CO5300/SH8601 por QSPI) e do toque na porta ESP32 e de um `boards/<placa>/` próprio.
+
+## A tela de uma placa nova
+
+O `board.h` só diz a tela (pixels, redonda, AMOLED e a largura física); o resto sai disso, sem nenhum número por
+placa:
+
+- **A letra**, pela densidade: o maior jogo cuja linha de texto não passa de 2,5 mm (`FONT_FITS` em `core/font.h`).
+  O CMake lê `BOARD_LCD_W` e `BOARD_LCD_WIDTH_UM` e o binário leva só esse jogo. Sem `BOARD_LCD_WIDTH_UM` o build
+  para: a medida vem da folha de dados do painel (a área ativa, não o vidro).
+- **A organização**, pela forma: quadrada, deitada (o agente à esquerda) ou redonda (dentro do círculo).
+- **O agente**, em passos inteiros da arte, ou a miniatura se não couber.
+- **Os toques**, de pelo menos 7 mm.
+
+Antes de gravar, rode o Charm virtual com um perfil da tela nova (`sim/perfis/`) e confira as telas.
 
 ## Regras para uma placa nova
 
