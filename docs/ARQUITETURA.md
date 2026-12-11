@@ -59,7 +59,7 @@ O núcleo não supõe um tamanho de tela. `core/screen.c` lê `board()->display`
     Cardputer): o agente à esquerda e o nome, o estado e o texto ao lado; os pedidos com o título no cabeçalho e as
     opções em duas colunas; os apps com o número grande em cima e os botões numa fileira. Uma deitada alta (320×240)
     conta como quadrada;
-  - redonda: o quadro é um quadrado de 68% do diâmetro, dentro do círculo e com folga na borda: nada do que importa
+  - redonda: o quadro é um quadrado de 69% do diâmetro, dentro do círculo e com folga na borda: nada do que importa
     fica fora dele. A tela principal usa o círculo inteiro para o agente (a coluna é centrada no círculo e conferida
     pelas cordas). O fundo cobre o painel todo.
 - `screen_band()` diz de onde a onde uma faixa horizontal cabe (a corda do círculo na redonda): a barra de status usa

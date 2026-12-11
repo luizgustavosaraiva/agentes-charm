@@ -6,9 +6,11 @@
 #include "font.h"
 #include "os.h"
 
-// Na tela redonda o quadro é um quadrado de 68% do diâmetro: o inscrito seria 70,7%, e a diferença é a folga que
-// afasta os cantos do quadro da borda (o vidro e a moldura cobrem um pouco do círculo).
-#define ROUND_FILL_PCT 68
+// Na tela redonda o quadro é um quadrado de 69% do diâmetro: o inscrito seria 70,7%, e a diferença é a folga que
+// afasta os cantos do quadro da borda (o vidro e a moldura cobrem um pouco do círculo). Os cantos do quadro ficam
+// quase sempre vazios (os cartões e botões têm cantos redondos), e 69% ainda dá as 240 unidades do desenho com as
+// letras --hd na redonda de 466 (com 68%, 237: uma linha a menos por página nos pedidos).
+#define ROUND_FILL_PCT 69
 
 static screen_t now;
 static int width_um;
