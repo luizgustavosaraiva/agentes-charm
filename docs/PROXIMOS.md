@@ -46,5 +46,12 @@ Pequenos apps que só fazem sentido num aparelho de bolso, sempre com um agente 
 Cada app é uma tela do núcleo que conversa com o agente pelo mesmo socket; o que precisa de memória longa fica no
 servidor, nunca só no aparelho.
 
+## 5. Respostas rápidas de várias etapas
+
+Hoje uma pergunta de escolha com mais de 4 opções, ou várias perguntas em sequência, vai para o app ("2 perguntas em
+sequência: responda no app"). A ideia é uma tela própria de respostas rápidas (quick actions): as perguntas uma depois da
+outra, cada uma com suas opções, respondidas só com toques, sem digitar nada. Vale só para perguntas que são todas de
+escolha; uma que pede resposta escrita continua no app.
+
 Antes de começar cada item, consultar [`REFERENCIAS.md`](REFERENCIAS.md): o Muse Gadget SDK e o Hermes Gadget SDK
 já resolvem parte dessas dúvidas (pinagem, telas redondas, escala, animação).

@@ -7,6 +7,23 @@ não é seguro decidir numa tela de 240×240 com dois botões, o Charm diz o mot
 Quem decide se um pedido pode ser resolvido no Charm é o **servidor**. O firmware só obedece ao que vem no pedido: nunca
 libera algo que o servidor não liberou.
 
+## Quando um pedido vai ao Charm
+
+O Charm é um **caminho** de conversa, não um espelho do chat. Conversa iniciada no app, na web ou no WhatsApp fica lá;
+conversa feita pelo Charm é respondida no Charm.
+
+- Um pedido (aprovação, proposta, pergunta ou escolha, localização, comando de missão, item do inbox) só vai ao Charm
+  quando a **última mensagem da pessoa na conversa com aquele agente veio pelo Charm**. Pedido feito enquanto a pessoa
+  escreve pelo app, em outro canal ou por trabalho em segundo plano fica no app.
+- A origem é a do servidor: a mensagem que sai do Charm leva `meta.via` com `gadgetId`, e o app mostra "via Charm" ao
+  lado do nome, com o mesmo selo de "via Claude Code" dos apps conectados.
+- **Única exceção, "me chame pelo gadget".** Quando a pessoa pede a um agente (por voz ou texto, em qualquer canal) algo
+  como "estou saindo, o que precisar me chame pelo gadget", o agente liga esse modo com a ferramenta `call_me_on_charm`.
+  Daí em diante tudo o que esse agente pede, inclusive de trabalho em segundo plano e missões, vai também ao Charm, que
+  mostra "Te chamo pelo Charm" sob o rosto do agente. O modo desliga sozinho quando a pessoa volta a falar com o agente
+  por outro canal que não o Charm. Não há botão para isso no Charm.
+- Um pedido respondido no app sai do Charm.
+
 ## O que chega
 
 | Pedido | Na tela | Respostas |
