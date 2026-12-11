@@ -9,7 +9,38 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## Não lançado
+## 0.23.0 · 2026-12-11 · Telas de todos os formatos, menu de ícones e apps
+
+O Charm deixa de ser só a tela de 240×240: a placa diz como é a tela, e a letra, a organização, o agente e os toques
+saem disso. Chegam também o menu de ícones, os primeiros apps, o agente em camadas e as respostas rápidas. Nas duas
+placas de 240×240 todas as telas ficam idênticas às da 0.22.0, pixel a pixel.
+
+Na versão inteira, comparada com a 0.22.0: +37 KB de flash (binário de 1.852.784 bytes na Waveshare), 288 bytes a
+menos de RAM interna e +8,7 KB de PSRAM.
+
+### Letra pela densidade e telas pela forma
+
+- **A letra sai da densidade da tela:** o maior jogo cuja linha de texto não passa de 2,5 mm (uma regra só,
+  `FONT_FITS` em `core/font.h`). A escolha é feita na compilação, pelo `board.h` da placa, e cada binário leva só as
+  letras que usa: as placas de 240 px deixam de carregar as letras `--hd` (−64 KB de flash); a redonda de 466 usa as
+  maiores.
+- **A organização sai da forma e do tamanho físico:** quadrada como sempre; deitada (como a de 240×135 do Cardputer)
+  com o agente à esquerda e o nome, o estado e o texto ao lado, os pedidos com o título no cabeçalho e as opções em
+  duas colunas, os apps com o número em cima e os botões numa fileira; redonda dentro do círculo, com o agente da tela
+  principal usando o círculo inteiro. Uma tela maior mostra mais (mais linhas, mais ícones, opções numa coluna) em vez
+  de esticar. Vale para a tela principal, os pedidos, as respostas rápidas, o menu e os apps.
+- **O agente cresce em passos inteiros:** o maior número inteiro de pixels por pixel da arte que cabe no espaço livre
+  (2 na redonda de 466: 232 px, nítido); sem lugar, a miniatura.
+- **Toques de pelo menos 7 mm:** além dos ícones do menu, os botões dos apps (o alvo cresce até 7 mm) e os botões de
+  baixo dos pedidos (o alvo vai até o pé da tela).
+- Cada tela registra os botões que desenhou, com o nome; o toque é conferido nesse registro.
+- A barra de status não sobrepõe mais o "mudo" ao relógio no alto da redonda; o aviso das Calorias não encosta na
+  dica.
+- Charm virtual: o perfil de teste `deitada-240x135`; `/api/state` traz o plano da tela (`plan`) e os botões da tela
+  mostrada (`targets`), e os testes tocam nos botões pelo nome. Todos os passos passam nos quatro perfis
+  (`waveshare-154`, `spotpear-154-muma`, `redonda-466` e `deitada-240x135`).
+- Custo, comparado com a versão anterior desta lista: −54,6 KB de flash, 176 bytes a menos de RAM interna e +1,2 KB
+  de PSRAM (o registro dos botões).
 
 ### Respostas rápidas
 
@@ -49,13 +80,14 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
   painel: inteiro na tela quadrada; na redonda, um quadrado dentro do círculo, com folga, e nada importante fora dele.
 - A barra de status vai até a borda útil de cada tela (a corda do círculo, na redonda).
 - Letras 4/3 maiores para as telas densas (o jogo `--hd` de `tools/gen_font.py`), escolhidas pela densidade; os emoji
-  acompanham.
+  acompanham (desde "Letra pela densidade", só no binário que as usa).
 - Deslizar, segurar parado e o toque duplo são medidos em milímetros, iguais em qualquer densidade.
 - No AMOLED, o fundo é preto de verdade.
 - As duas placas de 240×240 ficam idênticas, pixel a pixel, em todas as telas.
 - Charm virtual: perfis de teste em `sim/perfis/` e o primeiro, `redonda-466` (redonda AMOLED 466×466, sem placa por
   trás). Todos os passos dos testes passam nele; a página mostra a tela redonda.
-- Custo: +66 KB de flash (as letras `--hd`), +48 bytes de RAM interna.
+- Custo: +66 KB de flash (as letras `--hd`, que a "Letra pela densidade" tirou das placas de 240), +48 bytes de RAM
+  interna.
 
 ### Menu de ícones
 
