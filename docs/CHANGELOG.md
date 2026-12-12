@@ -9,7 +9,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## 0.24.0 · ainda não lançada · Lembretes do agente, fuso da pessoa, navegação que acompanha o dedo e a tela principal com relógio
+## 0.24.0 · 2026-12-12 · Lembretes do agente, fuso da pessoa, navegação que acompanha o dedo e a tela principal com relógio
 
 O agente passa a marcar lembretes que tocam no Charm, o relógio passa a usar o fuso da pessoa, o menu acompanha o
 dedo, com transições leves entre as telas, e a tela principal pode mostrar o agente menor com a hora, a data e o
