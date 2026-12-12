@@ -67,7 +67,10 @@ O núcleo não supõe um tamanho de tela. `core/screen.c` lê `board()->display`
 - **O agente cresce em passos inteiros** (`ui_avatar_scale` e `ui_draw_avatar` em `ui_kit.c`): o desenho de 116 px
   das telas de 240 é a arte, e o tamanho é o maior número inteiro de pixels por pixel da arte que cabe no espaço livre
   (1 nas telas de 240, 2 na redonda de 466: 232 px). Sem lugar nem para 1, a miniatura (`ui_draw_mini`), como na
-  deitada. Quem quiser o agente menor com informações em volta pede um passo menor ao mesmo par de funções.
+  deitada. A tela principal com relógio (Ajustes › Tela principal) pede o agente menor a `ui_avatar_fit`: o passo
+  inteiro da arte se ela cabe (1 na redonda de 466), senão um lado múltiplo da grade de 16 do agente (64 px nas telas
+  de 240 px), e põe em volta a hora grande, a data, o próximo lembrete, o nome e a legenda (`ui_set_home_info`, em
+  `ui.c`; as decisões em [DECISOES.md](DECISOES.md#a-tela-principal-com-relógio)).
 - **Alvos de toque de pelo menos 7 mm** (`TOUCH_MIN_UM`, `screen_touch_min()`): os ícones do menu, os botões dos apps
   (o alvo cresce para cima e para baixo até 7 mm) e os botões de baixo dos pedidos (o alvo vai até o pé da tela).
 - Cada tela registra os botões que desenhou (`ui_target`, em `ui_kit.h`: o id, o nome e a área); o toque é conferido

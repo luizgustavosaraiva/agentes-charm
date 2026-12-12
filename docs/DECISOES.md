@@ -189,8 +189,41 @@ O menu acompanha o dedo e as telas entram deslizando. Os trade-offs:
 - O que não foi feito: arrastar a tela principal ou os apps (só o menu tem páginas), e animar com a tela da redonda
   inteira (o deslize se limita ao quadro de desenho).
 
+## A tela principal com relógio
+
+A tela principal pode mostrar o agente menor com informações em volta: a hora grande, a data, o próximo lembrete, o
+Wi-Fi e a bateria, e, como sempre, o nome do agente e a linha de estado ("Sem IA", "Te chamo pelo Charm", "Lembrete
+perdido · toque para ver"). As decisões:
+
+- **A pessoa escolhe, e o padrão não muda nada.** Ajustes › Tela principal: "Agente" (o agente grande, como sempre) ou
+  "Com relógio". Fica guardado na flash junto dos outros ajustes (um campo novo no fim do registro `ajustes/v2`: quem
+  atualiza lê o registro antigo, mais curto, e fica com o padrão). Ninguém vê a tela mudar sem ter pedido. Não há
+  gesto escondido para trocar: um toque errado não muda a tela de ninguém.
+- **O agente menor não perde a pixel art.** Com lugar para a arte (116 px), o passo inteiro dela, como o agente grande
+  (`ui_avatar_scale`): a arte de 116 px na redonda de 466 (o grande usa 232). Nas telas onde nem a arte cabe no
+  tamanho pedido (as de 240 px), o agente é desenhado num lado múltiplo de 16, a grade dos acessórios, para cada pixel
+  da arte virar o mesmo número de pixels: 64 px nas quadradas e na de 320×240, 48 px na deitada (`ui_avatar_fit`). O
+  alvo é até ~9 mm de lado (`HOME_SMALL_UM`); o grande tem 13 mm nas telas de 1,54".
+- **A organização sai da forma, como nas outras telas.** Quadrada: a hora no alto, o agente à esquerda com o nome e a
+  legenda ao lado, o cartão do lembrete e os pontos embaixo. Deitada: o agente à esquerda e, à direita, a hora, o
+  nome, a legenda, o lembrete numa linha e os pontos. Redonda: a mesma pilha da quadrada, centrada no círculo, cada
+  faixa conferida pela corda dela (nada nos cantos). A de 320×240 mostra os dois próximos lembretes, em vez de esticar.
+- **O estado vem antes do lembrete.** Uma legenda que não cabe nas linhas dela ("Ouvindo · solte envia · deslize p/
+  baixo cancela", um erro do Wi-Fi) toma o lugar do lembrete enquanto dura; o que ainda assim não couber termina em
+  reticências, nunca por cima de outra coisa. O lembrete perdido aparece na legenda, como na tela de sempre.
+- **Sem hora certa, o motivo.** No lugar da hora: "Sem hora certa · conecte o Wi-Fi" (âmbar) ou "Acertando a hora pela
+  internet…". A hora e a data vêm no fuso que o servidor manda.
+- **Leve.** A tela inteira é desenhada no quadro a cada minuto que vira e a cada 10 s (a bateria, o Wi-Fi), e ao painel
+  vai só o retângulo que mudou; a animação limpa e redesenha só a coluna do agente, menor que a do agente grande. Na
+  memória, ~1,4 KB de PSRAM (o que a tela mostra, duas cópias) e nada de RAM interna além de 16 bytes.
+- **Toques.** Segurar a hora grande abre os Ajustes, como segurar a hora pequena na tela de sempre; o alvo tem pelo
+  menos 7 mm de altura. O resto da tela responde como sempre (tocar no agente traz a última conversa, deslizar troca de
+  agente ou abre o menu). O cartão do lembrete não é um botão: os lembretes se abrem pelo app Lembretes.
+
 ## Testes
 
-O passo `reminders` confere os lembretes (adiar, Ok, sem Wi-Fi, atrasado, desligado, cancelar, o limite de 8 e
+O passo `home-info` liga a tela principal com relógio pelos Ajustes, salva a tela de cada estado (sem e com
+lembrete, texto longo, "Te chamo pelo Charm", lembrete perdido, Sem IA, sem Wi-Fi, bateria fraca, ouvindo e falando),
+confere que o agente continua animado e volta ao agente grande segurando a hora grande. O passo `reminders` confere os lembretes (adiar, Ok, sem Wi-Fi, atrasado, desligado, cancelar, o limite de 8 e
 ninguém parou), `tz` o fuso e `motion` as transições. O passo `quick` confere as respostas rápidas (trocar, escolher, voltar, refazer e enviar, nas três telas). O passo `decisions` do Charm virtual (`bun sim/test.ts --fake --board <placa>`) manda um pedido de cada forma, confere
 a resposta que o Charm envia e salva a tela de cada um, inclusive as miniaturas com todos os acessórios.

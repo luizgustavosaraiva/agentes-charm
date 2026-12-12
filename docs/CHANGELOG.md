@@ -9,15 +9,17 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## 0.24.0 · ainda não lançada · Lembretes do agente, fuso da pessoa e navegação que acompanha o dedo
+## 0.24.0 · ainda não lançada · Lembretes do agente, fuso da pessoa, navegação que acompanha o dedo e a tela principal com relógio
 
-O agente passa a marcar lembretes que tocam no Charm, o relógio passa a usar o fuso da pessoa, e o menu acompanha o
-dedo, com transições leves entre as telas. Nas duas placas de 240×240 todas as telas existentes ficam idênticas às da
-0.23.0, pixel a pixel, menos a página 2 do menu, que ganhou o ícone Lembretes (5.222 pixels).
+O agente passa a marcar lembretes que tocam no Charm, o relógio passa a usar o fuso da pessoa, o menu acompanha o
+dedo, com transições leves entre as telas, e a tela principal pode mostrar o agente menor com a hora, a data e o
+próximo lembrete em volta. Nas duas placas de 240×240 todas as telas existentes ficam idênticas às da 0.23.0, pixel a
+pixel, menos a página 2 do menu, que ganhou o ícone Lembretes (5.222 pixels), e os Ajustes, que ganharam a linha
+"Tela principal".
 
-Na versão inteira, comparada com a 0.23.0, na Waveshare: binário de 1.867.392 bytes (+14,3 KB), RAM interna +80 bytes
-(DIRAM 94.242), PSRAM fixa +4,4 KB (os lembretes guardados, a lista e o fuso) e, só enquanto o dedo arrasta o menu,
-2 × 112,5 KB de PSRAM devolvidos ao soltar.
+Na versão inteira, comparada com a 0.23.0, na Waveshare: binário de 1.871.872 bytes (+18,6 KB), RAM interna +96 bytes
+(DIRAM 94.258), PSRAM fixa +5,7 KB (os lembretes guardados, a lista, o fuso e o que a tela principal com relógio
+mostra) e, só enquanto o dedo arrasta o menu, 2 × 112,5 KB de PSRAM devolvidos ao soltar.
 
 ### Lembretes que o agente marca
 
@@ -63,10 +65,32 @@ Na versão inteira, comparada com a 0.23.0, na Waveshare: binário de 1.867.392 
 - O Charm registra cada transição ("transição de baixo: 4 passos, o primeiro em … µs, … µs no total, … mil pixels").
 - Os trade-offs estão em [DECISOES.md](DECISOES.md#transições).
 
+### A tela principal com relógio
+
+- **Ajustes › Tela principal:** "Agente" (o padrão: o agente grande, como sempre, e o de quem atualiza) ou "Com
+  relógio": o agente menor e, em volta, a hora grande, a data (na barra de status, com o Wi-Fi e a bateria), o próximo
+  lembrete (a hora e o texto, ou "Nenhum marcado"), o nome do agente e a linha de estado de sempre ("Sem IA", "Te chamo
+  pelo Charm", "Lembrete perdido · toque para ver"). Fica guardado na flash.
+- **Pela forma e pelo tamanho:** na quadrada, a hora no alto e o agente à esquerda com o nome e a legenda ao lado; na
+  deitada, o agente à esquerda e tudo o mais à direita; na redonda, tudo dentro do círculo; a de 320×240 mostra os dois
+  próximos lembretes em vez de esticar. A letra continua a da densidade (~2,5 mm no máximo).
+- **O agente menor sem perder a pixel art:** a arte de 116 px na redonda de 466 (o grande usa 232); nas telas de 240
+  px, 64 px (48 na deitada), um múltiplo da grade de 16 do agente, cada pixel da arte com o mesmo número de pixels. A
+  animação continua (camadas, flutuar, pensando), limpando só a coluna do agente.
+- Uma legenda longa (ouvindo, um erro do Wi-Fi) toma o lugar do lembrete enquanto dura; sem hora certa, o lugar da hora
+  diz por quê ("Sem hora certa · conecte o Wi-Fi"). Segurar a hora grande abre os Ajustes (alvo de 7 mm ou mais).
+- **Só o que muda vai ao painel:** a tela principal é desenhada de novo a cada minuto que vira e a cada 10 s, nas duas
+  formas, e ao painel vai só o retângulo que mudou (antes, a tela inteira a cada 10 s). A hora pequena da tela de
+  sempre também passa a virar no minuto certo.
+- Custo, nas duas placas: +3,9 KB de binário (3.904 bytes na Waveshare, 3.952 na muma), +16 bytes de RAM interna e
+  +1.360 bytes de PSRAM fixa (o que a tela mostra, em duas cópias).
+- As decisões estão em [DECISOES.md](DECISOES.md#a-tela-principal-com-relógio).
+
 ### Para testar
 
-- O Charm virtual ganha o perfil `grande-320x240` e os passos `tz`, `reminders` e `motion` (`bun sim/test.ts --fake`).
-  O servidor de teste sabe `reminder` e o fuso, e emula um servidor antigo.
+- O Charm virtual ganha o perfil `grande-320x240` e os passos `tz`, `reminders`, `motion` e `home-info`
+  (`bun sim/test.ts --fake`). O servidor de teste sabe `reminder` e o fuso, emula um servidor antigo e manda a linha
+  de estado (`/_fake/status`).
 
 ---
 

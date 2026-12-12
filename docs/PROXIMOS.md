@@ -36,7 +36,10 @@ testes tocam nos botões pelo nome. Falta:
 - A redonda usa o círculo inteiro só na tela principal; as outras telas ficam no quadrado de dentro.
 - Nas telas de 240, as opções empilhadas dos pedidos (passo de 38 unidades, 4,4 mm) e, na deitada, os botões dos
   pedidos e dos apps ficam abaixo de 7 mm: não há altura para mais sem mudar o desenho de 240, que ficou idêntico.
-- O agente menor com informações em volta (o par `ui_avatar_scale` e `ui_draw_avatar` já aceita um passo menor).
+- ~~O agente menor com informações em volta~~ **feito (0.24.0):** Ajustes › Tela principal › "Com relógio" (veja
+  [DECISOES.md](DECISOES.md#a-tela-principal-com-relógio)). Falta: ver na placa (a OTA é manual), o cuidado com o
+  "burn-in" na redonda AMOLED (a hora e o cartão ficam parados) e, se a pessoa pedir, abrir o lembrete tocando no
+  cartão.
 
 O plano original:
 
