@@ -738,7 +738,8 @@ try {
     await asked("Deslize para a esquerda");
     await swipe(200, 120, 40, 120);
     await asked("Fale por 2 segundos");
-    await api("/api/mic", { wav: pergunta });
+    // O microfone virtual enfileira o que a placa não leu. Não deixe o resto do WAV para a próxima ligação.
+    await api("/api/mic", { wav: pergunta, fromMs: 1400, toMs: 2600 });
     await heardSound("attention", since);
     await asked("Ouviu o som?");
     await tap();
@@ -1148,6 +1149,108 @@ try {
     await until("voltar a conversar", 40000, async () => (await frames()).find((f) => f.at >= since && f.frame.type === "ready"));
     await sleep(600);
   };
+
+  await step("call", async () => {
+    if (!fake) return "só no servidor falso";
+    const enable = async (on: boolean) => {
+      await fetch(`${server}/_fake/call`, { method: "POST", body: JSON.stringify({ on }) });
+      await reconnect();
+    };
+    const frame = (type: string, since: number) =>
+      until(type, 12000, async () => (await frames()).find(f => f.at >= since && f.frame.type === type));
+    const capture = async (name: string) => {
+      await shot(name);
+      const mm = profile.widthUm / (1000 * profile.w);
+      const areas = (await targets()).map(t => ({
+        ...t, widthMm: +(t.w * mm).toFixed(2), heightMm: +(t.h * mm).toFixed(2),
+      }));
+      writeFileSync(join(out, `${name}.json`), JSON.stringify(areas, null, 2));
+      // O alvo precisa caber inteiro, inclusive o último pixel. Não contar o relógio da tela principal.
+      const buttons = name === "ligacao-0-inicio" ? areas.filter(t => t.label === "Ligar") : areas;
+      for (const t of buttons) {
+        if (Math.min(t.w, t.h) < Math.ceil(7 / mm))
+          throw new Error(`${name}: ${t.label} mede ${t.widthMm} × ${t.heightMm} mm`);
+        if (t.x < 0 || t.y < 0 || t.x + t.w > profile.w || t.y + t.h > profile.h)
+          throw new Error(`${name}: ${t.label} sai da tela`);
+        const other = buttons.find(b => b !== t && b.x < t.x + t.w && t.x < b.x + b.w &&
+          b.y < t.y + t.h && t.y < b.y + b.h);
+        if (other) throw new Error(`${name}: ${t.label} sobrepõe ${other.label}`);
+      }
+    };
+    await enable(true);
+    try {
+      const agent = await choose(agentName);
+      await capture("ligacao-0-inicio");
+      const since = Date.now();
+      await tapOn("Ligar");
+      if ((await frame("call.start", since)).frame.agentId !== agent.id) throw new Error("agente errado");
+      await capture("ligacao-1-chamando");
+      await frame("call.ready", since);
+      await sleep(900);
+      if ((await frames()).some(f => f.at >= since && f.frame.type === "talk.start"))
+        throw new Error("a ligação começou a enviar áudio antes da primeira fala");
+      await capture("ligacao-2-ouvindo");
+      const partial = Date.now();
+      await api("/api/mic", { wav: pergunta, fromMs: 1400, toMs: 1580 });
+      await frame("talk.start", partial);
+      await tapOn("Mudo");
+      await frame("talk.cancel", partial);
+      await shot("ligacao-3-mudo");
+      await tapOn("Abrir microfone");
+      await tapOn("Mais");
+      await capture("ligacao-4-mais");
+      await tapOn("Voltar à ligação");
+      const speak = async () => {
+        const t = Date.now();
+        // O "Oi" inicial é seguido por 916 ms de silêncio: use só a pergunta, um turno por vez.
+        await api("/api/mic", { wav: pergunta, fromMs: 1200 });
+        const start = (await frame("talk.start", t)).frame;
+        if (!start.call || start.format !== "opus") throw new Error("fala fora da ligação ou sem Opus");
+        await frame("talk.end", t);
+        await frame("heard", t);
+        const reply = await frame("reply", t);
+        if (reply.frame.audio !== -1) throw new Error("a resposta não veio em fluxo");
+        return reply;
+      };
+      const first = await speak();
+      await sleep(1250);
+      await shot("ligacao-5-falando");
+      await frame("reply.end", first.at);
+      await sleep(1200);
+      const second = await speak();
+      await noteSince(second.at, "fala: primeiro áudio");
+      const speakerBytes = async () => ((await api("/api/state")) as { speaker: { bytes: number } }).speaker.bytes;
+      if (profile.plus) await pressBoot(120);
+      else await swipe(120, 50, 120, 50, 60);
+      await frame("talk.interrupt", second.at);
+      await frame("reply.end", second.at);
+      await sleep(250);
+      const stopped = await speakerBytes();
+      await sleep(300);
+      if (await speakerBytes() !== stopped) throw new Error("a resposta continuou tocando após interromper");
+      await shot("ligacao-6-interrompida");
+      await tapOn("Desligar");
+      await frame("call.end", since);
+      await shot("ligacao-7-fim");
+      const { calls } = await (await fetch(`${server}/_fake/state`)).json() as { calls: { type: string; talkBytes?: number }[] };
+      if (calls.filter(c => c.type === "turn" && Number(c.talkBytes) > 0).length !== 2)
+        throw new Error(`esperava dois turnos com áudio: ${JSON.stringify(calls)}`);
+      await sleep(2500);
+      const again = Date.now();
+      await pressBoot(120);
+      await sleep(160);
+      await pressBoot(120);
+      await frame("call.ready", again);
+      await sleep(500);
+      await fetch(`${server}/_fake/call-end`, { method: "POST", body: JSON.stringify({ text: "Até logo!" }) });
+      await frame("call.end", again);
+      await until("voltar à tela principal", 5000, async () => (await targets()).find(t => t.label === "Ligar"));
+    } finally {
+      await enable(false);
+    }
+    if ((await targets()).some(t => t.label === "Ligar")) throw new Error("Ligar em servidor antigo");
+    return `dois turnos Opus por VAD, reabertura, mudo, interrupção por ${profile.plus ? "BOOT" : "toque"}, desligar e servidor antigo`;
+  });
 
   await step("tz", async () => {
     // O fuso do workspace vem no `ready` (o nome e a regra POSIX); sem ele (um servidor antigo), o de Brasília.

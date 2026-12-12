@@ -65,6 +65,11 @@ int screen_um_units(int um) { return us(screen_um_px(um)); }
 
 int screen_touch_min(void) { return screen_um_units(TOUCH_MIN_UM); }
 
+int screen_touch_min_ceil(void) {
+  int px = (TOUCH_MIN_UM * now.w + width_um - 1) / width_um;
+  return (px * 256 + now.unit_q8 - 1) / now.unit_q8;
+}
+
 void screen_circle(int *cx, int *cy, int *r) {
   *cx = us(now.w / 2 - now.frame.x);
   *cy = us(now.h / 2 - now.frame.y);

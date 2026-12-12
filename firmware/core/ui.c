@@ -478,14 +478,16 @@ static bool call_button_place(const home_plan_t *p, int *cx, int *cy, int *d) {
   } else if (WIDE) {
     *d = 30, *cx = UW - 6 - *d / 2, *cy = UH - 6 - *d / 2;
   } else {
-    *d = 36;
+    *d = screen()->round ? 28 : 36;
     int l, r, right = p->ax + p->as;
     *cy = p->ay + p->as - *d / 2;
     screen_band(*cy - *d / 2, *cy + *d / 2, 4, &l, &r);
+    if (r > UW) r = UW;
     *cx = right + (r - right) / 2;
     if (*cx > r - *d / 2) *cx = r - *d / 2;
     if (*cx - *d / 2 < right + 2) return false;  // sem lugar ao lado do corpo
   }
+  if (*cx + *d / 2 > UW) *cx = UW - *d / 2;
   return true;
 }
 
@@ -493,10 +495,7 @@ static void draw_call_button(uint16_t *fb, const home_plan_t *p, bool target) {
   int cx, cy, d;
   if (!call_button_place(p, &cx, &cy, &d)) return;
   ui_draw_phone_button(fb, cx, cy, d);
-  if (!target) return;
-  int top, h, w = d > screen_touch_min() ? d : screen_touch_min();
-  ui_touch_band(cy - d / 2, d, (screen_touch_min() - d) / 2, &top, &h);
-  ui_target(HOME_CALL_TARGET, "Ligar", cx - w / 2, top, w, h);
+  if (target) ui_call_target(HOME_CALL_TARGET, "Ligar", cx, cy, d);
 }
 
 bool ui_home_call_at(int x, int y) { return home_call && ui_target_at(x, y) == HOME_CALL_TARGET; }

@@ -2,7 +2,8 @@
 // pulsando em volta e o botão vermelho), a ligação (o agente pequeno no canto com o nome na cor dele, a legenda do
 // que ele fala rolando no meio, a fala da pessoa num balão à direita e os três botões redondos embaixo: mudo,
 // desligar e "…"), as opções do "…" e a de encerrada. O fundo é um degradê vertical suave na cor do agente, uma cor
-// por linha. A organização sai da forma da tela, como as outras (veja "A ligação" em DECISOES.md).
+// por linha. A organização sai da forma da tela, como as outras (veja "A ligação" em DECISOES.md). Os botões têm um
+// alvo de pelo menos 7 mm: na deitada, os três ficam lado a lado na metade de baixo; o "…" usa um 2×2.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -58,3 +59,7 @@ ui_more_hit_t ui_call_more_hit(int x, int y);
 
 // O botão redondo "Ligar" da tela principal, com o telefone (o desenho é de ui.c, que o põe onde a forma deixa).
 void ui_draw_phone_button(uint16_t *fb, int cx, int cy, int d);
+
+// O alvo de um botão desenhado em (cx, cy) com `d` unidades: um quadrado de pelo menos 7 mm, centrado no desenho e
+// inteiro na área útil (no quadro; na redonda, dentro do círculo). Usado pelos botões da ligação e pelo "Ligar".
+void ui_call_target(int id, const char *label, int cx, int cy, int d);

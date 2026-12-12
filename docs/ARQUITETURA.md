@@ -4,6 +4,17 @@ O Charm é **um núcleo e várias portas**. O núcleo é o aparelho: telas, gest
 pareamento, atualização. A porta é o que muda de um aparelho para outro: o driver da tela, o codec de áudio, o rádio,
 a memória flash. O mesmo núcleo roda nas placas ESP32-S3 e no Charm virtual do computador (`sim/`).
 
+## Protocolo da ligação
+
+1. `hello` leva `stream:true` e `call` em `features`. Só com `call` em `ready.features` o Charm oferece ligar.
+2. `call.start {agentId}` recebe `call.ready {agentId}` ou `call.end {agentId, by, text}` com o motivo.
+3. Cada `talk.start {call:true, format:"opus"}` abre uma fala. Cada mensagem binária leva um pacote de 40 ms.
+   Sem `opus` em `ready.listen`, o formato é omitido e os blocos são PCM16 mono a 16 kHz. `talk.end` entrega
+   a fala; `talk.cancel` descarta. A transcrição chega em `heard`; `reply` com `audio:-1` inicia a voz em fluxo,
+   encerrada por `reply.end`. A resposta sem áudio também reabre o microfone.
+4. `talk.interrupt` corta a resposta, sem desligar. `call.end {reason}` desliga localmente. Recebido do servidor,
+   `call.end` deixa a despedida terminar. Queda de conexão encerra a ligação sem religar automaticamente.
+
 ```
 firmware/
   core/            o Charm em si, em C puro: nenhum include do ESP-IDF, do FreeRTOS ou de uma placa

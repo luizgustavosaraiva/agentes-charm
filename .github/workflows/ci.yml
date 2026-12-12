@@ -39,6 +39,10 @@ jobs:
         run: firmware/tools/check_core.sh
       - name: Compilar o simulador
         run: sim/build.sh
+      - name: Limiares da fala na ligação
+        run: |
+          cc -Ifirmware/core -Ifirmware/ports/include sim/vad-test.c firmware/core/vad.c -lm -o firmware/build/sim/vad-test
+          firmware/build/sim/vad-test
       - name: Testes de cada placa e de cada perfil de teste (sim/perfis)
         run: |
           for b in $(ls firmware/boards) $(ls sim/perfis | sed 's/\.h$//'); do

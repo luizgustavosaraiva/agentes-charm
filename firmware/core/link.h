@@ -152,7 +152,7 @@ void link_interrupt(void);
 // completa um pacote de 40 ms (ou em PCM, num servidor sem Opus), e termina com talk.end (`send`) ou talk.cancel.
 // Uma fala por vez; chamadas da mesma tarefa, que precisa de pilha grande para o Opus (TALK_STREAM_STACK).
 #define TALK_STREAM_STACK (48 * 1024)
-bool link_stream_begin(const char *app);
+bool link_stream_begin(void);
 bool link_stream_write(const int16_t *pcm, size_t frames);
 bool link_stream_end(bool send);
 

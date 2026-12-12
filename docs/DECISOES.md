@@ -220,6 +220,14 @@ perdido · toque para ver"). As decisões:
   menos 7 mm de altura. O resto da tela responde como sempre (tocar no agente traz a última conversa, deslizar troca de
   agente ou abre o menu). O cartão do lembrete não é um botão: os lembretes se abrem pelo app Lembretes.
 
+## A ligação
+
+A conversa continua na DM do agente escolhido, por turnos, com os mesmos serviços de transcrição e voz.
+Não é uma conexão permanente com outro modelo. O botão de ligar depende do anúncio do servidor, e o
+cancelamento de eco é opcional: a conversa por turnos não depende da qualidade da referência elétrica.
+Os buffers de captura e reprodução são separados para permitir leituras durante a reprodução. O histórico
+de áudio, as medidas de eco e o texto da ligação ficam na PSRAM. O AEC só é criado ao atender com a opção ligada.
+
 ## Testes
 
 O passo `home-info` liga a tela principal com relógio pelos Ajustes, salva a tela de cada estado (sem e com

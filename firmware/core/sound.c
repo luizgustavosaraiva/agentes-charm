@@ -139,6 +139,8 @@ static void play_streamed(int16_t *buf) {
   while (!play_stop) {
     os_take(st->lock, OS_FOREVER);
     size_t avail = st->frames;
+    // Só o tocador acessa o fluxo: a tela pode consultar o progresso enquanto ele libera a última referência.
+    play_frames = st->done || avail > st->est_frames ? avail : st->est_frames;
     size_t n = avail > play_at ? avail - play_at : 0;
     if (n > CHUNK_FRAMES) n = CHUNK_FRAMES;
     memcpy(buf, st->pcm + play_at, n * sizeof(int16_t));
@@ -280,10 +282,7 @@ void audio_wait_cue(void) {
 
 float audio_play_progress(void) {
   if (play_cue) return 0.0f;
-  audio_stream_t *st = play_stream;
-  if (st) {  // enquanto chega, o tamanho estimado pelo servidor; depois, o real
-    size_t total = st->done || st->frames > st->est_frames ? st->frames : st->est_frames;
-    return total ? (float)play_at / total : 0.0f;
-  }
-  return play_frames ? (float)play_at / play_frames : 1.0f;
+  size_t total = play_frames;
+  if (!total) return play_stream ? 0.0f : 1.0f;
+  return (float)play_at / total;
 }

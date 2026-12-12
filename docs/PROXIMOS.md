@@ -3,6 +3,11 @@
 O que está planejado para o Charm, na ordem em que deve vir. Cada item ganha o seu lugar no [CHANGELOG](CHANGELOG.md)
 quando chega; o que já chegou diz o que ainda falta.
 
+**Validação em aparelho da ligação (0.25.0):** conversar em ambiente silencioso e com ruído
+nas duas placas, ouvir o início das palavras, testar mudo e interrupção e medir a RAM interna mínima no log.
+Com a opção experimental, comparar níveis antes/depois do AEC, atraso da referência e custo por bloco em
+diferentes volumes. Confirmar que a voz do agente não abre um novo turno sozinha.
+
 ## 1. Animação do agente
 
 **Feito (0.23.0 no [CHANGELOG](CHANGELOG.md)):** o agente da tela principal em camadas (sombra, corpo, acessório e

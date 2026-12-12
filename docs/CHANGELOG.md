@@ -9,6 +9,18 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.25.0 · 2026-12-12 · Ligação com o agente sem segurar o botão
+
+- Toque em **Ligar** ou dê dois toques curtos em BOOT. Quando o agente atender, fale sem segurar:
+  o Charm envia a fala em fluxo, detecta a pausa e volta a ouvir depois da resposta.
+- O balão mostra a transcrição e a legenda acompanha a resposta. Toque fora dos controles ou aperte BOOT para
+  interromper. Há controles para silenciar o microfone, ajustar o volume e desligar. Segurar BOOT por 1,5 s desliga.
+- **Ajustes › Interromper falando** é experimental e vem desligado. Se o cancelamento de eco não puder iniciar,
+  o Charm avisa e mantém a interrupção por toque ou BOOT.
+- Só aparece quando o servidor anuncia `call`. Continua sendo possível segurar BOOT para enviar uma fala avulsa.
+- A ligação termina se a conexão cair, ao tocar um alarme ou lembrete, ou após 45 segundos sem conversa.
+  As chamadas não reabrem sozinhas.
+
 ## 0.24.0 · 2026-12-12 · Lembretes do agente, fuso da pessoa, navegação que acompanha o dedo e a tela principal com relógio
 
 O agente passa a marcar lembretes que tocam no Charm, o relógio passa a usar o fuso da pessoa, o menu acompanha o

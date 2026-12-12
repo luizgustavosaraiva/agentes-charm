@@ -2568,8 +2568,15 @@ static void tz_online(void) {
   }
 }
 
-// O alarme e o fim do temporizador. Chamado da tela principal e de toda tela que espera (input_wait). true: tocou (a
-// tela de quem chamou precisa ser desenhada de novo).
+// A tela do alarme assume os botões e o áudio. Nunca deixe um microfone aberto atrás dela.
+static void before_ringing(void) {
+  if (!call_on) return;
+  audio_stop();
+  call_audio_close();
+  link_call_end("alarm");
+}
+
+// O alarme e o fim do temporizador. true: tocou e a tela de quem chamou precisa ser desenhada de novo.
 static bool clocks_tick(void) {
   static bool busy;
   static int64_t checked;
@@ -2578,6 +2585,7 @@ static bool clocks_tick(void) {
   busy = true;
   bool rang = false;
   if (countdown_fired(now_ms())) {
+    before_ringing();
     char set[16];
     format_duration(countdown.set_s * 1000LL, false, set, sizeof set);
     ring(ICON_TIMER, "Temporizador", set);
@@ -2587,6 +2595,7 @@ static bool clocks_tick(void) {
   struct tm tm;
   localtime_r(&now, &tm);
   if (tm.tm_year + 1900 >= 2025 && alarm_due(settings.alarm_on, settings.alarm_hour, settings.alarm_minute, &tm)) {
+    before_ringing();
     char at[8];
     snprintf(at, sizeof at, "%02d:%02d", settings.alarm_hour, settings.alarm_minute);
     ring(ICON_CLOCK, "Alarme", at);
@@ -2606,6 +2615,7 @@ static bool clocks_tick(void) {
   }
   int due = wall ? reminders_due(wall) : -1;
   if (due >= 0) {
+    before_ringing();
     reminder_screen(reminders_at(due)->id, true);
     rang = true;
   }
@@ -3210,6 +3220,7 @@ static void launcher(void) {
 // interromper é tocar na tela ou apertar o BOOT. Com "Interromper falando" (Ajustes) e o eco cancelado, falar por
 // cima também interrompe. Começa pelo botão "Ligar" da tela principal ou por dois toques no BOOT.
 #define CALL_ANSWER_MS 10000    // o servidor atende em até isto
+#define CALL_REPLY_MS 120000   // uma resposta perdida não deixa o aparelho preso em "Pensando"
 #define CALL_IDLE_MS 45000      // sem ninguém falar, desliga sozinha...
 #define CALL_IDLE_WARN_MS 10000 // ...avisando nos últimos 10 s
 #define CALL_REOPEN_MS 300      // o microfone reabre depois de o agente terminar
@@ -3217,7 +3228,7 @@ static void launcher(void) {
 #define CALL_HANGUP_HOLD_MS 1500  // BOOT segurado desliga (o caminho das placas sem PWR)
 #define CALL_SAID 2048
 
-static struct {
+BIG_STATIC static struct {
   call_ui_state_t state;
   bool muted, more, echo, drop_replies;
   bool end_pending;  // o agente encerrou durante a fala: acaba quando ela terminar
@@ -3257,7 +3268,7 @@ static const char *call_line(bool *warn, char *buf, size_t size) {
       }
       if (call.muted) {
         *warn = true;
-        return has_touch ? "Microfone fechado · toque nele" : "Microfone fechado · PLUS abre";
+        return has_touch ? "Mudo · toque no mic" : "Mudo · PLUS abre";
       }
       return "Ouvindo";
     }
@@ -3265,7 +3276,7 @@ static const char *call_line(bool *warn, char *buf, size_t size) {
     case CALL_UI_THINKING: return "Pensando…";
     case CALL_UI_SPEAKING:
       if (call.echo && !call.muted) return "Falando · fale para interromper";
-      return has_touch ? "Falando · toque para interromper" : "Falando · BOOT interrompe";
+      return has_touch ? "Toque para interromper" : "Falando · BOOT interrompe";
     default: return "";
   }
 }
@@ -3377,10 +3388,10 @@ static void call_mic(void) {
 
 // Interromper o agente (toque, BOOT ou a voz por cima): o som para aqui na hora, o servidor para a fala e esvazia o
 // que ia dizer, e o microfone abre.
-static void call_interrupt(const char *how) {
+static void call_interrupt(const char *how, bool by_voice) {
   bool speaking = audio_speaking();
   audio_stop();
-  link_interrupt();
+  if (!by_voice) link_interrupt();
   call.drop_replies = true;  // o que ainda chegar dessa resposta não toca
   call.said_bytes = call.said_len;
   call.state = CALL_UI_LISTEN;
@@ -3406,7 +3417,7 @@ static bool call_link(link_event_t *e) {
   bool ours = strcmp(e->agent, call.agent.id) == 0;
   switch (e->type) {
     case LINK_CALL_READY:
-      if (call.state != CALL_UI_CALLING) return true;
+      if (!ours || call.state != CALL_UI_CALLING) return true;
       {
         char why[120];
         if (!call_audio_open(settings.barge, why, sizeof why)) {
@@ -3424,6 +3435,7 @@ static bool call_link(link_event_t *e) {
       call.state = CALL_UI_LISTEN;
       return true;
     case LINK_CALL_END:
+      if (e->agent[0] && !ours) return true;
       strlcpy(call.end_text, e->text[0] ? e->text : e->live ? "O agente encerrou a ligação" : "O servidor encerrou a ligação",
               sizeof call.end_text);
       call.end_warn = !e->live && call.state == CALL_UI_CALLING;
@@ -3461,7 +3473,12 @@ static bool call_link(link_event_t *e) {
         call.last_voice = now_ms();
         return true;
       }
-      strlcpy(call.said, e->reply.text ? e->reply.text : "", sizeof call.said);
+      const char *text = e->reply.text ? e->reply.text : "";
+      if (strlcpy(call.said, text, sizeof call.said) >= sizeof call.said) {
+        size_t end = sizeof call.said - 1;
+        while (end && ((unsigned char)text[end] & 0xc0) == 0x80) end--;
+        call.said[end] = 0;
+      }
       call.said_len = (int)strlen(call.said);
       call.said_bytes = 0;
       if (e->reply.stream) {
@@ -3481,6 +3498,10 @@ static bool call_link(link_event_t *e) {
       return true;
     case LINK_ERROR:
       call_say(e->text[0] ? e->text : "Erro no servidor", true, 4000);
+      if (call.state == CALL_UI_THINKING) {
+        call.state = CALL_UI_LISTEN;
+        call.last_voice = now_ms();
+      }
       return true;
     case LINK_FIND:
       strlcpy(call.end_text, "Alguém está procurando este Charm", sizeof call.end_text);
@@ -3502,7 +3523,7 @@ static bool call_link(link_event_t *e) {
 static void call_voice(call_ev_t ev) {
   switch (ev) {
     case CALL_EV_BARGE:
-      call_interrupt("falou por cima");
+      call_interrupt("falou por cima", true);
       call.state = CALL_UI_HEARING;
       break;
     case CALL_EV_SPEECH:
@@ -3512,6 +3533,7 @@ static void call_voice(call_ev_t ev) {
     case CALL_EV_SENT:
     case CALL_EV_LONG:
       call.state = CALL_UI_THINKING;
+      call.last_voice = now_ms();
       call.drop_replies = false;
       call.heard[0] = 0;
       call.said[0] = 0, call.said_len = call.said_bytes = 0;
@@ -3562,6 +3584,9 @@ static void call_screen(void) {
   while (live) {
     int64_t now = now_ms();
     last_activity = now;  // a tela fica acesa na ligação
+    // O fim da fala precede a transcrição, mesmo quando os dois já chegaram neste quadro.
+    call_ev_t ev;
+    while (call_audio_event(&ev)) call_voice(ev);
     link_event_t le;
     while (live && link_wait(&le, 0)) {
       live = call_link(&le);
@@ -3571,8 +3596,13 @@ static void call_screen(void) {
       } else link_event_free(&le);
     }
     if (!live) break;
-    call_ev_t ev;
-    while (call_audio_event(&ev)) call_voice(ev);
+    if (call.end_pending && !audio_speaking()) break;
+    if (call.state == CALL_UI_THINKING && now - call.last_voice >= CALL_REPLY_MS) {
+      strlcpy(call.end_text, "Sem resposta por 2 min · confira a conversa no app", sizeof call.end_text);
+      call.end_warn = true;
+      hangup_why = "timeout";
+      break;
+    }
     // Os tempos: o servidor não atendeu; o agente terminou de falar (o microfone reabre); ninguém fala.
     if (call.state == CALL_UI_CALLING && now - call.started > CALL_ANSWER_MS) {
       strlcpy(call.end_text, "O agentes.chat não atendeu · tente de novo", sizeof call.end_text);
@@ -3583,10 +3613,13 @@ static void call_screen(void) {
     if (call.state == CALL_UI_SPEAKING) {
       if (audio_speaking()) {
         call.said_bytes = (int)(audio_play_progress() * call.said_len);
+        // O progresso conta bytes, mas a legenda só pode avançar por caracteres inteiros.
+        if (call.said_bytes > call.said_len) call.said_bytes = call.said_len;
+        while (call.said_bytes > 0 && ((unsigned char)call.said[call.said_bytes] & 0xc0) == 0x80)
+          call.said_bytes--;
       } else if (!call.spoke_end) {
         call.spoke_end = now;
         call.said_bytes = call.said_len;
-        if (call.end_pending) break;
       } else if (now - call.spoke_end >= CALL_REOPEN_MS) {
         call.state = CALL_UI_LISTEN;
         call.last_voice = now;
@@ -3597,7 +3630,11 @@ static void call_screen(void) {
       hangup_why = "idle";
       break;
     }
-    if (clocks_tick()) call_draw(true);  // um lembrete tocou por cima: a ligação volta
+    if (clocks_tick()) {
+      hangup_why = "alarm";
+      strlcpy(call.end_text, "Desliguei para tocar o aviso", sizeof call.end_text);
+      break;
+    }
     call_mic();
     // Os botões: PWR desliga; PLUS fecha e abre o microfone; BOOT interrompe, termina a fala, ou desliga segurado.
     button_event_t b;
@@ -3617,7 +3654,7 @@ static void call_screen(void) {
         if (b.pressed) boot_down = now;
         else if (boot_down >= 0) {
           boot_down = -1;
-          if (call.state == CALL_UI_SPEAKING || call.state == CALL_UI_THINKING) call_interrupt("BOOT");
+          if (call.state == CALL_UI_SPEAKING || call.state == CALL_UI_THINKING) call_interrupt("BOOT", false);
           else if (call.state == CALL_UI_HEARING) call_audio_send_now();
           else if (call.muted) call_toggle_mute();
         }
@@ -3649,7 +3686,7 @@ static void call_screen(void) {
           case CALL_HIT_MUTE: if (call.state != CALL_UI_CALLING) call_toggle_mute(); break;
           case CALL_HIT_MORE: if (call.state != CALL_UI_CALLING) call.more = true; break;
           default:
-            if (call.state == CALL_UI_SPEAKING || call.state == CALL_UI_THINKING) call_interrupt("toque");
+            if (call.state == CALL_UI_SPEAKING || call.state == CALL_UI_THINKING) call_interrupt("toque", false);
             else if (call.state == CALL_UI_HEARING) call_audio_send_now();
         }
       }
@@ -3665,9 +3702,9 @@ static void call_screen(void) {
     os_delay_ms(10);
   }
   // Fim: o servidor sabe (se foi daqui), a voz fecha e a tela diz por quê.
-  link_call_end(hangup_why);
+  audio_stop();
   call_audio_close();
-  if (audio_speaking() && strcmp(hangup_why, "hangup") == 0) audio_stop();
+  link_call_end(hangup_why);
   int secs = call.ready_at ? (int)((now_ms() - call.ready_at) / 1000) : 0;
   LOGI(TAG, "ligação encerrada (%s) depois de %d s: %s", hangup_why, secs, call.end_text);
   call.state = CALL_UI_ENDED;

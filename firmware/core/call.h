@@ -19,7 +19,7 @@ typedef enum {
   CALL_EV_SENT,    // terminou (o silêncio, ou o BOOT): talk.end foi enviado
   CALL_EV_LONG,    // chegou ao teto de uma fala (30 s): enviada até ali
   CALL_EV_NOISE,   // era curto demais para ser fala: cancelado, nada vai ao agente
-  CALL_EV_BARGE,   // falou por cima do agente: quem chama para o som e avisa o servidor; a fala segue como um turno
+  CALL_EV_BARGE,   // servidor já avisado: quem chama para o som; a fala segue como um turno
   CALL_EV_FAILED,  // a fala não foi (a conexão caiu)
 } call_ev_t;
 

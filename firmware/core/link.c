@@ -95,11 +95,13 @@ static void post_from(link_event_type_t type, const cJSON *o, const char *text) 
 
 static void post(link_event_type_t type, const char *text) { post_from(type, NULL, text); }
 
-static void send_json(cJSON *obj) {
+static bool send_json(cJSON *obj) {
   char *s = cJSON_PrintUnformatted(obj);
-  if (s) ws_send_text(s, strlen(s), 5000);
+  size_t len = s ? strlen(s) : 0;
+  bool ok = len && ws_send_text(s, len, 5000) == (int)len;
   free(s);
   cJSON_Delete(obj);
+  return ok;
 }
 
 static void copy(const cJSON *o, const char *key, char *out, size_t size) {
@@ -853,8 +855,9 @@ bool link_call_start(void) {
   cJSON_AddStringToObject(o, "agentId", agents[selected].id);
   os_give(lock);
   in_call = true;
-  send_json(o);
-  return true;
+  if (send_json(o)) return true;
+  in_call = false;
+  return false;
 }
 
 void link_call_end(const char *why) {
@@ -896,24 +899,29 @@ static bool stream_send_frame(void) {
   return true;
 }
 
-bool link_stream_begin(const char *app) {
-  if (!online || stream.open) return false;
+bool link_stream_begin(void) {
+  if (!online || !in_call || stream.open) return false;
   os_take(send_lock, OS_FOREVER);
+  if (!online || !in_call) {
+    os_give(send_lock);
+    return false;
+  }
   memset(&stream, 0, sizeof stream);
   stream.open = stream.ok = true;
   stream.opus = server_opus && talk_encoder_ready();
   stream.t0 = os_us();
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "talk.start");
-  if (app) cJSON_AddStringToObject(o, "app", app);
-  if (in_call) cJSON_AddBoolToObject(o, "call", true);
+  cJSON_AddBoolToObject(o, "call", true);
   if (stream.opus) cJSON_AddStringToObject(o, "format", "opus");
-  send_json(o);
-  return true;
+  if (send_json(o)) return true;
+  stream.open = false;
+  os_give(send_lock);
+  return false;
 }
 
 bool link_stream_write(const int16_t *pcm, size_t frames) {
-  if (!stream.open || !stream.ok) return false;
+  if (!stream.open || !stream.ok || !in_call) return false;
   stream.frames += frames;
   if (!stream.opus) {  // um servidor sem Opus: o PCM como chega
     if (ws_send_bin((const uint8_t *)pcm, frames * 2, 5000) < 0) stream.ok = false;
@@ -938,10 +946,10 @@ bool link_stream_end(bool send) {
     memset(stream_frame + stream.have, 0, (TALK_FRAME - stream.have) * 2);
     stream.ok = stream_send_frame();
   }
-  bool ok = send && stream.ok;
+  bool ok = send && stream.ok && in_call;
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", ok ? "talk.end" : "talk.cancel");
-  send_json(o);
+  if (!send_json(o)) ok = false;
   stream.open = false;
   os_give(send_lock);
   int64_t audio_ms = (int64_t)stream.frames * 1000 / AUDIO_RATE;

@@ -17,6 +17,7 @@ typedef struct {
   uint16_t timer_s;     // o último tempo do Temporizador
   uint8_t home_info;    // a tela principal com o agente menor e a hora, a data e o próximo lembrete em volta; 0 (o
                         // padrão, e o de quem atualiza): o agente grande, como sempre
+  uint8_t reserved;     // preenchimento final da v0.24: não interpretar como consentimento para abrir o microfone
   uint8_t barge;        // na ligação, falar por cima do agente o interrompe (o cancelamento de eco); 0, o padrão:
                         // o microfone fecha enquanto o agente fala, e interromper é pelo toque ou pelo BOOT
 } settings_t;

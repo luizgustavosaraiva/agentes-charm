@@ -2,6 +2,18 @@
 
 Regra: **o agentes.chat processa tudo; o Charm só grava, mostra e toca.**
 
+## Ligação (0.25.0)
+
+O Charm decide onde cortar a fala, não o que foi dito. `core/vad.c` mede a energia a cada 20 ms, aprende o
+ruído nos primeiros 200 ms e pede 60 ms seguidos acima do limiar para abrir um turno. `core/call.c` guarda
+até 300 ms anteriores à detecção para não cortar a primeira sílaba. Fecha depois de 700 ms de silêncio, descarta
+sons com menos de 240 ms de voz e limita cada fala a 30 s. Silenciar durante a fala cancela o turno em curso.
+
+Por padrão o microfone fecha enquanto o agente pensa ou fala. Depois de tocar o último áudio, espera 300 ms e
+descarta os primeiros 100 ms da leitura para não reenviar o fim da resposta. O modo experimental usa só o AEC
+do esp-sr e um limiar mais exigente (100 ms, 14 dB acima do fundo). A referência é o canal direito do ES8311
+na muma e MIC3 do ES7210 em TDM na Waveshare. O simulador não reproduz o acoplamento acústico da placa.
+
 ## O que cada lado faz
 
 | Etapa | Onde | Como |

@@ -62,6 +62,8 @@ int screen_um_units(int um);
 // partem disto.
 #define TOUCH_MIN_UM 7000
 int screen_touch_min(void);
+// Arredonda para cima nos dois passos: pixels físicos e unidades do desenho.
+int screen_touch_min_ceil(void);
 
 // O círculo da tela redonda em unidades do quadro: o centro e o raio (nas outras, o círculo inscrito no painel).
 void screen_circle(int *cx, int *cy, int *r);

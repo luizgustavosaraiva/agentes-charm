@@ -33,7 +33,8 @@ static echo_t *echo;
 // O que a tarefa usa, na PSRAM (só a CPU lê e escreve).
 BIG_STATIC static int16_t mic20[VAD_FRAME], ref20[VAD_FRAME];
 BIG_STATIC static int16_t preroll[PREROLL_FRAMES][VAD_FRAME];
-BIG_STATIC static int16_t echo_mic[ECHO_MAX_BLOCK], echo_ref[ECHO_MAX_BLOCK], echo_out[ECHO_MAX_BLOCK];
+BIG_STATIC static int16_t echo_mic[ECHO_MAX_BLOCK + VAD_FRAME], echo_ref[ECHO_MAX_BLOCK + VAD_FRAME];
+BIG_STATIC static int16_t echo_out[ECHO_MAX_BLOCK];
 BIG_STATIC static int16_t clean[ECHO_MAX_BLOCK + VAD_FRAME];
 static int echo_fill, clean_fill, preroll_n, preroll_at;
 static vad_t vad;
@@ -42,7 +43,7 @@ static vad_t vad;
 static float gain, voice_rms;
 
 // As medidas do eco (só com ele): níveis somados enquanto a referência tem som, o tempo do AEC e os envelopes.
-static struct {
+BIG_STATIC static struct {
   double mic, out, ref;  // potência somada (linear)
   int blocks;  // com o alto-falante tocando
   int all;     // todos os blocos da janela
@@ -76,8 +77,11 @@ static void end_turn(bool send, call_ev_t ev) {
 }
 
 static void begin_turn(bool barge) {
-  if (barge) post(CALL_EV_BARGE);
-  if (!link_stream_begin(NULL)) {
+  if (barge) {
+    link_interrupt();  // antes do talk.start, nunca depois de já abrir o próximo turno
+    post(CALL_EV_BARGE);
+  }
+  if (!link_stream_begin()) {
     post(CALL_EV_FAILED);
     vad_rearm(&vad);
     return;
@@ -89,7 +93,11 @@ static void begin_turn(bool barge) {
   for (int i = 0; i < preroll_n; i++) {
     int16_t *f = preroll[(first + i) % PREROLL_FRAMES];
     agc_frame(f, vad.floor_db);
-    link_stream_write(f, VAD_FRAME);
+    if (!link_stream_write(f, VAD_FRAME)) {
+      vad_rearm(&vad);
+      end_turn(false, CALL_EV_FAILED);
+      return;
+    }
   }
   preroll_n = preroll_at = 0;
   post(CALL_EV_SPEECH);
@@ -223,6 +231,7 @@ static void voice_task(void *arg) {
     }
     was = mic;
     audio_read_ref(mic20, echo ? ref20 : NULL, VAD_FRAME);
+    if (quit || mic_mode == CALL_MIC_OFF) continue;
     if (skip > 0) {
       skip--;
       continue;
@@ -253,9 +262,11 @@ static void memory_log(const char *when) {
 bool call_audio_open(bool with_echo, char *why, size_t why_size) {
   why[0] = 0;
   if (running) return true;
-  if (!done) {
-    done = os_signal_new();
-    events = os_queue_new(8, sizeof(call_ev_t));
+  if (!done) done = os_signal_new();
+  if (!events) events = os_queue_new(8, sizeof(call_ev_t));
+  if (!done || !events) {
+    snprintf(why, why_size, "Sem memória para a ligação");
+    return false;
   }
   call_ev_t stale;
   while (os_queue_recv(events, &stale, 0)) {
@@ -264,10 +275,10 @@ bool call_audio_open(bool with_echo, char *why, size_t why_size) {
   echo = NULL;
   if (with_echo) {
     echo = echo_new(why, why_size);
-    if (echo && echo_block(echo) > ECHO_MAX_BLOCK) {
+    if (echo && (echo_block(echo) < VAD_FRAME || echo_block(echo) > ECHO_MAX_BLOCK)) {
       echo_free(echo);
       echo = NULL;
-      snprintf(why, why_size, "O eco pede blocos maiores que o Charm sabe · interrompa pelo toque");
+      snprintf(why, why_size, "Bloco de eco incompatível · interrompa pelo toque");
     }
     if (echo) memory_log("com o eco");
     else LOGW(TAG, "sem o cancelamento de eco: %s", why);

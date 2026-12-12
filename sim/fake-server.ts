@@ -124,9 +124,10 @@ export function startFakeServer(port: number) {
     send(ws, { type: "heard", agentId, text: FAKE_HEARD });
     send(ws, { type: "agent", agentId, state: "thinking" });
     callLog.push({ type: "turn", talkBytes });
-    await Bun.sleep(300);
     const speaking = new AbortController();
     ws.data.speaking = speaking;
+    await Bun.sleep(300);
+    if (speaking.signal.aborted || ws.data.call !== agentId) return;
     const ms = 3000;
     send(ws, { type: "reply", agentId, kind: "reply", text: FAKE_CALL_REPLY, audio: -1, estMs: ms, rate: 16000 });
     const chunk = new Int16Array(1600);
@@ -295,7 +296,6 @@ export function startFakeServer(port: number) {
         }
         case "POST /_fake/call": {
           calls = ((await req.json().catch(() => ({}))) as { on?: boolean }).on !== false;
-          for (const ws of sockets) ws.close();  // o Charm conecta de novo e lê o `ready` novo
           return Response.json({ ok: true });
         }
         case "POST /_fake/call-end": {
@@ -367,7 +367,9 @@ export function startFakeServer(port: number) {
             send(ws, { type: "call.end", agentId: f.agentId, by: "server", text: agent?.noAi ? "Sem IA · conecte uma no app" : "Não atendo ligações" });
           } else {
             ws.data.call = f.agentId;
-            setTimeout(() => send(ws, { type: "call.ready", agentId: f.agentId }), 300);
+            setTimeout(() => {
+              if (ws.data.call === f.agentId) send(ws, { type: "call.ready", agentId: f.agentId });
+            }, 900);
           }
         } else if (f.type === "call.end" || f.type === "talk.interrupt") {
           callLog.push(f);

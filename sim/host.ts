@@ -121,7 +121,7 @@ let wanted = false;
 let netUp = true;
 
 function connect() {
-  if (!wanted || !netUp) return;
+  if (!wanted || !netUp || socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return;
   const ws = new WebSocket(socketUrl);
   ws.binaryType = "arraybuffer";
   socket = ws;
@@ -457,7 +457,9 @@ servers.push(Bun.serve({
         sim.agsim_button(Number(body.button), body.pressed ? 1 : 0);
         return Response.json({ ok: true });
       case "/api/mic": {
-        const ms = say(readWav(String(body.wav)));
+        const pcm = readWav(String(body.wav));
+        const ms = say(pcm.subarray(Math.round(Number(body.fromMs ?? 0) * 16),
+          body.toMs === undefined ? pcm.length : Math.round(Number(body.toMs) * 16)));
         return Response.json({ ok: true, ms });
       }
       case "/api/echo":  // o cancelamento de eco não começa na próxima ligação (como sem RAM interna na placa)
