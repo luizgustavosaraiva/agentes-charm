@@ -8,3 +8,6 @@ dependencies:
   espressif/esp_websocket_client: "^1.4"
   # A fala das respostas em Opus (24 kbps, um décimo do PCM): libopus da Xiph (BSD-3-Clause) empacotada para o IDF.
   78/esp-opus: "~1.0.5"
+  # O cancelamento de eco da ligação ("Interromper falando"): só o AEC (aec_create_from_config), sem o AFE nem os
+  # modelos de voz. O linker leva só o que é chamado; as bibliotecas dele (esp-dl, dl_fft) vêm junto como dependências.
+  espressif/esp-sr: "~2.6.2"

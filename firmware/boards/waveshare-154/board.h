@@ -42,6 +42,9 @@
 #define BOARD_I2S_DIN 11   // do ES7210 (microfones)
 #define BOARD_PA_EN 7      // amplificador NS4150B
 #define BOARD_MIC_ES7210 1  // dois microfones num ES7210; sem ele, o microfone é o do ES8311
+// A referência do cancelamento de eco: a saída do ES8311 volta pelo MIC3 do ES7210 (o desenho do ESP32-S3-BOX, que o
+// xiaozhi-esp32 usa nesta placa com input_reference). Lida em TDM de 4 canais: MIC1, MIC3, MIC2, MIC4.
+#define BOARD_AEC_REF 1
 
 // Toque CST816: no mesmo I2C dos codecs (-1 nos pinos próprios).
 #define BOARD_TOUCH_SDA -1

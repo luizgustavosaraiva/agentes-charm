@@ -32,6 +32,8 @@ typedef enum {
   LINK_FIND,          // a pessoa tocou em Encontrar dispositivo no app: `text` quem pede (pode ser vazio), `next_s` o limite
   LINK_FIND_STOP,     // ... e tocou em Parar no app
   LINK_REMINDER,      // um lembrete que um agente marcou (ou cancelou): `rem`
+  LINK_CALL_READY,    // o servidor atendeu a ligação com o agente `agent`
+  LINK_CALL_END,      // o servidor encerrou a ligação: `text` o motivo, nas palavras da tela; `live` = foi o agente
 } link_event_type_t;
 
 // Um lembrete do servidor (o frame `reminder`, só para quem anuncia "reminder" no hello): marcar ou mudar (`set`),
@@ -137,6 +139,22 @@ void link_talk_begin(void);
 // "cronometro"), para o servidor dar contexto ao agente; NULL na conversa comum. Um servidor que não conhece o campo
 // manda a fala como sempre.
 bool link_talk(const int16_t *pcm, size_t frames, const char *app);
+
+// ---- A ligação (só com um servidor que anuncia "call" no `ready`) ----
+// Liga para o agente escolhido: o servidor responde LINK_CALL_READY (atendeu: o agente já está sendo preparado) ou
+// LINK_CALL_END com o motivo (sem IA, não atende esta pessoa). false sem conexão.
+bool link_call_start(void);
+// Desliga: `why` é como acabou ("hangup" a pessoa desligou, "idle" ninguém falou, "ptt" voltou a segurar para falar).
+void link_call_end(const char *why);
+// A pessoa interrompeu o agente (o som já parou aqui): o servidor para a fala e esvazia o que ia dizer.
+void link_interrupt(void);
+// A fala em fluxo: começa (talk.start, com "call" durante uma ligação), cada pedaço vai codificado em Opus assim que
+// completa um pacote de 40 ms (ou em PCM, num servidor sem Opus), e termina com talk.end (`send`) ou talk.cancel.
+// Uma fala por vez; chamadas da mesma tarefa, que precisa de pilha grande para o Opus (TALK_STREAM_STACK).
+#define TALK_STREAM_STACK (48 * 1024)
+bool link_stream_begin(const char *app);
+bool link_stream_write(const int16_t *pcm, size_t frames);
+bool link_stream_end(bool send);
 
 // Se o servidor disse no `ready` que sabe `feature` (em `features`; um servidor antigo não diz nada).
 bool link_server_has(const char *feature);

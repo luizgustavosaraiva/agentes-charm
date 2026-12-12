@@ -32,6 +32,7 @@ BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
 static int agent_count, selected;
 static bool online;
 static bool server_opus;  // o servidor lê a fala em Opus ("listen" no ready)
+static volatile bool in_call;  // numa ligação: cada fala vai marcada com "call"
 BIG_STATIC static char server_features[96];  // o que o servidor sabe além do básico ("features" no ready), separado por espaços
 BIG_STATIC static char server_zone[48], server_posix[48];  // o fuso do `ready` (`tz`); vazio: não veio
 static os_lock_t send_lock;  // binário de um envio por vez (fala gravada, print da tela)
@@ -513,6 +514,19 @@ static void on_text(const char *s) {
     link_event_t e = {.type = LINK_REMINDER, .rem = take_reminder(o)};
     if (!e.rem) LOGW(TAG, "lembrete que não deu para ler");
     else if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
+  } else if (strcmp(type, "call.ready") == 0) {
+    post_from(LINK_CALL_READY, o, NULL);
+  } else if (strcmp(type, "call.end") == 0) {
+    // O servidor encerrou: o motivo em palavras (o agente se despediu, ou não pode atender), e quem foi.
+    link_event_t e = {.type = LINK_CALL_END};
+    const char *agent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "agentId"));
+    const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text"));
+    const char *by = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "by"));
+    strlcpy(e.agent, agent ? agent : "", sizeof e.agent);
+    copy_utf8(e.text, sizeof e.text, text ? text : "");
+    e.live = by && strcmp(by, "agent") == 0;
+    in_call = false;
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "error") == 0) {
     const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "code"));
     if (code && strcmp(code, "unauthorized") == 0) post(LINK_UNAUTHORIZED, NULL);
@@ -543,10 +557,12 @@ static void on_event(const ws_event_t *d) {
       cJSON_AddItemToArray(features, cJSON_CreateString("decisions2"));  // pedidos com corpo, opções, miniatura…
       cJSON_AddItemToArray(features, cJSON_CreateString("steps"));  // respostas rápidas: várias perguntas em sequência
       cJSON_AddItemToArray(features, cJSON_CreateString("reminder"));  // lembretes que os agentes marcam
+      cJSON_AddItemToArray(features, cJSON_CreateString("call"));  // ligação: turnos falados sem segurar botão
       send_json(o);
       break;
     }
     case WS_CLOSED:
+      in_call = false;  // a ligação não sobrevive à conexão: quem liga vê LINK_OFFLINE
       if (online) post(LINK_OFFLINE, NULL), ws_drops++;
       if (online || !waiting_since) waiting_since = os_us();
       online = false;
@@ -728,7 +744,7 @@ static void screen_request(void) {
 // A fala em Opus: pacotes de 40 ms a 24 kbps, um décimo do PCM (256 kbps). O codificador usa bastante pilha
 // (alloca), então roda numa tarefa própria com a pilha na PSRAM, e cada pacote sai assim que fica pronto.
 #define TALK_FRAME (AUDIO_RATE * 40 / 1000)
-#define TALK_STACK (48 * 1024)
+#define TALK_STACK TALK_STREAM_STACK
 static OpusEncoder *talk_enc;
 static struct {
   const int16_t *pcm;
@@ -825,6 +841,119 @@ bool link_talk(const int16_t *pcm, size_t frames, const char *app) {
   send_json(o);
   os_give(send_lock);
   return true;
+}
+
+// ---- A ligação ----
+
+bool link_call_start(void) {
+  if (!online || !link_server_has("call") || selected < 0 || selected >= agent_count) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "call.start");
+  os_take(lock, OS_FOREVER);
+  cJSON_AddStringToObject(o, "agentId", agents[selected].id);
+  os_give(lock);
+  in_call = true;
+  send_json(o);
+  return true;
+}
+
+void link_call_end(const char *why) {
+  bool was = in_call;
+  in_call = false;
+  if (!online || !was) return;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "call.end");
+  cJSON_AddStringToObject(o, "reason", why);
+  send_json(o);
+}
+
+void link_interrupt(void) {
+  if (!online) return;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "talk.interrupt");
+  send_json(o);
+}
+
+// A fala em fluxo: o pacote de 40 ms vai assim que completa. O codificador é o mesmo da fala gravada (uma de cada
+// vez); o tempo de codificar fica no registro ao fim, para medir a CPU na placa.
+static struct {
+  bool open, opus, ok;
+  size_t have;  // amostras esperando completar um pacote
+  int packets;
+  size_t bytes, frames;
+  int64_t encode_us, t0;
+} stream;
+BIG_STATIC static int16_t stream_frame[TALK_FRAME];
+BIG_STATIC static uint8_t stream_packet[400];
+
+static bool stream_send_frame(void) {
+  int64_t t = os_us();
+  int len = opus_encode(talk_enc, stream_frame, TALK_FRAME, stream_packet, sizeof stream_packet);
+  stream.encode_us += os_us() - t;
+  if (len <= 0 || ws_send_bin(stream_packet, (size_t)len, 5000) < 0) return false;
+  stream.packets++;
+  stream.bytes += (size_t)len;
+  return true;
+}
+
+bool link_stream_begin(const char *app) {
+  if (!online || stream.open) return false;
+  os_take(send_lock, OS_FOREVER);
+  memset(&stream, 0, sizeof stream);
+  stream.open = stream.ok = true;
+  stream.opus = server_opus && talk_encoder_ready();
+  stream.t0 = os_us();
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "talk.start");
+  if (app) cJSON_AddStringToObject(o, "app", app);
+  if (in_call) cJSON_AddBoolToObject(o, "call", true);
+  if (stream.opus) cJSON_AddStringToObject(o, "format", "opus");
+  send_json(o);
+  return true;
+}
+
+bool link_stream_write(const int16_t *pcm, size_t frames) {
+  if (!stream.open || !stream.ok) return false;
+  stream.frames += frames;
+  if (!stream.opus) {  // um servidor sem Opus: o PCM como chega
+    if (ws_send_bin((const uint8_t *)pcm, frames * 2, 5000) < 0) stream.ok = false;
+    else stream.bytes += frames * 2;
+    return stream.ok;
+  }
+  while (frames > 0 && stream.ok) {
+    size_t n = TALK_FRAME - stream.have < frames ? TALK_FRAME - stream.have : frames;
+    memcpy(stream_frame + stream.have, pcm, n * 2);
+    stream.have += n, pcm += n, frames -= n;
+    if (stream.have == TALK_FRAME) {
+      stream.have = 0;
+      stream.ok = stream_send_frame();
+    }
+  }
+  return stream.ok;
+}
+
+bool link_stream_end(bool send) {
+  if (!stream.open) return false;
+  if (send && stream.ok && stream.opus && stream.have) {  // o último pacote, completado com silêncio
+    memset(stream_frame + stream.have, 0, (TALK_FRAME - stream.have) * 2);
+    stream.ok = stream_send_frame();
+  }
+  bool ok = send && stream.ok;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", ok ? "talk.end" : "talk.cancel");
+  send_json(o);
+  stream.open = false;
+  os_give(send_lock);
+  int64_t audio_ms = (int64_t)stream.frames * 1000 / AUDIO_RATE;
+  if (stream.opus)
+    LOGI(TAG, "fala em Opus ao vivo: %d pacotes, %u bytes em vez de %u, %lld ms de fala; codificar: %lld ms no total, "
+         "%lld µs por pacote de 40 ms (%d%% de um núcleo)",
+         stream.packets, (unsigned)stream.bytes, (unsigned)(stream.frames * 2), (long long)audio_ms,
+         (long long)(stream.encode_us / 1000), (long long)(stream.packets ? stream.encode_us / stream.packets : 0),
+         audio_ms ? (int)(stream.encode_us / 10 / audio_ms) : 0);
+  else
+    LOGI(TAG, "fala em PCM ao vivo: %u bytes, %lld ms de fala", (unsigned)stream.bytes, (long long)audio_ms);
+  return ok;
 }
 
 void link_set_speak(bool speak) {

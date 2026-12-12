@@ -44,6 +44,9 @@
 #define BOARD_I2S_DIN 10   // do ES8311
 #define BOARD_PA_EN 46
 #define BOARD_MIC_ES7210 0
+// A referência do cancelamento de eco: o ES8311 devolve o próprio DAC no canal direito do I2S (registro 0x44 = 0x58,
+// o padrão do driver), ao lado do microfone no esquerdo.
+#define BOARD_AEC_REF 1
 
 // Toque CST816 num I2C só dele.
 #define BOARD_TOUCH_SDA 11

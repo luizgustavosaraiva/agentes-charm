@@ -38,6 +38,8 @@ void agsim_button(int button, int pressed);  // 0 BOOT, 1 PLUS, 2 PWR
 void agsim_mic(const int16_t *pcm, int frames);  // entra na fila do microfone
 void agsim_wifi(int connected);
 void agsim_power(int mv, int percent, int charging, int usb);
+// O cancelamento de eco não começa (como numa placa sem RAM interna contígua): 1 finge a falta, 0 volta ao normal.
+void agsim_echo_fail(int on);
 // O cabo da página de instalação (o comando Improv 0x20): o servidor. 0 se inválido.
 int agsim_connect(const char *server);
 // O que o pedido de código deu, como "estado\tcódigo" em `out`; 0 enquanto não aconteceu.

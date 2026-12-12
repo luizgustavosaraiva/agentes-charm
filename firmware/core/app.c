@@ -1700,6 +1700,9 @@ static void handle_link(link_event_t *e) {
     case LINK_REMINDER:
       reminder_event(e->rem);
       break;
+    case LINK_CALL_READY:
+    case LINK_CALL_END:
+      break;  // fora da tela da ligação: de uma ligação que já acabou aqui
     case LINK_UPDATE:
       LOGI(TAG, "o app pediu a atualização para %s", e->text);
       update_flow(true);

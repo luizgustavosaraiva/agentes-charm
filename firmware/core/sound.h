@@ -10,6 +10,9 @@
 
 // Leva a fala a um nível confortável (ganho até 12x, com limitador suave).
 void audio_normalize(int16_t *pcm, size_t frames);
+// Multiplica por `gain` com o mesmo limitador suave (a fala da ligação, que sai aos pedaços e não dá para medir
+// inteira antes).
+void audio_gain(int16_t *pcm, size_t frames, float gain);
 
 // Toca em segundo plano e libera `pcm` (os_big_free) ao terminar. Substitui o que estiver tocando.
 void audio_play(int16_t *pcm, size_t frames);

@@ -16,6 +16,12 @@ static pthread_mutex_t mic_lock = PTHREAD_MUTEX_INITIALIZER;
 static int16_t *mic;
 static size_t mic_len, mic_at;
 static int volume = 80;
+// A referência do eco: o que foi tocado, guardado numa volta de 1 s. O microfone lê dela o mesmo instante (o tempo
+// real anda igual nos dois lados), como o codec da placa devolve a saída junto com a entrada.
+#define REF_RING AUDIO_RATE
+static int16_t ref_ring[REF_RING];
+static size_t ref_written;
+static int64_t ref_at_us;  // quando o último pedaço foi tocado
 static bool powered;
 static int64_t last_use_us;
 
@@ -37,6 +43,19 @@ static void use(void) {
   last_use_us = os_us();
 }
 
+bool audio_has_ref(void) { return true; }
+
+void audio_read_ref(int16_t *mono, int16_t *ref, size_t frames) {
+  audio_read(mono, frames);
+  if (!ref) return;
+  pthread_mutex_lock(&mic_lock);
+  // O que acabou de sair: os últimos `frames` tocados, se o alto-falante tocou agora há pouco (senão, silêncio).
+  bool live = os_us() - ref_at_us < 60000 && frames <= REF_RING;
+  size_t start = ref_written > frames ? ref_written - frames : 0;
+  for (size_t i = 0; i < frames; i++) ref[i] = live && start + i < ref_written ? ref_ring[(start + i) % REF_RING] : 0;
+  pthread_mutex_unlock(&mic_lock);
+}
+
 void audio_read(int16_t *mono, size_t frames) {
   use();
   os_delay_ms((int)(frames * 1000 / AUDIO_RATE));
@@ -51,6 +70,10 @@ void audio_read(int16_t *mono, size_t frames) {
 
 void audio_write(const int16_t *mono, size_t frames) {
   use();
+  pthread_mutex_lock(&mic_lock);
+  for (size_t i = 0; i < frames; i++) ref_ring[ref_written++ % REF_RING] = mono[i];
+  ref_at_us = os_us();
+  pthread_mutex_unlock(&mic_lock);
   sim_out(OUT_SPEAKER, 0, volume, mono, frames * sizeof(int16_t));
   os_delay_ms((int)(frames * 1000 / AUDIO_RATE));
 }

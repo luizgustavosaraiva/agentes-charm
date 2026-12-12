@@ -10,6 +10,11 @@
 void audio_init(void);
 // Lê `frames` amostras do microfone. Bloqueia até ter os dados.
 void audio_read(int16_t *mono, size_t frames);
+// O mesmo, com a referência do cancelamento de eco: o que está saindo no alto-falante, capturado pelo codec no mesmo
+// instante e pelo mesmo relógio do microfone (sem atraso de software a acertar). `ref` recebe zeros onde a placa não
+// tem referência (audio_has_ref). Ler e tocar ao mesmo tempo, de tarefas diferentes, é permitido.
+void audio_read_ref(int16_t *mono, int16_t *ref, size_t frames);
+bool audio_has_ref(void);
 // Toca `frames` amostras no alto-falante. Bloqueia até entregar ao codec.
 void audio_write(const int16_t *mono, size_t frames);
 // 0..100, curva perceptual; 0 = mudo.

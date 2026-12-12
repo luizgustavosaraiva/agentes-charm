@@ -17,6 +17,10 @@ void audio_normalize(int16_t *pcm, size_t frames) {
   float gain = 4000.0f / rms;
   if (gain > 12) gain = 12;
   if (gain < 1) return;
+  audio_gain(pcm, frames, gain);
+}
+
+void audio_gain(int16_t *pcm, size_t frames, float gain) {
   for (size_t i = 0; i < frames; i++) {
     // Limitador suave: picos acima de ~24000 são comprimidos em vez de estourar.
     float v = pcm[i] * gain / 32767.0f;
