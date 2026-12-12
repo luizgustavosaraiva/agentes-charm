@@ -34,7 +34,7 @@ const ui_target_t *ui_targets(int *count) {
 }
 
 void ui_touch_band(int y, int h, int room, int *top, int *height) {
-  int grow = (screen_touch_min() - h + 1) / 2;
+  int grow = (screen_touch_min_ceil() - h + 1) / 2;
   if (grow < 0) grow = 0;
   if (grow > room) grow = room;
   *top = y - grow;

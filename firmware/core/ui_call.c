@@ -109,14 +109,19 @@ static void round_button(uint16_t *fb, int cx, int cy, int d, uint16_t fill, con
   glyph(fb, g, sx(cx), sy(cy), glyph_cell(d), ink);
 }
 
-void ui_call_target(int id, const char *label, int cx, int cy, int d) {
+rect_t ui_call_rect(int cx, int cy, int d) {
   int min = screen_touch_min_ceil(), side = d > min ? d : min;
   int x = cx - side / 2, y = cy - side / 2;
   if (x < 0) x = 0;
   if (y < 0) y = 0;
   if (x + side > UW) x = UW - side;
   if (y + side > UH) y = UH - side;
-  ui_target(id, label, x, y, side, side);
+  return (rect_t){x, y, side, side};
+}
+
+void ui_call_target(int id, const char *label, int cx, int cy, int d) {
+  rect_t r = ui_call_rect(cx, cy, d);
+  ui_target(id, label, r.x, r.y, r.w, r.h);
 }
 
 // O microfone riscado (mudo): o símbolo e uma diagonal por cima.

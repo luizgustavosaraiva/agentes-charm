@@ -180,6 +180,9 @@ static void decision_remove(int i) {
   else if (dec_open > i) dec_open--;
 }
 
+// A ligação: o servidor atende ligações e há com quem falar (a tela principal mostra o "Ligar").
+static bool call_available(void) { return link_online() && link_server_has("call") && agent_count > 0; }
+
 static const char *caption(char *buf, size_t size, bool *warn) {
   *warn = false;
   if (mood == MOOD_NOTE) {
@@ -236,7 +239,8 @@ static const char *caption(char *buf, size_t size, bool *warn) {
     else snprintf(buf, size, "Em segundo plano: %s", st->work);
     return buf;
   }
-  return "Segure BOOT para falar";
+  // Com ligação, a legenda ensina os dois jeitos do BOOT (o botão verde tem a palavra "Ligar" embaixo).
+  return call_available() ? "Segure BOOT p/ falar · 2× p/ ligar" : "Segure BOOT para falar";
 }
 
 static int64_t anim_start;  // o relógio das animações
@@ -375,7 +379,7 @@ static void draw_home(void) {
   const char *text = caption(buf, sizeof buf, &warn);
   update_status();
   home_info_update();
-  ui_set_home_call(link_online() && link_server_has("call") && agent_count > 0);
+  ui_set_home_call(call_available());
   ui_draw_home(fb, a, current, agent_count, marks, &pose, text, warn);
 }
 
@@ -503,11 +507,14 @@ static void pm_init(void) { pm_ok = sys_pm_init(); }
 static void fast(bool on) { sys_fast(on); }
 
 // Rádio: nenhuma economia durante a conversa (gravar, enviar, tocar a resposta); a escolhida nos Ajustes com a tela
-// acesa; a máxima (acorda a cada ~300 ms) cochilando.
+// acesa; a máxima (acorda a cada ~300 ms) cochilando. Na ligação, por fase: sem economia só com a fala da pessoa
+// subindo (o turno aberto) e com a do agente descendo e tocando; ouvindo o silêncio e pensando, a mínima (o rádio
+// dorme entre os beacons, e o que chega espera no máximo um intervalo deles).
 static void apply_radio_sleep(void) {
   static int applied = -1;
+  bool busy = call_on ? call_audio_speaking() || audio_playing() : talking_now || audio_playing() || mood == MOOD_SENDING;
   int want = !settings.power_save ? WIFI_SLEEP_NONE
-             : talking_now || audio_playing() || mood == MOOD_SENDING ? WIFI_SLEEP_NONE
+             : busy ? WIFI_SLEEP_NONE
              : dozing ? WIFI_SLEEP_MAX
                       : WIFI_SLEEP_MIN;
   if (want == applied) return;
@@ -596,7 +603,6 @@ static const char *talk_blocker(void) {
 }
 
 // O servidor atende ligações (anunciou "call" no `ready`).
-static bool call_available(void) { return link_online() && link_server_has("call") && agent_count > 0; }
 
 // Grava enquanto BOOT (ou o dedo, `by_touch`) estiver apertado e manda ao agente escolhido. `app`: o app do Charm de
 // onde veio a fala (link_talk), NULL na conversa comum. true quando foi só um toque curto no BOOT, com a ligação à
@@ -1927,6 +1933,10 @@ static void power_tick(void) {
     was = p;
     return;
   }
+  if (call_on) {  // na ligação, só a leitura (e o registro por minuto): os avisos esperam a ligação acabar
+    was.mv = p.mv, was.percent = p.percent;
+    return;
+  }
   if (p.usb && !was.usb) {  // ligou no USB
     full_told = false;
     idle_reads = 0;
@@ -3221,6 +3231,7 @@ static void launcher(void) {
 // cima também interrompe. Começa pelo botão "Ligar" da tela principal ou por dois toques no BOOT.
 #define CALL_ANSWER_MS 10000    // o servidor atende em até isto
 #define CALL_REPLY_MS 120000   // uma resposta perdida não deixa o aparelho preso em "Pensando"
+#define CALL_DIM_MS 10000       // parada assim, a tela da ligação escurece (a 25% do brilho)
 #define CALL_IDLE_MS 45000      // sem ninguém falar, desliga sozinha...
 #define CALL_IDLE_WARN_MS 10000 // ...avisando nos últimos 10 s
 #define CALL_REOPEN_MS 300      // o microfone reabre depois de o agente terminar
@@ -3568,7 +3579,6 @@ static void call_screen(void) {
   audio_stop();
   talking_now = true;
   apply_radio_sleep();
-  fast(true);
   set_screen(true);
   LOGI(TAG, "ligando para %s", call.agent.name);
   bool live = link_call_start();
@@ -3579,6 +3589,14 @@ static void call_screen(void) {
   call_draw(true);
   const char *hangup_why = "hangup";
   int64_t boot_down = -1, pwr_down = -1, plus_down = -1, frame = 0;
+  // A energia na ligação: o processador a 240 MHz só desenhando, com a fala da pessoa subindo (o Opus) e com o eco
+  // ligado; a tela escurece parada; o amplificador e o microfone descansam na fase que não os usa.
+  bool held_fast = false;
+  call_ui_state_t seen_state = call.state;
+  int seen_said = -1;
+  char seen_heard[sizeof call.heard] = "";
+  int64_t seen_at = now_ms();
+  bool dim = false;
   link_event_t deferred = {0};  // o evento que encerrou a ligação e é de outra tela (a procura)
   bool has_deferred = false;
   while (live) {
@@ -3617,6 +3635,9 @@ static void call_screen(void) {
         if (call.said_bytes > call.said_len) call.said_bytes = call.said_len;
         while (call.said_bytes > 0 && ((unsigned char)call.said[call.said_bytes] & 0xc0) == 0x80)
           call.said_bytes--;
+        // Palavra por palavra: a legenda só muda (e só se redesenha) quando uma palavra inteira foi dita.
+        while (call.said_bytes > 0 && call.said_bytes < call.said_len && call.said[call.said_bytes] != ' ')
+          call.said_bytes--;
       } else if (!call.spoke_end) {
         call.spoke_end = now;
         call.said_bytes = call.said_len;
@@ -3640,6 +3661,7 @@ static void call_screen(void) {
     button_event_t b;
     bool hang = false;
     while (buttons_wait(&b, 0)) {
+      seen_at = now;  // um botão reacende a tela
       if (b.button == BTN_PWR) {
         if (b.pressed) pwr_down = now;
         else if (pwr_down >= 0) hang = true;
@@ -3666,6 +3688,7 @@ static void call_screen(void) {
       touch_gesture_t g = touch_poll();
       int tx, ty;
       touch_where(&tx, &ty);
+      if (g != TOUCH_NONE) seen_at = now;  // um toque reacende a tela
       if (call.more && g == TOUCH_TAP) {
         switch (ui_call_more_hit(tx, ty)) {
           case MORE_HIT_DOWN: call_volume(-1); call_draw(true); break;
@@ -3695,12 +3718,38 @@ static void call_screen(void) {
       if (!call.end_text[0]) strlcpy(call.end_text, "Você desligou", sizeof call.end_text);
       break;
     }
-    if (now - frame >= 83) {  // 12 quadros por segundo: os anéis, o agente, a legenda
+    // O processador: preso a 240 MHz só com o Opus da fala subindo ou o eco ligado; no resto, sobe só para desenhar.
+    bool want_fast = call.echo || call_audio_speaking();
+    if (want_fast != held_fast) fast(held_fast = want_fast);
+    // O que fica parado descansa: o amplificador enquanto se ouve (volta sozinho ao tocar); o microfone (onde é um
+    // chip à parte) enquanto o agente fala sem ninguém ouvir por cima.
+    if (!audio_playing() && (call.state == CALL_UI_LISTEN || call.state == CALL_UI_HEARING)) audio_amp_rest();
+    if (call.state == CALL_UI_SPEAKING && !call.echo) audio_mic_rest();
+    audio_idle_tick();  // pensando há mais de 3 s sem som: os codecs desligam
+    apply_radio_sleep();
+    power_tick();
+    stats_tick();
+    // A tela escurece depois de 10 s sem mudança e reacende com a legenda, a fala ouvida, outro estado ou um toque.
+    if (call.state != seen_state || call.said_bytes != seen_said || strcmp(call.heard, seen_heard) || call.more) {
+      seen_state = call.state, seen_said = call.said_bytes, seen_at = now;
+      strlcpy(seen_heard, call.heard, sizeof seen_heard);
+    }
+    bool want_dim = now - seen_at > CALL_DIM_MS;
+    if (want_dim != dim) {
+      dim = want_dim;
+      display_backlight(dim ? (settings.brightness / 4 > 5 ? settings.brightness / 4 : 5) : settings.brightness);
+    }
+    int frame_ms = battery_low() ? 166 : 83;  // 12 quadros por segundo; 6 com a bateria fraca, como no resto
+    if (now - frame >= frame_ms) {
       frame = now;
+      fast(true);
       call_draw(false);
+      fast(false);
     }
     os_delay_ms(10);
   }
+  if (held_fast) fast(false);
+  if (dim) display_backlight(settings.brightness);
   // Fim: o servidor sabe (se foi daqui), a voz fecha e a tela diz por quê.
   audio_stop();
   call_audio_close();
@@ -3718,7 +3767,6 @@ static void call_screen(void) {
   }
   call_on = false;
   talking_now = false;
-  fast(false);
   apply_radio_sleep();
   last_activity = now_ms();
   if (has_deferred) {
@@ -3963,13 +4011,25 @@ void app_run(void) {
         else if (g == TOUCH_DOWN) close_decision();
         continue;
       }
-      if (!reply_open && g == TOUCH_TAP && ui_home_call_at(tx, ty)) {  // o botão "Ligar"
+      // O botão "Ligar": um toque, ou dois rápidos (quem não viu resposta no primeiro toca de novo).
+      if (!reply_open && (g == TOUCH_TAP || g == TOUCH_DOUBLE) && ui_home_call_at(tx, ty)) {
         call_screen();
         continue;
       }
       if (!reply_open && g == TOUCH_TAP && ty >= 44 && reminders_missed() >= 0) {  // a legenda chama: "toque para ver"
         motion_next(MOTION_FROM_BOTTOM);
         reminder_screen(reminders_at(reminders_missed())->id, false);
+        redraw();
+        continue;
+      }
+      if (!reply_open && g == TOUCH_TAP && ui_home_settings_at(tx, ty)) {  // o botão "Ajustes"
+        open_settings();
+        redraw();
+        continue;
+      }
+      if (!reply_open && g == TOUCH_TAP && ui_home_reminders_at(tx, ty)) {  // o cartão do próximo lembrete
+        motion_next(MOTION_FROM_BOTTOM);
+        reminders_app();
         redraw();
         continue;
       }

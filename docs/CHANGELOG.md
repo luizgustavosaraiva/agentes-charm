@@ -9,6 +9,40 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.25.1 (ainda não lançada) · Correções da ligação e a fala de volta como na 0.24.0
+
+- **A fala volta a ser entendida como antes na Waveshare.** A 0.25.0 lia os microfones em TDM de 4 canais para ter a
+  referência do eco no MIC3. No ESP-IDF 6, o TDM na entrada com o padrão de 2 canais na saída não forma o duplex, e
+  os dois lados disputavam o relógio do I2S. A entrada voltou ao formato da 0.24.0 (MIC1 e MIC2, 30 dB, 16 kHz). A
+  Waveshare fica sem a referência do eco: na ligação, interrompa pelo toque ou por BOOT.
+- **Botões nos cantos, como num relógio de pulso.** Na tela com o agente grande, **Ligar** fica no canto de baixo à
+  esquerda e **Ajustes** no da direita, com toque de pelo menos 7 mm. O nome, duas linhas de legenda e os pontos
+  ficam entre eles. A legenda ensina: "Segure BOOT p/ falar · 2× p/ ligar".
+- O toque no **Ligar** passou a ser conferido pela posição do botão na tela de agora, e não pela lista de alvos da
+  última tela desenhada. Dois toques rápidos no botão também ligam.
+- **Desligar de verdade.** Quando a pessoa pede, ou quando a conversa acaba, o servidor encerra a ligação depois da
+  despedida (`call.end` do agente). O Charm diz que o agente encerrou e volta ao início. Falar de novo na espera
+  mantém a ligação. Nenhum código aparece na tela ou na voz.
+- Na ligação, o ganho da fala já começa no nível da voz gravada antes do início, e não em 1. Assim as primeiras
+  sílabas não chegam baixas.
+- **Bateria na ligação.** A 0.25.0 desligava todas as economias durante a ligação. Agora:
+  - o rádio fica sem economia só com a fala subindo ou a resposta descendo e tocando; ouvindo em silêncio e pensando,
+    usa a economia mínima;
+  - o processador fica preso a 240 MHz só enquanto a fala sobe em Opus e com o eco ligado; no resto, sobe só para
+    desenhar;
+  - a tela escurece a 25% depois de 10 s sem mudança e reacende com a legenda, um novo estado ou um toque. Com a
+    bateria fraca, vale a mesma taxa de quadros da tela principal;
+  - a legenda avança palavra por palavra e só redesenha quando muda;
+  - o amplificador descansa enquanto o Charm ouve. Na Waveshare, o ES7210 fecha enquanto o agente fala. Pensando por
+    mais de 3 s sem som, os codecs desligam como fora da ligação;
+  - o registro por minuto (cpu, tensão, porcentagem, quadros) também roda na ligação.
+- **Porcentagem da bateria:** na bateria, ela só desce com uma leitura tirada pelo menos 60 s depois de o som
+  desligar. A queda de tensão da fala e da ligação não trava mais um número baixo. O desligamento por bateria acabando
+  continua olhando a tensão.
+- **Tela com relógio:** o cartão de lembretes só aparece quando há um lembrete marcado. Sem lembrete, o espaço fica
+  livre e a legenda ganha linhas. Tocar no cartão abre o app Lembretes. Uma dica ou um estado longo termina em
+  reticências e não esconde o lembrete. Só um problema, em âmbar, toma o lugar do cartão.
+
 ## 0.25.0 · 2026-12-12 · Ligação com o agente sem segurar o botão
 
 - Toque em **Ligar** ou dê dois toques curtos em BOOT. Quando o agente atender, fale sem segurar:

@@ -1241,15 +1241,38 @@ try {
       await sleep(160);
       await pressBoot(120);
       await frame("call.ready", again);
-      await sleep(500);
-      await fetch(`${server}/_fake/call-end`, { method: "POST", body: JSON.stringify({ text: "Até logo!" }) });
-      await frame("call.end", again);
-      await until("voltar à tela principal", 5000, async () => (await targets()).find(t => t.label === "Ligar"));
+      await sleep(900);
+      const fakeCalls = async () =>
+        ((await (await fetch(`${server}/_fake/state`)).json()) as { calls: { type: string }[] }).calls;
+      const hangupNext = () => fetch(`${server}/_fake/hangup-next`, { method: "POST" });
+      // O agente se despede (o end_call do servidor), mas a pessoa volta a falar na espera: a ligação continua.
+      await hangupNext();
+      const bye = await speak();
+      await frame("reply.end", bye.at);
+      const back = Date.now();
+      await api("/api/mic", { wav: pergunta, fromMs: 1200 });
+      await frame("talk.start", back);
+      await until("o servidor desistir de desligar", 4000, async () =>
+        (await fakeCalls()).some(c => c.type === "hangup-canceled"));
+      await frame("reply.end", back);
+      await sleep(400);
+      // E se despede de novo, agora sem ninguém falar: o servidor desliga, a tela diz e volta ao início.
+      await hangupNext();
+      const last = await speak();
+      await shot("ligacao-8-despedida");
+      const ended = (await frame("call.end", last.at)).frame;
+      if (ended.sent || ended.by !== "agent") throw new Error(`o fim devia vir do agente: ${JSON.stringify(ended)}`);
+      await sleep(300);
+      await shot("ligacao-9-agente-desligou");
+      // Nenhum código na fala nem na tela: só as palavras do agente.
+      const said = (await frames()).filter(f => f.at >= again && f.frame.type === "reply").map(f => String(f.frame.text));
+      if (said.some(t => /\[|END_CALL/i.test(t))) throw new Error(`código na resposta: ${said.join(" | ")}`);
+      await until("voltar à tela principal", 6000, async () => (await targets()).find(t => t.label === "Ligar"));
     } finally {
       await enable(false);
     }
     if ((await targets()).some(t => t.label === "Ligar")) throw new Error("Ligar em servidor antigo");
-    return `dois turnos Opus por VAD, reabertura, mudo, interrupção por ${profile.plus ? "BOOT" : "toque"}, desligar e servidor antigo`;
+    return `dois turnos Opus por VAD, reabertura, mudo, interrupção por ${profile.plus ? "BOOT" : "toque"}, desligar pela pessoa, despedida do agente cancelada ao falar, desligar pelo agente sem código na tela e servidor antigo`;
   });
 
   await step("tz", async () => {
@@ -1435,7 +1458,8 @@ try {
 
   await step("home-info", async () => {
     // A tela principal com relógio (Ajustes › Tela principal): o agente menor e, em volta, a hora, a data, o próximo
-    // lembrete e o estado. Liga pelos Ajustes (segurando a hora), salva a tela de cada estado, confere que o agente
+    // lembrete (só quando há um) e o estado, com o servidor que atende ligações (o botão "Ligar"). Liga pelos Ajustes
+    // (segurando a hora), salva a tela de cada estado, liga pelo botão nas duas telas, confere os alvos, que o agente
     // continua animado e volta ao agente grande (o padrão) segurando a hora grande.
     if (!fake) return "só no servidor falso (ele marca lembretes e muda o estado sob comando)";
     const status = (text: string) =>
@@ -1471,15 +1495,56 @@ try {
       await noteSince(since, "ajustes salvos", 3000);
       await sleep(800);
     };
+    // Os alvos da tela: pelo menos 7 mm, inteiros na tela e sem um cobrir o outro.
+    const mm = profile.widthUm / (1000 * profile.w);
+    const checkTargets = async (name: string, want: string[]) => {
+      const list = await targets();
+      for (const label of want)
+        if (!list.some((t) => t.label === label)) throw new Error(`${name}: sem o alvo ${label}`);
+      for (const t of list) {
+        if (Math.min(t.w, t.h) < Math.ceil(7 / mm))
+          throw new Error(`${name}: ${t.label} mede ${(t.w * mm).toFixed(2)} × ${(t.h * mm).toFixed(2)} mm`);
+        if (t.x < 0 || t.y < 0 || t.x + t.w > profile.w || t.y + t.h > profile.h) throw new Error(`${name}: ${t.label} sai da tela`);
+        const other = list.find((b) => b !== t && b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h);
+        if (other) throw new Error(`${name}: ${t.label} sobrepõe ${other.label}`);
+      }
+      return list;
+    };
+    // Liga tocando no "Ligar" (no meio da área, depois de vários quadros da animação) e desliga pelo botão vermelho.
+    const dial = async (name: string) => {
+      const button = await until("o botão Ligar", 4000, async () => (await targets()).find((t) => t.label === "Ligar"));
+      await sleep(900);
+      const since = Date.now();
+      const x = button.x + Math.floor(button.w / 2), y = button.y + Math.floor(button.h / 2);
+      await touchPx(true, x, y);
+      await sleep(90);
+      await touchPx(false, x, y);
+      await until(`${name}: atender pelo toque no Ligar`, 6000, async () =>
+        (await frames()).find((f) => f.at >= since && f.frame.type === "call.ready"));
+      await sleep(900); // a tela de "chamando" vira a da ligação (os botões mudam de lugar)
+      await tapOn("Desligar");
+      await until(`${name}: o fim chegar ao servidor`, 4000, async () =>
+        (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "call.end"));
+      await until(`${name}: voltar à tela principal`, 6000, async () => (await targets()).find((t) => t.label === "Ligar"));
+    };
     const done: string[] = [];
     await back();
+    await fetch(`${server}/_fake/call`, { method: "POST", body: JSON.stringify({ on: true }) });
+    await reconnect();
     await choose("Lodi");
     await fakeReminder({ op: "sync", ids: [] });
     await sleep(800);
     await shot("30-principal-agente-grande");
+    await checkTargets("agente grande", ["Ligar", "Ajustes"]);
+    await dial("agente grande");
     await setHome(true);
-    if (!(await targets()).some((t) => t.label === "Relógio")) throw new Error("a tela com relógio não desenhou a hora");
+    await sleep(800);
     await shot("30-relogio-sem-lembrete");
+    // Sem lembrete marcado não há cartão: nem o alvo dele.
+    const free = await checkTargets("relógio sem lembrete", ["Relógio", "Ligar"]);
+    if (free.some((t) => t.label === "Lembretes")) throw new Error("o cartão de lembretes apareceu sem lembrete");
+    await dial("relógio");
+    done.push("liga pelo toque nas duas telas");
     // A animação continua no tamanho menor: dois quadros seguidos não são iguais.
     const a = Buffer.from((await api("/api/screen.png")) as ArrayBuffer);
     await sleep(350);
@@ -1493,6 +1558,17 @@ try {
     await noteSince(since, "lembrete de Lodi para");
     await sleep(900);
     await shot("30-relogio-lembrete");
+    // Com um marcado, o cartão aparece (na deitada, a linha, que não é alvo) e o toque nele abre o app Lembretes.
+    if (profile.w > profile.h * 1.5) {
+      await checkTargets("relógio com lembrete", ["Relógio", "Ligar"]);
+    } else {
+      await checkTargets("relógio com lembrete", ["Relógio", "Ligar", "Lembretes"]);
+      await tapOn("Lembretes");
+      await until("o app Lembretes", 4000, async () => (await targets()).find((t) => t.label === "Ligar pro médico"));
+      await swipe(120, 60, 120, 210, 300);
+      await until("voltar à tela com relógio", 4000, async () => (await targets()).find((t) => t.label === "Lembretes"));
+    }
+    done.push("cartão só com lembrete");
     // Um texto longo no lembrete (120 caracteres) e uma linha de estado longa: cortados com reticências, nunca por cima.
     await fakeReminder({
       op: "set",
@@ -1570,6 +1646,8 @@ try {
     if ((await targets()).some((t) => t.label === "Relógio")) throw new Error("o agente grande ainda desenha a hora grande");
     await shot("30-principal-agente-grande-de-volta");
     done.push("voltou ao agente grande pela hora grande");
+    await fetch(`${server}/_fake/call`, { method: "POST", body: JSON.stringify({ on: false }) });
+    await reconnect();
     return done.join("; ");
   });
 

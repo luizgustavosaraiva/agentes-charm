@@ -32,14 +32,18 @@ ui_pairing_hit_t ui_pairing_hit(int x, int y);
 // `marks[i]`: 0 nada, 1 trabalhando (âmbar), 2 terminou e há o que ler (verde).
 void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
                   const char *caption, bool warn);
-// O botão redondo "Ligar" na tela principal (só com um servidor que atende ligações) e se o toque caiu nele.
+// O botão "Ligar" na tela principal (só com um servidor que atende ligações) e se o toque caiu nele. A pergunta sai do
+// plano da tela de agora, como o desenho, e não da lista de alvos da última tela desenhada.
 void ui_set_home_call(bool on);
 bool ui_home_call_at(int x, int y);
+// O botão "Ajustes" no canto de baixo à direita da tela com o agente grande, e se o toque caiu nele.
+bool ui_home_settings_at(int x, int y);
 // A primeira linha (pixels) da tela principal abaixo da barra de status: o que muda ao trocar de agente.
 int ui_home_band_top(void);
 
 // A tela principal com o agente menor e as informações em volta (Ajustes › Tela principal: "Com relógio"): a hora
-// grande, a data na barra de status, o próximo lembrete e, como sempre, o nome, a legenda e os pontos do carrossel. A
+// grande, a data na barra de status, o próximo lembrete (só quando há um marcado) e, como sempre, o nome, a legenda e os
+// pontos do carrossel. A
 // organização sai da forma e do tamanho da tela, como as outras (veja "A tela principal com relógio" em ui.c).
 #define UI_HOME_REMINDERS 2  // quantos lembretes a tela mostra, no máximo (a de 320×240 mostra 2; as outras, 1)
 typedef struct {
@@ -49,7 +53,7 @@ typedef struct {
   bool clock_warn;    // o motivo é um problema (sem Wi-Fi), e não uma espera (acertando)
   char date[40];      // "sexta, 12 de dezembro"
   char date_short[24];  // "sex, 12 dez": onde a longa não cabe
-  int reminder_count;   // os próximos que esperam a hora (0: a tela diz que não há nenhum)
+  int reminder_count;   // os próximos que esperam a hora (0: sem cartão, o espaço fica para o resto)
   struct {
     char when[32];  // "15:00", "amanhã 9:30" (reminder_when)
     char text[REMINDER_TEXT_CHARS * 2 + 4];
@@ -61,6 +65,9 @@ void ui_set_home_info(const ui_home_info_t *info);
 // Se o ponto (unidades) está no relógio da tela principal, que segurado abre os Ajustes: a hora da barra de status, no
 // canto de cima à esquerda, ou a hora grande com o relógio (com o alvo de pelo menos 7 mm).
 bool ui_home_clock_at(int x, int y);
+// Se o ponto está no cartão do próximo lembrete da tela com relógio (que abre o app Lembretes). A deitada mostra o
+// lembrete numa linha só, baixa demais para um alvo de 7 mm: lá não há alvo.
+bool ui_home_reminders_at(int x, int y);
 // Tela de uma resposta: quem respondeu (rosto pequeno e nome), uma linha abaixo do nome e o texto, página `page`.
 // Devolve quantas páginas o texto tem.
 // `face` é o rosto pequeno (NULL: parado).

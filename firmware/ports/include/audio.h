@@ -25,3 +25,7 @@ void audio_touch(void);
 // Desliga codecs, amplificador e I2S depois de 3 s sem som (chame no laço principal). Religam sozinhos ao usar.
 void audio_idle_tick(void);
 bool audio_powered(void);
+// Na ligação: o amplificador descansa enquanto só se ouve, e o microfone (onde é um chip à parte) enquanto o agente
+// fala sem ninguém ouvir por cima. Voltam sozinhos no próximo audio_write e audio_read.
+void audio_amp_rest(void);
+void audio_mic_rest(void);

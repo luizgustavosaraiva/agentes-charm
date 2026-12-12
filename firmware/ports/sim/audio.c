@@ -85,3 +85,5 @@ void audio_idle_tick(void) {
   if (powered && os_us() - last_use_us >= 3000000) powered = false;
 }
 bool audio_powered(void) { return powered; }
+void audio_amp_rest(void) {}
+void audio_mic_rest(void) {}

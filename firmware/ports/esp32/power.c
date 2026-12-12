@@ -1,6 +1,8 @@
 #include "power.h"
 
+#include "audio.h"
 #include "board.h"
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_adc/adc_cali.h"
@@ -58,6 +60,9 @@ void power_init(void) {
   power_update();
 }
 
+#define REST_MS 60000
+static int64_t loaded_until_us;
+
 void power_update(void) {
   int mv = read_mv();
   now.charging = gpio_get_level(BOARD_CHG_STAT) == BOARD_CHG_ACTIVE_LEVEL;
@@ -67,10 +72,16 @@ void power_update(void) {
   if (sane) {
     filtered = filtered < 1 ? mv : filtered * 0.8f + mv * 0.2f;
     now.mv = (uint16_t)filtered;
+    // A porcentagem sai da tensão em repouso. Com o som ligado (o amplificador e os codecs: a fala, a ligação) a
+    // tensão cai, e volta em até um minuto depois. Então, na bateria, ela só desce com uma leitura tirada com o som
+    // desligado há pelo menos REST_MS. Uma leitura sob carga não trava um número baixo que a célula não tem. No USB,
+    // só sobe. Para a segurança, quem desliga com a bateria acabando olha a tensão, e não a porcentagem.
+    int64_t t_us = esp_timer_get_time();
+    if (audio_powered()) loaded_until_us = t_us + REST_MS * 1000LL;
+    bool rested = t_us >= loaded_until_us;
     uint8_t p = percent_of(now.mv);
-    // Na bateria a porcentagem só desce (a fala derruba a tensão por um instante); no USB só sobe.
     if (!now.battery) now.percent = p;
-    else if (now.usb ? p > now.percent : p < now.percent) now.percent = p;
+    else if (now.usb ? p > now.percent : rested && p < now.percent) now.percent = p;
   }
   now.battery = sane;
   static int64_t logged;

@@ -5,9 +5,9 @@
 #include <string.h>
 
 #include "board.h"
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
-#include "driver/i2s_tdm.h"
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
@@ -35,41 +35,26 @@ static int volume_percent = 80;
 static volatile bool powered;
 static volatile int64_t last_use_us;
 static SemaphoreHandle_t power_lock;
+// Na ligação, as partes paradas descansam (audio_amp_rest, audio_mic_rest): o amplificador enquanto só se ouve, e o
+// ES7210 (onde é um chip à parte) enquanto o agente fala sem ninguém ouvir por cima. Voltam sozinhas ao tocar e ao ler.
+static volatile bool amp_resting, mic_resting;
 
-// O formato que cada codec abre. O microfone sai em dois canais, o microfone e a referência do eco: na Waveshare o
-// ES7210 manda 4 canais em TDM e o driver fica com os dois primeiros (MIC1 e MIC3); no ES8311 sozinho, o esquerdo é
-// o microfone e o direito, o DAC.
-static esp_codec_dev_sample_info_t out_fmt(void) {
-  return (esp_codec_dev_sample_info_t){.bits_per_sample = 16, .channel = 2, .sample_rate = AUDIO_RATE};
-}
-static esp_codec_dev_sample_info_t in_fmt(void) {
-#if BOARD_MIC_ES7210
-  return (esp_codec_dev_sample_info_t){.bits_per_sample = 16,
-                                       .channel = 4,
-                                       .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1),
-                                       .sample_rate = AUDIO_RATE};
-#else
-  return out_fmt();
-#endif
-}
-
-// O ganho de entrada: o microfone a 30 dB, como sempre. Na Waveshare a referência (MIC3, o DAC de volta) chega em
-// nível de linha e fica no ganho mínimo, para não saturar; os números do ES7210 são os do microfone físico.
-static void set_gains(void) {
-#if BOARD_MIC_ES7210
-  esp_codec_dev_set_in_channel_gain(mic, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0), 30.0);
-  esp_codec_dev_set_in_channel_gain(mic, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(2), 0.0);
-#else
-  esp_codec_dev_set_in_gain(mic, 30.0);
-#endif
-}
-
+// Os dois codecs abrem no mesmo formato, 16 bits em estéreo, e o microfone a 30 dB: o caminho da fala é o da 0.24.0.
+// O esquerdo é o microfone (o MIC1 do ES7210, ou o do ES8311); no ES8311 sozinho, o direito é o DAC de volta, a
+// referência do eco.
+//
+// Na Waveshare não há referência: o MIC3 do ES7210 (a saída de volta) só chega em TDM de 4 canais, e o TDM na entrada
+// com o padrão de 2 canais na saída não forma o duplex no ESP-IDF 6 (o quadro de 64 bits não bate com o de 32,
+// i2s_channel_try_to_constitute_duplex). Os dois lados ficavam mestres nos mesmos pinos de BCLK e WS, e o relógio
+// que chegava aos codecs era o do último a configurar: a 0.25.0 piorou a fala por isso. A ligação lá interrompe pelo
+// toque, como em toda placa sem referência.
 static bool open_codecs(void) {
-  esp_codec_dev_sample_info_t out = out_fmt(), in = in_fmt();
-  bool ok = esp_codec_dev_open(speaker, &out) == ESP_CODEC_DEV_OK;
+  esp_codec_dev_sample_info_t fmt = {.bits_per_sample = 16, .channel = 2, .sample_rate = AUDIO_RATE};
+  bool ok = esp_codec_dev_open(speaker, &fmt) == ESP_CODEC_DEV_OK;
   // Um ES8311 sozinho é um aparelho só (entrada e saída).
-  if (mic != speaker) ok &= esp_codec_dev_open(mic, &in) == ESP_CODEC_DEV_OK;
-  set_gains();
+  if (mic != speaker) ok &= esp_codec_dev_open(mic, &fmt) == ESP_CODEC_DEV_OK;
+  esp_codec_dev_set_in_gain(mic, 30.0);
+  amp_resting = mic_resting = false;
   return ok;
 }
 
@@ -102,8 +87,8 @@ static i2c_master_bus_handle_t i2c_init(void) {
   return bus;
 }
 
-// Um barramento I2S em duplex: o ES8311 recebe pelo DOUT e o microfone envia pelo DIN. Com o ES7210, a entrada é em
-// TDM (4 canais), como o xiaozhi-esp32 faz nesta placa: só assim o MIC3, a referência do eco, chega pelo mesmo fio.
+// Um barramento I2S em duplex: o ES8311 recebe pelo DOUT e o microfone envia pelo DIN, no mesmo formato (veja
+// open_codecs).
 static void i2s_init(i2s_chan_handle_t *tx, i2s_chan_handle_t *rx) {
   i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chan.auto_clear = true;
@@ -122,26 +107,7 @@ static void i2s_init(i2s_chan_handle_t *tx, i2s_chan_handle_t *rx) {
   };
   std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
   ESP_ERROR_CHECK(i2s_channel_init_std_mode(*tx, &std));
-#if BOARD_MIC_ES7210
-  i2s_tdm_config_t tdm = {
-      .clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(AUDIO_RATE),
-      .slot_cfg = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO,
-                                                      I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3),
-      .gpio_cfg =
-          {
-              .mclk = BOARD_I2S_MCLK,
-              .bclk = BOARD_I2S_BCLK,
-              .ws = BOARD_I2S_WS,
-              .dout = I2S_GPIO_UNUSED,
-              .din = BOARD_I2S_DIN,
-          },
-  };
-  tdm.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
-  tdm.clk_cfg.bclk_div = 8;
-  ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(*rx, &tdm));
-#else
   ESP_ERROR_CHECK(i2s_channel_init_std_mode(*rx, &std));
-#endif
   // Os canais são ligados ao abrir os codecs (esp_codec_dev_open) e desligados ao fechar (audio_idle_tick).
 }
 
@@ -178,12 +144,11 @@ void audio_init(void) {
   speaker = esp_codec_dev_new(&out_cfg);
 
 #if BOARD_MIC_ES7210
-  // Microfones: ES7210 no endereço 0x40 (0x80 na notação de 8 bits). Os quatro canais ligados põem o chip em TDM: o
-  // MIC1 é o microfone de sempre, o MIC3 a referência do eco.
+  // Microfones: ES7210 no endereço 0x40 (0x80 na notação de 8 bits), MIC1 e MIC2 (o MIC1 é o que se lê).
   audio_codec_i2c_cfg_t in_i2c = {.port = I2C_NUM_0, .addr = ES7210_CODEC_DEFAULT_ADDR, .bus_handle = bus};
   es7210_codec_cfg_t es7210 = {
       .ctrl_if = audio_codec_new_i2c_ctrl(&in_i2c),
-      .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4,
+      .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2,
   };
   esp_codec_dev_cfg_t in_cfg = {
       .dev_type = ESP_CODEC_DEV_TYPE_IN,
@@ -207,8 +172,8 @@ void audio_init(void) {
   esp_codec_dev_set_vol_curve(speaker, &vol_curve);
 
   ESP_LOGI(TAG, "codecs prontos: alto-falante ES8311, %s (%d Hz), referência do eco %s",
-           BOARD_MIC_ES7210 ? "microfones ES7210 em TDM" : "microfone ES8311", AUDIO_RATE,
-           BOARD_AEC_REF ? (BOARD_MIC_ES7210 ? "no MIC3" : "no canal direito") : "nenhuma");
+           BOARD_MIC_ES7210 ? "microfones ES7210" : "microfone ES8311", AUDIO_RATE,
+           BOARD_AEC_REF ? "no canal direito" : "nenhuma");
 }
 
 void audio_volume(int percent) {
@@ -224,8 +189,44 @@ void audio_speaker(int on) {
 
 bool audio_has_ref(void) { return BOARD_AEC_REF; }
 
+void audio_amp_rest(void) {
+  xSemaphoreTake(power_lock, portMAX_DELAY);
+  if (powered && !amp_resting && BOARD_PA_EN >= 0) {
+    gpio_set_level(BOARD_PA_EN, 0);
+    amp_resting = true;
+  }
+  xSemaphoreGive(power_lock);
+}
+
+void audio_mic_rest(void) {
+  xSemaphoreTake(power_lock, portMAX_DELAY);
+  if (powered && !mic_resting && mic != speaker) {
+    esp_codec_dev_close(mic);
+    mic_resting = true;
+  }
+  xSemaphoreGive(power_lock);
+}
+
+// O que descansou volta antes de ler ou tocar.
+static void wake_parts(bool want_mic, bool want_amp) {
+  if (!(want_mic && mic_resting) && !(want_amp && amp_resting)) return;
+  xSemaphoreTake(power_lock, portMAX_DELAY);
+  if (powered && want_mic && mic_resting) {
+    esp_codec_dev_sample_info_t fmt = {.bits_per_sample = 16, .channel = 2, .sample_rate = AUDIO_RATE};
+    if (esp_codec_dev_open(mic, &fmt) != ESP_CODEC_DEV_OK) ESP_LOGW(TAG, "o microfone não reabriu");
+    esp_codec_dev_set_in_gain(mic, 30.0);
+    mic_resting = false;
+  }
+  if (powered && want_amp && amp_resting) {
+    gpio_set_level(BOARD_PA_EN, 1);
+    amp_resting = false;
+  }
+  xSemaphoreGive(power_lock);
+}
+
 void audio_read_ref(int16_t *mono, int16_t *ref, size_t frames) {
   power_up();
+  wake_parts(true, false);
   while (frames > 0) {
     size_t n = frames < CHUNK_FRAMES ? frames : CHUNK_FRAMES;
     esp_codec_dev_read(mic, rx_stereo, n * 2 * sizeof(int16_t));
@@ -243,6 +244,7 @@ void audio_read(int16_t *mono, size_t frames) { audio_read_ref(mono, NULL, frame
 
 void audio_write(const int16_t *mono, size_t frames) {
   power_up();
+  wake_parts(false, true);
   while (frames > 0) {
     size_t n = frames < CHUNK_FRAMES ? frames : CHUNK_FRAMES;
     for (size_t i = 0; i < n; i++) tx_stereo[2 * i] = tx_stereo[2 * i + 1] = mono[i];
@@ -259,7 +261,7 @@ void audio_idle_tick(void) {
   xSemaphoreTake(power_lock, portMAX_DELAY);
   if (powered && esp_timer_get_time() - last_use_us >= 3000000) {
     esp_codec_dev_close(speaker);
-    if (mic != speaker) esp_codec_dev_close(mic);
+    if (mic != speaker && !mic_resting) esp_codec_dev_close(mic);
     powered = false;
     ESP_LOGI(TAG, "áudio desligado (sem som há 3 s)");
   }

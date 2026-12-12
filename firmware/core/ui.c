@@ -263,14 +263,23 @@ void ui_draw_charging(uint16_t *fb, const power_t *p, float t, const char *line)
 // tela (inteira e só a animação) usam o mesmo plano.
 //
 // A tela principal com relógio (Ajustes › Tela principal): o agente menor (ui_avatar_fit, até HOME_SMALL_UM de lado),
-// a hora grande, a data na barra de status no lugar da hora pequena e o próximo lembrete; o nome e a legenda vão ao
-// lado do agente. Pela forma:
+// a hora grande, a data na barra de status no lugar da hora pequena e, só quando há um marcado, o próximo lembrete; o
+// nome e a legenda vão ao lado do agente. Sem lembrete o cartão não aparece: a pilha fica centrada na tela, com mais ar,
+// e a legenda ganha linhas. Pela forma:
 //   - quadrada: a hora no alto, ao centro; o agente à esquerda, com o nome e a legenda ao lado; o cartão do próximo
 //     lembrete e os pontos embaixo. Uma tela mais larga (320×240) lista os dois próximos lembretes, em vez de esticar;
 //   - deitada: o agente à esquerda, sozinho na coluna dele; à direita, de cima para baixo, a hora, o nome, a legenda, o
 //     lembrete numa linha e os pontos;
 //   - redonda: a mesma pilha da quadrada, centrada no círculo, cada faixa na largura da corda dela.
 // A legenda (o estado) vem antes do lembrete: quando não cabe nas linhas dela, ocupa o lugar do lembrete.
+//
+// Os botões redondos fazem parte do plano. Com o agente grande, como num relógio de pulso: "Ligar" (o verde com o
+// telefone, só com um servidor que atende ligações, ui_set_home_call) no canto de baixo à esquerda e "Ajustes" no da
+// direita; o nome, a legenda (duas linhas) e os pontos na coluna do meio, entre eles. Na redonda, os cantos sobem até a
+// corda; na deitada, os dois ficam lado a lado no canto de baixo à direita. Com relógio, o "Ligar" fica na ponta
+// direita da linha do agente, com a palavra embaixo (os Ajustes abrem segurando a hora). A área de toque tem 7 mm
+// (ui_call_rect) e é a mesma no desenho e na pergunta "o toque caiu nele?" (ui_home_call_at, ui_home_settings_at), que
+// sai do plano, nunca da lista da última tela.
 
 typedef struct {
   int status_y;
@@ -289,16 +298,25 @@ typedef struct {
   int dots_cx;
   int rem_x, rem_y, rem_w, rem_h;    // o lugar do lembrete
   int rem_cards;                     // quantos lembretes o cartão mostra (0: sem cartão, uma linha só, na deitada)
+  bool reminders;                    // há um lembrete marcado: a tela mostra o lugar dele
+  // O botão "Ligar": o centro e o diâmetro do desenho, e a palavra embaixo (call_label_y < 0: sem lugar para ela).
+  bool call;
+  int call_cx, call_cy, call_d, call_label_y;
+  // O botão "Ajustes" (com o agente grande, no canto de baixo à direita; o "Ligar" fica no da esquerda).
+  bool gear;
+  int gear_cx, gear_cy, gear_d;
 } home_plan_t;
 
 // Quanto a coluna da tela principal ocupa acima e abaixo do corpo: a barra de status e o que o acessório e os pontos
 // de "pensando" pedem em cima (52 unidades até o corpo, como nas telas de 240 px); o nome, a legenda e os pontos do
 // carrossel embaixo (72).
 #define HOME_ABOVE 52
-#define HOME_BELOW 72
+// Abaixo do corpo: o nome, duas linhas de legenda e os pontos (home_below).
 
 // O que a tela mostra com relógio (ui_set_home_info). Na PSRAM: a RAM interna fica para o Wi-Fi e o áudio.
 BIG_STATIC static ui_home_info_t home_info;
+// O servidor atende ligações (ui_set_home_call): a tela mostra o botão "Ligar".
+static bool home_call;
 
 void ui_set_home_info(const ui_home_info_t *info) {
   if (info && info->on) home_info = *info;
@@ -313,7 +331,13 @@ void ui_set_home_info(const ui_home_info_t *info) {
 // O cartão do lembrete: duas linhas (quando e o quê) ao lado do ícone.
 #define HOME_CARD_H 40
 #define HOME_CARD_LIST_W 280  // a partir desta largura o cartão lista os dois próximos, um por linha (a de 320×240)
-#define HOME_CLOCK_ROOM 20   // quanto o alvo do relógio pode crescer para cima e para baixo até os 7 mm
+#define HOME_CLOCK_ROOM 24   // quanto o alvo do relógio pode crescer para cima e para baixo até os 7 mm
+#define HOME_CARD_ROOM 12   // quanto o alvo do cartão cresce para cima e para baixo (até o agente e os pontos)
+#define HOME_FREE_BELOW 18   // sem o cartão do lembrete: do fim do agente até os pontos
+#define HOME_CORNER_D 36     // os botões dos cantos com o agente grande ("Ligar" e "Ajustes")
+#define HOME_CALL_D_INFO 34  // e na linha do agente menor
+#define HOME_CALL_D_WIDE 28  // na deitada
+#define HOME_CALL_LABEL "Ligar"
 
 // O que o agente pede acima do corpo: o acessório mais alto (o chapéu de festa passa meio corpo) e os pontos de
 // "pensando" (22 unidades acima, 7 de altura).
@@ -322,14 +346,51 @@ static int home_room_above(int as) { return as / 2 + 4 > 26 ? as / 2 + 4 : 26; }
 // A altura da hora grande, com a sombra (um terço de célula abaixo).
 static int clock_height(int cell) { return 7 * cell + cell / 3 + 1; }
 
+// Os botões redondos nos cantos de baixo, com o agente grande: "Ligar" à esquerda (só com um servidor que atende) e
+// "Ajustes" à direita, como no relógio de pulso. Na redonda, sobre a corda da altura deles. O nome, a legenda e os
+// pontos ficam na coluna do meio, entre as duas áreas de toque (7 mm cada, ui_call_rect).
+static int corner_y(int d) {
+  if (screen()->form != SCREEN_ROUND) return UH - 6 - d / 2;
+  int cx, cy, r;
+  screen_circle(&cx, &cy, &r);
+  return cy + r * 62 / 100 - d / 2;
+}
+
+static void plan_corners(home_plan_t *p) {
+  const int d = HOME_CORNER_D, cy = corner_y(d);
+  int l = 0, r = UW;
+  screen_band(cy - d / 2, cy + d / 2, 4, &l, &r);
+  p->gear = true, p->gear_d = d, p->gear_cy = cy, p->gear_cx = r - 4 - d / 2;
+  if (home_call) {
+    p->call = true, p->call_d = d, p->call_cy = cy, p->call_cx = l + 4 + d / 2, p->call_label_y = -1;
+  }
+  // A coluna do meio: entre as áreas de toque dos dois cantos (ou a mesma folga dos dois lados, sem o "Ligar").
+  rect_t g = ui_call_rect(p->gear_cx, p->gear_cy, d);
+  p->text_w = 2 * (g.x - 4 - p->text_cx);
+  p->text_x = p->text_cx - p->text_w / 2;
+}
+
+// Com relógio, na ponta direita da linha do agente (`right` é onde a linha acaba), no meio da altura do corpo; a coluna
+// do nome e da legenda termina antes dele.
+static void plan_call_row(home_plan_t *p, int right) {
+  const int d = HOME_CALL_D_INFO, label = lh(F_SMALL) + 2;
+  int half = (text_w(F_SMALL, HOME_CALL_LABEL) + 1) / 2, column = half > d / 2 ? half : d / 2;
+  p->call = true, p->call_d = d;
+  p->call_cx = right - column;
+  p->call_cy = p->ay + p->as / 2 - label / 2;
+  p->call_label_y = p->call_cy + d / 2 + 2;
+  p->text_w = p->call_cx - column - 8 - p->text_x;
+}
+
 static void home_plan_info(home_plan_t *p) {
   p->info = true;
   p->fit_name = true;
   p->status_y = 6;
+  p->reminders = home_info.reminder_count > 0;
   int k, as;
   if (WIDE) {
     // O agente à esquerda, centrado na altura que sobra abaixo da barra de status (pela altura, não pela medida: a
-    // tela é baixa). À direita, a hora, o nome, uma linha de legenda, o lembrete e os pontos.
+    // tela é baixa). À direita, a hora, o nome, a legenda, o lembrete (havendo um) e os pontos.
     p->clear_top = p->status_y + STATUS_H + 2;
     int room = UH - p->clear_top;
     int want = screen_um_units(HOME_SMALL_UM), fit = room * 2 / 3 - 12;
@@ -345,56 +406,74 @@ static void home_plan_info(home_plan_t *p) {
     p->clock_x = p->text_x, p->clock_y = p->clear_top + 2;
     p->name_y = p->clock_y + clock_height(p->clock_cell) + 2;
     p->caption_y = p->name_y + lh(F_TITLE) + 1;
-    p->caption_lines = 1;
     p->rem_cards = 0;
     p->rem_x = p->text_x, p->rem_w = p->text_w, p->rem_h = lh(F_SMALL);
     p->rem_y = p->caption_y + lh(F_SMALL) + 3;
+    // Sem lembrete, a linha dele fica para a legenda.
+    p->caption_lines = p->reminders ? 1 : 2;
     p->dots_y = UH - 12, p->dots_cx = p->text_x + p->text_w / 2;
+    if (home_call) {
+      // No canto de baixo à direita, sem palavra embaixo: a tela é baixa. A área de toque dele começa onde a da hora
+      // acaba (clock_target), e o nome, a legenda e o lembrete terminam antes dela.
+      const int d = HOME_CALL_D_WIDE, side = screen_touch_min_ceil() > d ? screen_touch_min_ceil() : d;
+      p->call = true, p->call_d = d, p->call_label_y = -1;
+      p->call_cx = UW - side / 2, p->call_cy = UH - side / 2;
+      p->text_w = UW - side - 4 - p->text_x;
+      p->rem_w = p->text_w;
+    }
     return;
   }
   // Quadrada e redonda: de cima para baixo, a barra de status, a hora, o agente com o nome e a legenda ao lado, o
-  // lembrete e os pontos. Na quadrada a pilha começa no alto; na redonda, centrada no círculo.
+  // lembrete (havendo um) e os pontos. A pilha fica centrada na tela; com o cartão, na quadrada, ela já a enche.
   bool round = screen()->form == SCREEN_ROUND;
   int cx, cy, r;
   screen_circle(&cx, &cy, &r);
-  if (!round) cx = UW / 2;
+  if (!round) cx = UW / 2, cy = UH / 2;
   int want = screen_um_units(HOME_SMALL_UM);
   ui_avatar_fit(want, want, &k, &as);
   p->k = k, p->as = as;
   p->clock_cell = round ? 6 : 5;
   int clock_y = STATUS_H + 6, clock_h = clock_height(p->clock_cell);
   int ay = clock_y + clock_h + home_room_above(as);
-  int rem_y = ay + as + (k > 1 ? as / 10 : 6) + 4;
-  int dots_y = rem_y + HOME_CARD_H + 10;
-  int top = round ? cy - (dots_y + 6) / 2 : 6;
+  int body_end = ay + as + (k > 1 ? as / 10 : 6);
+  int rem_y = body_end + 4;
+  // O cartão tem pelo menos a altura que, com a folga de cima e de baixo, dá os 7 mm do toque (a redonda é mais densa).
+  int card_h = screen_touch_min() - 2 * HOME_CARD_ROOM > HOME_CARD_H ? screen_touch_min() - 2 * HOME_CARD_ROOM : HOME_CARD_H;
+  int dots_y = p->reminders ? rem_y + card_h + 10 : body_end + HOME_FREE_BELOW;
+  int top = cy - (dots_y + 6) / 2;
+  if (top < 6) top = 6;
   p->status_y = top;
   p->clock_x = cx, p->clock_y = top + clock_y;
   p->clear_top = p->clock_y + clock_h;
   p->ay = top + ay;
-  p->rem_y = top + rem_y, p->rem_h = HOME_CARD_H;
+  p->rem_y = top + rem_y, p->rem_h = card_h;
   p->dots_y = top + dots_y, p->dots_cx = cx;
   // O agente e a coluna: na quadrada, da margem esquerda até a direita; na redonda, o par centrado na corda mais curta
   // da faixa dele.
   int left = 14, right = UW - 12;
   if (round) {
     screen_band(p->clear_top, p->ay + as, 12, &left, &right);
-    int column = right - left - as - HOME_GAP;
-    if (column > 160) column = 160;
+    int column = right - left - as - HOME_GAP, most = 160 + (home_call ? HOME_CALL_D_INFO + 8 : 0);
+    if (column > most) column = most;
     left = cx - (as + HOME_GAP + column) / 2;
     right = left + as + HOME_GAP + column;
   }
   p->ax = left;
   p->text_x = p->ax + as + HOME_GAP;
   p->text_w = right - p->text_x;
+  if (home_call) plan_call_row(p, right);
   p->clear_x0 = p->ax - 10, p->clear_x1 = p->text_x - 3;
   p->name_y = p->ay;
   p->caption_y = p->name_y + lh(F_TITLE) + 2;
-  p->caption_lines = (p->ay + as - p->caption_y) / lh(F_SMALL);
+  // A legenda cabe ao lado do corpo (até o cartão); sem o cartão, desce até perto dos pontos.
+  int bottom = p->reminders ? p->rem_y - 2 : p->dots_y - 6;
+  p->caption_lines = (bottom - p->caption_y) / lh(F_SMALL);
+  if (p->caption_lines > 4) p->caption_lines = 4;
   if (p->caption_lines < 1) p->caption_lines = 1;
   // O lembrete: na largura da tela (na redonda, da corda); numa tela larga, os dois próximos.
   int l = 12, rr = UW - 12;
   if (round) {
-    screen_band(p->rem_y, p->rem_y + HOME_CARD_H, 18, &l, &rr);
+    screen_band(p->rem_y, p->rem_y + p->rem_h, 18, &l, &rr);
     if (rr - l > 220) l = cx - 110, rr = cx + 110;
   }
   p->rem_x = l, p->rem_w = rr - l;
@@ -402,11 +481,13 @@ static void home_plan_info(home_plan_t *p) {
 }
 
 // Se a coluna com o corpo de `as` unidades cabe no círculo com o topo da barra de status em `top`.
+static int home_below(void) { return 8 + lh(F_TITLE) + 2 + 2 * lh(F_SMALL) + 18; }
+
 static bool home_fits_circle(int top, int as) {
   int cx, cy, r, l, rr;
   screen_circle(&cx, &cy, &r);
   int ay = top + HOME_ABOVE;
-  if (top < cy - r + 4 || ay + as + HOME_BELOW > cy + r - 4) return false;
+  if (top < cy - r + 4 || ay + as + home_below() > cy + r - 4) return false;
   screen_band(top, top + STATUS_H, 14, &l, &rr);
   if (rr - l < 150) return false;  // a hora, o Wi-Fi e a bateria
   screen_band(ay, ay + as, 0, &l, &rr);
@@ -424,13 +505,24 @@ static void home_plan(home_plan_t *p) {
     p->ax = 14, p->ay = 24 + (UH - 24 - p->as) / 3;
     p->k = ui_avatar_scale(p->as, p->as);
     if (p->k > 0) p->as = ui_avatar_units(p->k);
-    int text_x = p->ax + p->as + 12;
+    int text_x = p->ax + p->as + 12, text_end = UW - 6;
     p->clear_x1 = text_x - 4;
-    p->text_cx = text_x + (UW - 6 - text_x) / 2;
-    p->name_y = 30;
-    p->caption_y = p->name_y + lh(F_TITLE) + 4;
-    p->caption_lines = (UH - 18 - p->caption_y) / lh(F_SMALL);
-    p->dots_y = UH - 12;
+    // "Ajustes" no canto de baixo à direita e "Ligar" ao lado dele, na faixa de baixo da coluna do texto (a tela é
+    // baixa: o nome e a legenda ficam acima deles, e os pontos sob o agente).
+    const int d = HOME_CALL_D_WIDE, side = screen_touch_min_ceil() > d ? screen_touch_min_ceil() : d;
+    p->gear = true, p->gear_d = d;
+    p->gear_cx = UW - side / 2, p->gear_cy = UH - side / 2;
+    if (home_call) {
+      p->call = true, p->call_d = d, p->call_label_y = -1;
+      p->call_cx = p->gear_cx - side - (side & 1), p->call_cy = p->gear_cy;  // as duas áreas lado a lado, sem cruzar
+    }
+    p->text_x = text_x, p->text_w = text_end - text_x;
+    p->text_cx = text_x + p->text_w / 2;
+    p->name_y = 26;
+    p->caption_y = p->name_y + lh(F_TITLE) + 2;
+    p->caption_lines = (UH - side - 2 - p->caption_y) / lh(F_SMALL);
+    if (p->caption_lines < 1) p->caption_lines = 1;
+    p->dots_y = UH - 10, p->dots_cx = p->ax + p->as / 2;
     p->fit_name = true;
     return;
   }
@@ -440,7 +532,7 @@ static void home_plan(home_plan_t *p) {
     int cx, cy, r;
     screen_circle(&cx, &cy, &r);
     for (int k = ui_avatar_scale(2 * r, 2 * r); k >= 1; k--) {
-      int as = ui_avatar_units(k), top = cy - (HOME_ABOVE + as + HOME_BELOW) / 2;
+      int as = ui_avatar_units(k), top = cy - (HOME_ABOVE + as + home_below()) / 2;
       if (!home_fits_circle(top, as)) continue;
       p->k = k, p->as = as;
       p->status_y = top;
@@ -451,54 +543,54 @@ static void home_plan(home_plan_t *p) {
     }
   }
   if (!p->as) {  // no quadro: o corpo no espaço entre a barra e os textos
-    int room = UH - HOME_ABOVE - HOME_BELOW;
+    int room = UH - HOME_ABOVE - home_below();
     p->k = ui_avatar_scale(UW - 40, room);
     p->as = p->k ? ui_avatar_units(p->k) : room;
     p->ax = (UW - p->as) / 2, p->ay = HOME_ABOVE + (room - p->as) / 2;
   }
-  p->name_y = p->ay + p->as + 10;
-  p->caption_y = p->ay + p->as + 34;
-  p->caption_lines = 1;
-  p->dots_y = p->ay + p->as + 58;
+  p->name_y = p->ay + p->as + 8;
+  p->caption_y = p->name_y + lh(F_TITLE) + 2;
+  p->caption_lines = 2;
+  p->dots_y = p->caption_y + 2 * lh(F_SMALL) + 6;
+  plan_corners(p);
 }
 
 // ---- O botão "Ligar" -------------------------------------------------------------------------------------------------
-// Só com um servidor que atende ligações (ui_set_home_call): sem ele a tela é a de sempre, pixel a pixel. Ao lado do
-// agente, embaixo à direita do corpo (onde a coluna deixa lugar e o círculo da redonda não corta); na deitada, no canto
-// de baixo à direita da coluna do texto; com relógio, na ponta direita da linha do nome. O toque cresce até 7 mm.
 #define HOME_CALL_TARGET 60
-static bool home_call;
+#define HOME_GEAR_TARGET 61
 
 void ui_set_home_call(bool on) { home_call = on; }
 
-static bool call_button_place(const home_plan_t *p, int *cx, int *cy, int *d) {
-  if (!home_call) return false;
-  if (p->info) {
-    *d = 28, *cx = p->text_x + p->text_w - *d / 2, *cy = p->name_y + lh(F_TITLE) / 2;
-  } else if (WIDE) {
-    *d = 30, *cx = UW - 6 - *d / 2, *cy = UH - 6 - *d / 2;
-  } else {
-    *d = screen()->round ? 28 : 36;
-    int l, r, right = p->ax + p->as;
-    *cy = p->ay + p->as - *d / 2;
-    screen_band(*cy - *d / 2, *cy + *d / 2, 4, &l, &r);
-    if (r > UW) r = UW;
-    *cx = right + (r - right) / 2;
-    if (*cx > r - *d / 2) *cx = r - *d / 2;
-    if (*cx - *d / 2 < right + 2) return false;  // sem lugar ao lado do corpo
-  }
-  if (*cx + *d / 2 > UW) *cx = UW - *d / 2;
-  return true;
-}
-
+// O botão, a palavra embaixo (onde coube) e, na tela inteira, o alvo.
 static void draw_call_button(uint16_t *fb, const home_plan_t *p, bool target) {
-  int cx, cy, d;
-  if (!call_button_place(p, &cx, &cy, &d)) return;
-  ui_draw_phone_button(fb, cx, cy, d);
-  if (target) ui_call_target(HOME_CALL_TARGET, "Ligar", cx, cy, d);
+  if (p->gear) {  // "Ajustes": o disco elevado com a engrenagem dos Ajustes
+    const int d = p->gear_d, icon = d * 3 / 5;
+    round_rect(fb, p->gear_cx - d / 2, p->gear_cy - d / 2, d, d, d / 2, RAISED);
+    icon_draw(fb, ICON_SETTINGS, p->gear_cx - icon / 2, p->gear_cy - icon / 2, icon, NULL);
+    if (target) ui_call_target(HOME_GEAR_TARGET, "Ajustes", p->gear_cx, p->gear_cy, d);
+  }
+  if (!p->call) return;
+  ui_draw_phone_button(fb, p->call_cx, p->call_cy, p->call_d);
+  if (p->call_label_y >= 0)
+    draw_text(fb, F_SMALL, p->call_cx, p->call_label_y, HOME_CALL_LABEL, MUTED, ALIGN_CENTER);
+  if (target) ui_call_target(HOME_CALL_TARGET, HOME_CALL_LABEL, p->call_cx, p->call_cy, p->call_d);
 }
 
-bool ui_home_call_at(int x, int y) { return home_call && ui_target_at(x, y) == HOME_CALL_TARGET; }
+bool ui_home_settings_at(int x, int y) {
+  home_plan_t p;
+  home_plan(&p);
+  if (!p.gear) return false;
+  rect_t r = ui_call_rect(p.gear_cx, p.gear_cy, p.gear_d);
+  return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+bool ui_home_call_at(int x, int y) {
+  home_plan_t p;
+  home_plan(&p);
+  if (!p.call) return false;
+  rect_t r = ui_call_rect(p.call_cx, p.call_cy, p.call_d);
+  return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
 
 static void draw_agent_area(uint16_t *fb, const home_plan_t *p, const agent_t *a, bool done,
                             const agent_pose_t *pose) {
@@ -555,8 +647,28 @@ int ui_home_band_top(void) {
 static rect_t clock_target(const home_plan_t *p) {
   int w = ui_big_width("00:00", p->clock_cell), h = clock_height(p->clock_cell), y, th;
   ui_touch_band(p->clock_y, h, HOME_CLOCK_ROOM, &y, &th);
+  if (p->clock_left && y < 0) y = 0;  // na deitada, desce do topo da tela, e não passa da hora para baixo à toa
+  if (p->clock_left && th < screen_touch_min_ceil()) th = screen_touch_min_ceil();
+  if (p->clock_left && y + th > p->clock_y + h) y = p->clock_y + h - th < 0 ? 0 : p->clock_y + h - th;
   int x = p->clock_left ? p->clock_x : p->clock_x - w / 2;
   return (rect_t){x, y, w, th};
+}
+
+// O alvo do cartão do lembrete: o cartão, crescido para cima e para baixo até os 7 mm (sem passar da metade do vão até
+// o agente e os pontos). Só com o cartão (não na linha da deitada).
+static bool reminders_target(const home_plan_t *p, rect_t *out) {
+  if (!p->info || !p->reminders || p->rem_cards == 0) return false;
+  int y, h;
+  ui_touch_band(p->rem_y, p->rem_h, HOME_CARD_ROOM, &y, &h);
+  *out = (rect_t){p->rem_x, y, p->rem_w, h};
+  return true;
+}
+
+bool ui_home_reminders_at(int x, int y) {
+  home_plan_t p;
+  home_plan(&p);
+  rect_t r;
+  return reminders_target(&p, &r) && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
 bool ui_home_clock_at(int x, int y) {
@@ -607,12 +719,14 @@ static void draw_lines_fit(uint16_t *fb, const font_t *f, int x, int y, int widt
   }
 }
 
-// O cartão dos lembretes: o ícone do app Lembretes e, ao lado, um lembrete em duas linhas (quando, menor, e o quê) ou,
-// numa tela larga com mais de um, uma linha para cada (quando e o quê).
+// O cartão dos lembretes (só com um marcado): o ícone do app Lembretes e, ao lado, um lembrete em duas linhas (quando,
+// menor, e o quê) ou, numa tela larga com mais de um, uma linha para cada (quando e o quê).
 static void draw_reminder_card(uint16_t *fb, const home_plan_t *p) {
   const ui_home_info_t *h = &home_info;
   const int icon = 24;
   round_rect(fb, p->rem_x, p->rem_y, p->rem_w, p->rem_h, 10, RAISED);
+  rect_t t;
+  if (reminders_target(p, &t)) ui_target(1, "Lembretes", t.x, t.y, t.w, t.h);
   icon_draw(fb, ICON_REMINDERS, p->rem_x + 8, p->rem_y + (p->rem_h - icon) / 2, icon, NULL);
   int tx = p->rem_x + 8 + icon + 8, end = p->rem_x + p->rem_w - 10;
   char line[256];
@@ -631,12 +745,11 @@ static void draw_reminder_card(uint16_t *fb, const home_plan_t *p) {
     }
     return;
   }
-  bool empty = n == 0;
   int ty = p->rem_y + (p->rem_h - lh(F_SMALL) - lh(F_BODY)) / 2;
-  ui_fit(F_SMALL, empty ? "Lembretes" : h->reminders[0].when, end - tx, line, sizeof line);
-  draw_text(fb, F_SMALL, tx, ty, line, empty ? FAINT : MUTED, ALIGN_LEFT);
-  ui_fit(F_BODY, empty ? "Nenhum marcado" : h->reminders[0].text, end - tx, line, sizeof line);
-  draw_text(fb, F_BODY, tx, ty + lh(F_SMALL), line, empty ? MUTED : INK, ALIGN_LEFT);
+  ui_fit(F_SMALL, h->reminders[0].when, end - tx, line, sizeof line);
+  draw_text(fb, F_SMALL, tx, ty, line, MUTED, ALIGN_LEFT);
+  ui_fit(F_BODY, h->reminders[0].text, end - tx, line, sizeof line);
+  draw_text(fb, F_BODY, tx, ty + lh(F_SMALL), line, INK, ALIGN_LEFT);
 }
 
 static void draw_home_reminders(uint16_t *fb, const home_plan_t *p) {
@@ -647,11 +760,6 @@ static void draw_home_reminders(uint16_t *fb, const home_plan_t *p) {
   icon_draw(fb, ICON_REMINDERS, p->rem_x, p->rem_y, icon, NULL);
   int x = p->rem_x + icon + 6, end = p->rem_x + p->rem_w;
   char line[256];
-  if (!h->reminder_count) {
-    ui_fit(F_SMALL, "Nenhum lembrete", end - x, line, sizeof line);
-    draw_text(fb, F_SMALL, x, p->rem_y, line, FAINT, ALIGN_LEFT);
-    return;
-  }
   ui_fit(F_SMALL, h->reminders[0].when, end - x, line, sizeof line);
   x += draw_text(fb, F_SMALL, x, p->rem_y, line, INK, ALIGN_LEFT) + 6;
   if (x >= end) return;
@@ -674,19 +782,19 @@ static void draw_home_info(uint16_t *fb, const home_plan_t *p, const agent_t *a,
                    h->clock_warn ? WARN : MUTED, 2, p->clock_left ? ALIGN_LEFT : ALIGN_CENTER);
   }
   ui_target(0, "Relógio", t.x, t.y, t.w, t.h);
-  // O nome e a legenda ao lado do agente.
+  // O nome e a legenda ao lado do agente (antes do "Ligar", quando há).
   char line[160];
-  int call_cx, call_cy, call_d;
-  bool call = call_button_place(p, &call_cx, &call_cy, &call_d);
-  ui_fit(F_TITLE, a->name, p->text_w - (call ? call_d + 4 : 0), line, sizeof line);
+  ui_fit(F_TITLE, a->name, p->text_w, line, sizeof line);
   draw_text(fb, F_TITLE, p->text_x, p->name_y, line, INK, ALIGN_LEFT);
   draw_call_button(fb, p, true);
   bool done = count > 0 && marks && marks[index] == 2;
   uint16_t color = warn ? WARN : done ? OK : MUTED;
   bool has_caption = caption && caption[0];
-  if (has_caption && ui_count_lines(F_SMALL, caption, p->text_w, 8) <= p->caption_lines) {
+  if (has_caption && (!p->reminders || !warn || ui_count_lines(F_SMALL, caption, p->text_w, 8) <= p->caption_lines)) {
+    // A legenda nas linhas dela, e o que não couber termina em reticências. Só um problema (âmbar) que não cabe toma o
+    // lugar do lembrete: uma dica ou um estado longo não esconde o que está marcado.
     draw_lines_fit(fb, F_SMALL, p->text_x, p->caption_y, p->text_w, caption, color, p->caption_lines, ALIGN_LEFT);
-    draw_home_reminders(fb, p);
+    if (p->reminders) draw_home_reminders(fb, p);
   } else if (has_caption && p->rem_cards == 0) {  // na deitada, a legenda desce pela linha do lembrete
     int lines = (p->rem_y + p->rem_h - p->caption_y) / lh(F_SMALL);
     draw_lines_fit(fb, F_SMALL, p->text_x, p->caption_y, p->text_w, caption, color, lines, ALIGN_LEFT);
@@ -694,7 +802,7 @@ static void draw_home_info(uint16_t *fb, const home_plan_t *p, const agent_t *a,
     int lines = ui_count_lines(F_SMALL, caption, p->rem_w, 2);
     int y = p->rem_y + (p->rem_h - lines * lh(F_SMALL)) / 2;
     draw_lines_fit(fb, F_SMALL, p->rem_x + p->rem_w / 2, y, p->rem_w, caption, color, 2, ALIGN_CENTER);
-  } else {
+  } else if (p->reminders) {
     draw_home_reminders(fb, p);
   }
   draw_dots(fb, p->dots_cx, p->dots_y, a, index, count, marks);
@@ -710,27 +818,22 @@ void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const ui
   if (p.info) return draw_home_info(fb, &p, a, index, count, marks, caption, warn);
   char line[160];
   int left, right;
-  if (p.fit_name) {
-    screen_band(p.name_y, p.name_y + lh(F_TITLE), 10, &left, &right);
-    if (WIDE) left = p.clear_x1 + 4, right = UW - 6;
-    ui_fit(F_TITLE, a->name, right - left, line, sizeof line);
-    draw_text(fb, F_TITLE, p.text_cx, p.name_y, line, INK, ALIGN_CENTER);
-  } else {
-    draw_text(fb, F_TITLE, p.text_cx, p.name_y, a->name, INK, ALIGN_CENTER);
-  }
+  // O nome e a legenda na coluna do meio, entre os botões dos cantos (e, na redonda, dentro da corda).
+  screen_band(p.name_y, p.name_y + lh(F_TITLE), 10, &left, &right);
+  if (WIDE || right - left > p.text_w) left = p.text_x, right = p.text_x + p.text_w;
+  ui_fit(F_TITLE, a->name, right - left, line, sizeof line);
+  draw_text(fb, F_TITLE, p.text_cx, p.name_y, line, INK, ALIGN_CENTER);
   if (caption && caption[0]) {
     bool done = count > 0 && marks && marks[index] == 2;
     uint16_t color = warn ? WARN : done ? OK : MUTED;
-    if (WIDE) {
-      ui_draw_wrapped_center(fb, F_SMALL, p.text_cx, p.caption_y, UW - 6 - (p.clear_x1 + 4), caption, color,
-                             p.caption_lines);
-    } else {
-      screen_band(p.caption_y, p.caption_y + lh(F_SMALL), 10, &left, &right);
-      ui_fit(F_SMALL, caption, right - left, line, sizeof line);
-      draw_text(fb, F_SMALL, p.text_cx, p.caption_y, line, color, ALIGN_CENTER);
+    int width = p.text_w;
+    if (!WIDE) {
+      screen_band(p.caption_y, p.caption_y + p.caption_lines * lh(F_SMALL), 10, &left, &right);
+      if (right - left < width) width = right - left;
     }
+    ui_draw_wrapped_center(fb, F_SMALL, p.text_cx, p.caption_y, width, caption, color, p.caption_lines);
   }
-  draw_dots(fb, p.text_cx, p.dots_y, a, index, count, marks);
+  draw_dots(fb, p.dots_cx ? p.dots_cx : p.text_cx, p.dots_y, a, index, count, marks);
   draw_status(fb, p.status_y, status.clock, NULL);
   draw_call_button(fb, &p, true);
 }

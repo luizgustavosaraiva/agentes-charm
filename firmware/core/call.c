@@ -90,6 +90,20 @@ static void begin_turn(bool barge) {
   gain = 1, voice_rms = 0;
   // O que veio antes do começo, do mais velho ao mais novo (o quadro que fez começar é o último).
   int first = preroll_n < PREROLL_FRAMES ? 0 : preroll_at;
+  // O ganho já parte do nível da voz que está na pré-gravação, e não de 1: subindo aos poucos, as primeiras sílabas
+  // iam baixas ao reconhecimento.
+  double voiced = 0;
+  int voiced_n = 0;
+  for (int i = 0; i < preroll_n; i++) {
+    const int16_t *f = preroll[(first + i) % PREROLL_FRAMES];
+    float db = vad_dbfs(f, VAD_FRAME);
+    if (db >= vad.floor_db + 6) voiced += powf(10.0f, db / 10.0f), voiced_n++;
+  }
+  if (voiced_n) {
+    voice_rms = 32768.0f * sqrtf((float)(voiced / voiced_n));
+    float want = voice_rms > 30 ? 4000.0f / voice_rms : 1.0f;
+    gain = want > 12 ? 12 : want < 1 ? 1 : want;
+  }
   for (int i = 0; i < preroll_n; i++) {
     int16_t *f = preroll[(first + i) % PREROLL_FRAMES];
     agc_frame(f, vad.floor_db);

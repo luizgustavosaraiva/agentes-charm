@@ -45,11 +45,23 @@ export const FAKE_REPLY = "banana 👍🙂 ✅ pronto";
 type Socket = {
   send(data: string | Uint8Array): void;
   close(): void;
-  data: { token?: string; agentId?: string; talkBytes: number; call?: string; speaking?: AbortController };
+  data: {
+    token?: string;
+    agentId?: string;
+    talkBytes: number;
+    call?: string;
+    speaking?: AbortController;
+    // A despedida do agente: a fala acabou e, sem a pessoa falar de novo na espera, o servidor desliga.
+    hangingUp?: ReturnType<typeof setTimeout>;
+  };
 };
 
 // A resposta falada da ligação: longa o bastante para dar tempo de interromper, e com a fala chegando aos pedaços.
 export const FAKE_CALL_REPLY = "Claro. Estou aqui na ligação com você, pode falar quando quiser que eu escuto e respondo.";
+// A despedida quando o agente desliga (o `end_call` do servidor de verdade): só as palavras, nenhum código.
+export const FAKE_GOODBYE = "Combinado, até mais!";
+// A espera depois da despedida (o servidor de verdade espera 3 s): falar nela mantém a ligação.
+const HANG_UP_GRACE_MS = 1500;
 
 export function startFakeServer(port: number) {
   const pairs = new Map<string, { userCode: string; approved: boolean; board: string; model: string; asked?: string }>();
@@ -64,6 +76,8 @@ export function startFakeServer(port: number) {
   let features: string[] = [];
   // A ligação: se o servidor atende (anuncia "call" no `ready`), e o que o Charm mandou nela, para os testes.
   let calls = false;
+  // O próximo turno é o de desligar (`POST /_fake/hangup-next`): o agente se despede e o servidor desliga.
+  let hangupNext = false;
   const callLog: Record<string, unknown>[] = [];
   const finds: { state: string; by?: string }[] = [];
   // Os `decide` que o Charm mandou (a resposta a um pedido), do mais antigo ao mais novo.
@@ -128,8 +142,11 @@ export function startFakeServer(port: number) {
     ws.data.speaking = speaking;
     await Bun.sleep(300);
     if (speaking.signal.aborted || ws.data.call !== agentId) return;
-    const ms = 3000;
-    send(ws, { type: "reply", agentId, kind: "reply", text: FAKE_CALL_REPLY, audio: -1, estMs: ms, rate: 16000 });
+    const goodbye = hangupNext;
+    hangupNext = false;
+    const ms = goodbye ? 1200 : 3000;
+    const text = goodbye ? FAKE_GOODBYE : FAKE_CALL_REPLY;
+    send(ws, { type: "reply", agentId, kind: "reply", text, audio: -1, estMs: ms, rate: 16000 });
     const chunk = new Int16Array(1600);
     for (let at = 0; at < ms && !speaking.signal.aborted; at += 100) {
       for (let i = 0; i < chunk.length; i++) chunk[i] = Math.round(3000 * Math.sin((2 * Math.PI * 330 * (at * 16 + i)) / 16000));
@@ -139,6 +156,16 @@ export function startFakeServer(port: number) {
     send(ws, { type: "reply.end", agentId });
     send(ws, { type: "agent", agentId, state: "idle" });
     if (ws.data.speaking === speaking) ws.data.speaking = undefined;
+    if (goodbye && !speaking.signal.aborted) {
+      callLog.push({ type: "goodbye" });
+      ws.data.hangingUp = setTimeout(() => {
+        ws.data.hangingUp = undefined;
+        if (ws.data.call !== agentId) return;
+        callLog.push({ type: "hangup" });
+        send(ws, { type: "call.end", agentId, by: "agent", text: "" });
+        ws.data.call = undefined;
+      }, HANG_UP_GRACE_MS);
+    }
   };
 
   const server = Bun.serve<Socket["data"]>({
@@ -298,6 +325,10 @@ export function startFakeServer(port: number) {
           calls = ((await req.json().catch(() => ({}))) as { on?: boolean }).on !== false;
           return Response.json({ ok: true });
         }
+        case "POST /_fake/hangup-next": {
+          hangupNext = true;
+          return Response.json({ ok: true });
+        }
         case "POST /_fake/call-end": {
           const { text } = (await req.json().catch(() => ({}))) as { text?: string };
           for (const ws of sockets)
@@ -374,9 +405,17 @@ export function startFakeServer(port: number) {
         } else if (f.type === "call.end" || f.type === "talk.interrupt") {
           callLog.push(f);
           ws.data.speaking?.abort();
+          clearTimeout(ws.data.hangingUp);
+          ws.data.hangingUp = undefined;
           if (f.type === "call.end") ws.data.call = undefined;
         } else if (f.type === "talk.start") {
           ws.data.talkBytes = 0;
+          // A pessoa voltou a falar na espera da despedida: a ligação continua.
+          if (ws.data.hangingUp) {
+            clearTimeout(ws.data.hangingUp);
+            ws.data.hangingUp = undefined;
+            callLog.push({ type: "hangup-canceled" });
+          }
           if ((f as unknown as { call?: boolean }).call) callLog.push(f);
         } else if (f.type === "talk.end" && ws.data.call) {
           send(ws, { type: "sent", agentId: ws.data.call });

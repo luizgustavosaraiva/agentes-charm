@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "agent.h"
+#include "screen.h"
 
 typedef enum {
   CALL_UI_CALLING,   // chamando: o servidor ainda não atendeu
@@ -60,6 +61,8 @@ ui_more_hit_t ui_call_more_hit(int x, int y);
 // O botão redondo "Ligar" da tela principal, com o telefone (o desenho é de ui.c, que o põe onde a forma deixa).
 void ui_draw_phone_button(uint16_t *fb, int cx, int cy, int d);
 
-// O alvo de um botão desenhado em (cx, cy) com `d` unidades: um quadrado de pelo menos 7 mm, centrado no desenho e
-// inteiro na área útil (no quadro; na redonda, dentro do círculo). Usado pelos botões da ligação e pelo "Ligar".
+// A área de toque de um botão desenhado em (cx, cy) com `d` unidades: um quadrado de pelo menos 7 mm, centrado no
+// desenho e inteiro no quadro. Só a conta: quem pergunta "o toque caiu nele?" usa a mesma área que a tela registrou.
+rect_t ui_call_rect(int cx, int cy, int d);
+// Registra essa área como alvo `id` da tela (ui_target). Usado pelos botões da ligação e pelo "Ligar".
 void ui_call_target(int id, const char *label, int cx, int cy, int d);
