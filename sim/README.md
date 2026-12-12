@@ -63,6 +63,7 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `no-ai` | um agente sem IA (ou que não atende esta pessoa, `--kept`) mostra o motivo, e falar com ele volta com o aviso |
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
 | `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, som); confere a linha `AUTOTESTE` sem nenhuma falha |
+| `home-info` | (servidor falso) Ajustes › Tela principal pelo toque (segurando a hora): a tela com relógio sem e com lembretes, texto longo, "Te chamo pelo Charm", terminou, lembrete perdido, Sem IA, sem Wi-Fi, bateria fraca, ouvindo e falando; confere que o agente continua animado e volta ao agente grande segurando a hora grande |
 | `ota` | o app pede a atualização, o Charm baixa a imagem da sua placa, confere e grava, reinicia e volta |
 
 Os passos tocam nos botões **pelo nome**: cada tela do núcleo registra os botões que desenhou (o nome e a área, em

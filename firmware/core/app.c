@@ -105,6 +105,8 @@ static const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .ey
 static int64_t now_ms(void) { return os_us() / 1000; }
 static void reminder_event(const link_reminder_t *m);
 static void reminder_screen(const char *id, bool ringing);
+static void flush_changed(int y0, int y1);
+static int64_t wall_now(void);
 static void tz_online(void);
 static bool reminders_report(void);
 
@@ -318,9 +320,48 @@ static void show_decision(void) {
   present(fb);
 }
 
-static void show_home(void) {
-  if (finding) return show_find();
-  if (dec_open >= 0) return show_decision();  // o pedido fica por cima da tela principal até ser fechado
+// Os nomes da data, por extenso e curtos (o Relógio e a tela principal com relógio).
+static const char *const DAYS[] = {"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"};
+static const char *const DAYS_SHORT[] = {"dom", "seg", "ter", "qua", "qui", "sex", "sáb"};
+static const char *const MONTHS[] = {"janeiro", "fevereiro", "março",    "abril",   "maio",     "junho",
+                                     "julho",   "agosto",    "setembro", "outubro", "novembro", "dezembro"};
+static const char *const MONTHS_SHORT[] = {"jan", "fev", "mar", "abr", "mai", "jun",
+                                           "jul", "ago", "set", "out", "nov", "dez"};
+
+// O que a tela principal com relógio mostra agora (Ajustes › Tela principal): a hora e a data no fuso do servidor (ou
+// por que não há hora) e os próximos lembretes que esperam a hora. Com o agente grande, só diz isso à tela.
+static void home_info_update(void) {
+  BIG_STATIC static ui_home_info_t info;  // ~700 bytes: na PSRAM, como a cópia da tela
+  memset(&info, 0, sizeof info);
+  info.on = settings.home_info;
+  if (info.on) {
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (tm.tm_year + 1900 >= 2025) {
+      strftime(info.clock, sizeof info.clock, "%H:%M", &tm);
+      snprintf(info.date, sizeof info.date, "%s, %d de %s", DAYS[tm.tm_wday], tm.tm_mday, MONTHS[tm.tm_mon]);
+      snprintf(info.date_short, sizeof info.date_short, "%s, %d %s", DAYS_SHORT[tm.tm_wday], tm.tm_mday,
+               MONTHS_SHORT[tm.tm_mon]);
+    } else {
+      info.clock_warn = wifi_status().state != WIFI_CONNECTED;
+      strlcpy(info.clock_why, info.clock_warn ? "Sem hora certa · conecte o Wi-Fi" : "Acertando a hora pela internet…",
+              sizeof info.clock_why);
+    }
+    int64_t wall = wall_now();
+    for (int i = 0; i < reminders_count() && info.reminder_count < UI_HOME_REMINDERS; i++) {
+      const reminder_t *r = reminders_at(i);
+      if (r->state != REM_WAITING) continue;  // o perdido aparece na legenda; o já visto, em nenhum lugar
+      int n = info.reminder_count++;
+      reminder_when(r->at, wall ? wall : r->at, info.reminders[n].when, sizeof info.reminders[n].when);
+      strlcpy(info.reminders[n].text, r->text, sizeof info.reminders[n].text);
+    }
+  }
+  ui_set_home_info(&info);
+}
+
+// A tela principal no quadro (sem mandar ao painel).
+static void draw_home(void) {
   agent_pose_t pose;
   home_pose(&pose);
   const agent_t *a = agent_count ? &agents[current] : &PLACEHOLDER;
@@ -331,8 +372,21 @@ static void show_home(void) {
   bool warn;
   const char *text = caption(buf, sizeof buf, &warn);
   update_status();
+  home_info_update();
   ui_draw_home(fb, a, current, agent_count, marks, &pose, text, warn);
+}
+
+static void show_home(void) {
+  if (finding) return show_find();
+  if (dec_open >= 0) return show_decision();  // o pedido fica por cima da tela principal até ser fechado
+  draw_home();
   present(fb);
+}
+
+// A tela principal de novo, já à vista (a hora, a bateria, a legenda): ao painel vai só o retângulo que mudou.
+static void refresh_home(void) {
+  draw_home();
+  flush_changed(0, screen()->h);
 }
 
 // O rosto pequeno da tela de resposta: a vida de quem fala, e tonto de quem não conseguiu responder.
@@ -917,6 +971,8 @@ static void settings_changed(int sel) {
     link_set_speak(settings.speak);
   } else if (sel == SET_TOUCH_TALK) {
     touch_set_hold_ms(700);  // dentro dos Ajustes; na tela principal vale home_hold_ms()
+  } else if (sel == SET_HOME) {
+    LOGI(TAG, "tela principal: %s", settings.home_info ? "agente menor com relógio" : "agente grande");
   }
 }
 
@@ -2571,9 +2627,6 @@ static void alarm_edit(void) {
 }
 
 static void clock_app(void) {
-  static const char *const DAYS[] = {"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"};
-  static const char *const MONTHS[] = {"janeiro", "fevereiro", "março",    "abril",   "maio",     "junho",
-                                       "julho",   "agosto",    "setembro", "outubro", "novembro", "dezembro"};
   const char *hint = board()->plus ? "BOOT muda o alarme · PWR volta" : "Toque no alarme · deslize p/ baixo volta";
   app_buttons_t bs;
   for (;;) {
@@ -3212,10 +3265,15 @@ void app_run(void) {
           show_decision();
         }
       } else if (!reply_open) {
+        // A tela inteira é desenhada de novo a cada 10 s (1 s carregando), a cada minuto que vira (a hora) e com um aviso
+        // na tela; ao painel vai só o que mudou.
         bool charging = power_get().charging;
-        if (mood == MOOD_NOTE || now_ms() - last_full >= (charging ? 1000 : 10000)) {
+        static int64_t shown_minute;
+        int64_t minute = (int64_t)time(NULL) / 60;
+        if (mood == MOOD_NOTE || minute != shown_minute || now_ms() - last_full >= (charging ? 1000 : 10000)) {
           last_full = now_ms();
-          show_home();
+          shown_minute = minute;
+          refresh_home();
         } else {
           agent_pose_t pose;
           home_pose(&pose);
@@ -3350,7 +3408,7 @@ void app_run(void) {
         open_decision(decision_of_agent(current));
         continue;
       }
-      if (!reply_open && g == TOUCH_HOLD && tx < 110 && ty < 44) {
+      if (!reply_open && g == TOUCH_HOLD && ui_home_clock_at(tx, ty)) {
         // O relógio: segurar até CLOCK_HOLD_MS abre os Ajustes (soltar antes não faz nada).
         int64_t from = t - home_hold_ms();
         while (touch_down_now() && now_ms() - from < CLOCK_HOLD_MS) os_delay_ms(30);

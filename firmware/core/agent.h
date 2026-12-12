@@ -37,6 +37,10 @@ typedef struct {
 // plana (`depth` 0): quem quer as camadas liga.
 void agent_idle_pose(float t, float seed, bool active, agent_pose_t *out);
 
+// A grade da pixel art do agente: os acessórios são desenhados em 16 × 16 pixels da arte por lado do corpo
+// (agent_art.h). Um corpo de lado múltiplo de AGENT_GRID dá a cada pixel da arte o mesmo número de pixels da tela.
+#define AGENT_GRID 16
+
 // Desenha o corpo de lado `s` com o canto de cima à esquerda em (x, y).
 void agent_draw(uint16_t *fb, const agent_t *a, int x, int y, int s, const agent_pose_t *pose);
 // Cor de destaque do agente (base do degradê), em RGB565 do painel.

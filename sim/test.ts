@@ -1330,6 +1330,145 @@ try {
     return `abrir o menu: 1º passo em ${f1} µs, ${t1} µs, ${k1} mil px; fechar: ${f2} µs, ${t2} µs, ${k2} mil px; arrasto pela metade e volta`;
   });
 
+  await step("home-info", async () => {
+    // A tela principal com relógio (Ajustes › Tela principal): o agente menor e, em volta, a hora, a data, o próximo
+    // lembrete e o estado. Liga pelos Ajustes (segurando a hora), salva a tela de cada estado, confere que o agente
+    // continua animado e volta ao agente grande (o padrão) segurando a hora grande.
+    if (!fake) return "só no servidor falso (ele marca lembretes e muda o estado sob comando)";
+    const status = (text: string) =>
+      fetch(`${server}/_fake/status`, { method: "POST", body: JSON.stringify({ agentId: FAKE_AGENTS_ID, text }) });
+    const hold = async (x: number, y: number) => {
+      await touchPx(true, x, y);
+      await sleep(2200);
+      await touchPx(false, x, y);
+      await sleep(600);
+    };
+    // Os Ajustes pela hora (a pequena, no canto, ou a grande): desce até "Tela principal", muda e salva.
+    const setHome = async (on: boolean) => {
+      let since = Date.now();
+      const clock = (await targets()).find((t) => t.label === "Relógio");
+      if (clock) await hold(clock.x + Math.floor(clock.w / 2), clock.y + Math.floor(clock.h / 2));
+      else {
+        const p = await planOf();
+        await hold(p.frame.x + Math.floor((40 * p.frame.w) / 240), p.frame.y + Math.floor((20 * p.frame.h) / 240));
+      }
+      await sleep(300);
+      for (let i = 0; i < 5; i++) await swipe(120, 70, 120, 200, 200);
+      await tap(120, 140);
+      await swipe(on ? 40 : 200, 120, on ? 200 : 40, 120);
+      await sleep(300);
+      await shot(on ? "30-ajustes-com-relogio" : "30-ajustes-agente");
+      await touch(true, 120, 140);
+      await sleep(1200);
+      await touch(false, 120, 140);
+      await sleep(300);
+      await noteSince(since, `tela principal: ${on ? "agente menor com relógio" : "agente grande"}`, 3000);
+      since = Date.now();
+      await swipe(40, 120, 200, 120);
+      await noteSince(since, "ajustes salvos", 3000);
+      await sleep(800);
+    };
+    const done: string[] = [];
+    await back();
+    await fakeReminder({ op: "sync", ids: [] });
+    await sleep(800);
+    await shot("30-principal-agente-grande");
+    await setHome(true);
+    if (!(await targets()).some((t) => t.label === "Relógio")) throw new Error("a tela com relógio não desenhou a hora");
+    await shot("30-relogio-sem-lembrete");
+    // A animação continua no tamanho menor: dois quadros seguidos não são iguais.
+    const a = Buffer.from((await api("/api/screen.png")) as ArrayBuffer);
+    await sleep(350);
+    const b = Buffer.from((await api("/api/screen.png")) as ArrayBuffer);
+    if (a.equals(b)) throw new Error("o agente parou: dois quadros iguais");
+    done.push("animado");
+    // Com lembretes: o próximo (e o seguinte, onde couber dois).
+    let since = Date.now();
+    await fakeReminder({ op: "set", id: "h1", at: inSec(2 * 3600), text: "Ligar pro médico" });
+    await fakeReminder({ op: "set", id: "h2", at: inSec(26 * 3600), text: "Buscar o bolo na padaria" });
+    await noteSince(since, "lembrete de Lodi para");
+    await sleep(900);
+    await shot("30-relogio-lembrete");
+    // Um texto longo no lembrete (120 caracteres) e uma linha de estado longa: cortados com reticências, nunca por cima.
+    await fakeReminder({
+      op: "set",
+      id: "h3",
+      at: inSec(1800),
+      text: "Mandar para a contabilidade as notas fiscais de novembro e de dezembro, com os recibos do aluguel e da internet também",
+    });
+    await status("Em segundo plano: revisando os 42 contratos do trimestre e montando o resumo para a reunião de sexta");
+    await sleep(900);
+    await shot("30-relogio-texto-longo");
+    await status("");
+    // "Te chamo pelo Charm" sob o agente.
+    await status("Te chamo pelo Charm");
+    await sleep(900);
+    await shot("30-relogio-te-chamo");
+    await status("");
+    // Outro agente trabalhou e terminou sem ninguém olhando: o ponto dele no carrossel fica verde.
+    const other = (await agents()).find((x) => x.id !== FAKE_AGENTS_ID);
+    if (other) {
+      await fetch(`${server}/_fake/done`, { method: "POST", body: JSON.stringify({ agentId: other.id }) });
+      await sleep(900);
+      await shot("30-relogio-outro-terminou");
+    }
+    // Um lembrete perdido: a legenda chama, e o toque nela abre.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "h4", at: inSec(-600), text: "Reunião com a escola" });
+    await noteSince(since, "chegou depois da hora");
+    await sleep(900);
+    await shot("30-relogio-lembrete-perdido");
+    await tap(120, 150);
+    await noteSince(since, "lembrete aberto");
+    await tapOn("Ok");
+    await sleep(2000);
+    done.push("lembretes");
+    // Sem IA: o motivo na legenda.
+    await choose("Sem IA");
+    await sleep(900);
+    await shot("30-relogio-sem-ia");
+    await choose("Lodi");
+    // Wi-Fi caído: o motivo, e as barras riscadas.
+    since = Date.now();
+    await api("/api/wifi", { up: false });
+    await sleep(2500);
+    await shot("30-relogio-sem-wifi");
+    await api("/api/wifi", { up: true });
+    await until("voltar a conversar", 40000, async () => (await frames()).find((f) => f.at >= since && f.frame.type === "ready"));
+    // Bateria fraca: o aviso e a porcentagem em âmbar.
+    since = Date.now();
+    await api("/api/power", { mv: 3550, percent: 15, charging: false, usb: false });
+    await sleep(1500);
+    await shot("30-relogio-bateria-fraca");
+    await api("/api/power", { mv: 4000, percent: 80, charging: false, usb: true });
+    await sleep(10000); // ligar no USB mostra a tela de carregando por 4 s (o Charm olha a energia a cada 5 s)
+    done.push("sem IA, sem Wi-Fi, bateria fraca");
+    // Ouvindo (BOOT segurado) e falando (a resposta abre por cima, como sempre).
+    await swipe(120, 60, 120, 210, 300);
+    await api("/api/mic", { wav: pergunta });
+    await api("/api/button", { button: 0, pressed: true });
+    await sleep(900);
+    await shot("30-relogio-ouvindo");
+    since = Date.now();
+    await sleep(1500);
+    await api("/api/button", { button: 0, pressed: false });
+    await until("a resposta", 15000, async () => (await frames()).find((f) => f.at >= since && f.frame.type === "reply"));
+    await sleep(600);
+    await shot("30-relogio-falando");
+    await until("a fala acabar", 15000, async () => (await notes()).find((n) => n.at >= since && n.kind === "speech"));
+    await swipe(120, 60, 120, 210, 300);
+    await sleep(800);
+    await shot("30-relogio-depois-da-fala");
+    done.push("ouvindo e falando");
+    // De volta ao padrão, pela hora grande.
+    await fakeReminder({ op: "sync", ids: [] });
+    await setHome(false);
+    if ((await targets()).some((t) => t.label === "Relógio")) throw new Error("o agente grande ainda desenha a hora grande");
+    await shot("30-principal-agente-grande-de-volta");
+    done.push("voltou ao agente grande pela hora grande");
+    return done.join("; ");
+  });
+
   await step("ota", async () => {
     if (fake) {
       const since = Date.now();

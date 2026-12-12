@@ -13,7 +13,8 @@
 // POST /_fake/note-refuse {message} (a próxima anotação volta recusada com esse motivo, como o servidor de verdade
 // recusa uma), POST /_fake/reminder {op:"set"|"cancel"|"sync", …} (um lembrete marcado, cancelado, ou a lista do que
 // está aberto, como o servidor de verdade manda), POST /_fake/tz {tz} (o fuso do `ready`; null: um servidor antigo,
-// sem fuso nem lembretes), GET /_fake/state.
+// sem fuso nem lembretes), POST /_fake/status {agentId, text} (a linha de estado sob o agente, como o "Te chamo pelo
+// Charm" do servidor de verdade; texto vazio a tira), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -253,6 +254,11 @@ export function startFakeServer(port: number) {
             for (const id of [...reminders.keys()]) if (!keep.has(id)) reminders.delete(id);
             for (const ws of sockets) send(ws, { type: "reminder", op: "sync", ids: [...keep] });
           }
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "POST /_fake/status": {
+          const { agentId, text } = (await req.json().catch(() => ({}))) as { agentId?: string; text?: string };
+          for (const ws of sockets) send(ws, { type: "status", agentId: agentId ?? FAKE_AGENTS[0].id, text: text ?? "" });
           return Response.json({ ok: true, sockets: sockets.size });
         }
         case "POST /_fake/tz": {

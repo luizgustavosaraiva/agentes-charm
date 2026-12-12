@@ -5,6 +5,7 @@
 #include "agent.h"
 #include "link.h"
 #include "power.h"
+#include "reminders.h"
 
 // Tela de Ajustes: `selected` é o item realçado; `editing` muda a cor e as dicas.
 void ui_draw_settings(uint16_t *fb, int selected, bool editing, bool touch);
@@ -33,6 +34,30 @@ void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const ui
                   const char *caption, bool warn);
 // A primeira linha (pixels) da tela principal abaixo da barra de status: o que muda ao trocar de agente.
 int ui_home_band_top(void);
+
+// A tela principal com o agente menor e as informações em volta (Ajustes › Tela principal: "Com relógio"): a hora
+// grande, a data na barra de status, o próximo lembrete e, como sempre, o nome, a legenda e os pontos do carrossel. A
+// organização sai da forma e do tamanho da tela, como as outras (veja "A tela principal com relógio" em ui.c).
+#define UI_HOME_REMINDERS 2  // quantos lembretes a tela mostra, no máximo (a de 320×240 mostra 2; as outras, 1)
+typedef struct {
+  bool on;            // false: o agente grande, a tela de sempre (o resto é ignorado)
+  char clock[8];      // "14:32"; vazio antes de o relógio acertar
+  char clock_why[48]; // sem a hora: o motivo e como resolver, no lugar dela
+  bool clock_warn;    // o motivo é um problema (sem Wi-Fi), e não uma espera (acertando)
+  char date[40];      // "sexta, 12 de dezembro"
+  char date_short[24];  // "sex, 12 dez": onde a longa não cabe
+  int reminder_count;   // os próximos que esperam a hora (0: a tela diz que não há nenhum)
+  struct {
+    char when[32];  // "15:00", "amanhã 9:30" (reminder_when)
+    char text[REMINDER_TEXT_CHARS * 2 + 4];
+  } reminders[UI_HOME_REMINDERS];
+} ui_home_info_t;
+// O que a tela principal mostra a partir de agora (copiado): vale para ui_draw_home, ui_draw_home_agent,
+// ui_home_band_top e ui_home_clock_at. NULL, ou `on` false: o agente grande.
+void ui_set_home_info(const ui_home_info_t *info);
+// Se o ponto (unidades) está no relógio da tela principal, que segurado abre os Ajustes: a hora da barra de status, no
+// canto de cima à esquerda, ou a hora grande com o relógio (com o alvo de pelo menos 7 mm).
+bool ui_home_clock_at(int x, int y);
 // Tela de uma resposta: quem respondeu (rosto pequeno e nome), uma linha abaixo do nome e o texto, página `page`.
 // Devolve quantas páginas o texto tem.
 // `face` é o rosto pequeno (NULL: parado).

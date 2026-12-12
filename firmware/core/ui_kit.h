@@ -96,6 +96,11 @@ int ui_avatar_units(int k);
 // O agente com o corpo de canto em (x, y) unidades e o passo `k` (1 ou mais). O que o acessório, a sombra e o
 // flutuar ocupam em volta é redesenhado junto.
 void ui_draw_avatar(uint16_t *fb, const agent_t *a, int x, int y, int k, const agent_pose_t *pose);
+// O agente menor da tela principal com informações, no espaço de `w`×`h` unidades, sem perder a pixel art: com lugar
+// para a arte, o maior passo inteiro dela (`*k` ≥ 1, de lado ui_avatar_units(k)); sem lugar nem para a arte (as telas
+// de 240 px), o desenho do tamanho (*k = 0) em que cada pixel da grade do agente (AGENT_GRID) vira o mesmo número
+// inteiro de pixels da tela. `*side` é o lado do corpo, em unidades.
+void ui_avatar_fit(int w, int h, int *k, int *side);
 // A miniatura: o agente inteiro (com o acessório) dentro da caixa (bx, by, bw, bh) unidades, com o corpo de até `max`
 // unidades, centrado nela.
 void ui_draw_mini(uint16_t *fb, const agent_t *a, int bx, int by, int bw, int bh, int max, const agent_pose_t *pose);

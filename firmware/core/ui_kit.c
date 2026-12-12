@@ -50,6 +50,16 @@ int ui_avatar_scale(int w, int h) {
 
 int ui_avatar_units(int k) { return us(k * AGENT_ART_PX); }
 
+void ui_avatar_fit(int w, int h, int *k, int *side) {
+  *k = ui_avatar_scale(w, h);
+  if (*k > 0) {
+    *side = ui_avatar_units(*k);
+    return;
+  }
+  int px = su(w < h ? w : h) / AGENT_GRID * AGENT_GRID;
+  *side = us(px > AGENT_GRID ? px : AGENT_GRID);
+}
+
 void ui_draw_avatar(uint16_t *fb, const agent_t *a, int x, int y, int k, const agent_pose_t *pose) {
   const int W = screen()->w, H = screen()->h, art = AGENT_ART_PX;
   int px = sx(x), py = sy(y);
