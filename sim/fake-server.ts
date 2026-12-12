@@ -11,7 +11,9 @@
 // POST /_fake/decision {frame} (um frame `decision` qualquer do contrato decisions2; `id` e `agentId` têm padrão),
 // POST /_fake/find {who, seconds} e /_fake/find-stop (Encontrar dispositivo, como o app),
 // POST /_fake/note-refuse {message} (a próxima anotação volta recusada com esse motivo, como o servidor de verdade
-// recusa uma), GET /_fake/state.
+// recusa uma), POST /_fake/reminder {op:"set"|"cancel"|"sync", …} (um lembrete marcado, cancelado, ou a lista do que
+// está aberto, como o servidor de verdade manda), POST /_fake/tz {tz} (o fuso do `ready`; null: um servidor antigo,
+// sem fuso nem lembretes), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -57,6 +59,17 @@ export function startFakeServer(port: number) {
   const decides: Record<string, unknown>[] = [];
   // O motivo com que a próxima anotação (`note`) é recusada, ou nada.
   let noteRefusal: string | null = null;
+  // Os lembretes abertos (como `charm_reminders` no servidor de verdade) e os `reminder.answer` que o Charm mandou.
+  const reminders = new Map<string, Record<string, unknown>>();
+  const answers: Record<string, unknown>[] = [];
+  // O fuso do `ready`, como o servidor de verdade manda (o da pessoa no workspace); null: um servidor antigo, que não
+  // manda fuso nem sabe de lembretes.
+  let tz: { zone: string; posix: string } | null = { zone: "America/Sao_Paulo", posix: "<-03>3" };
+  const remindersTo = (ws: Socket) => {
+    const open = [...reminders.values()].sort((a, b) => Date.parse(String(a.at)) - Date.parse(String(b.at))).slice(0, 8);
+    send(ws, { type: "reminder", op: "sync", ids: open.map((r) => r.id) });
+    for (const r of open) send(ws, { type: "reminder", op: "set", ...r });
+  };
 
   const send = (ws: Socket, frame: Record<string, unknown>) => ws.send(JSON.stringify(frame));
   const tokenOf = (req: Request) => req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
@@ -226,8 +239,37 @@ export function startFakeServer(port: number) {
           noteRefusal = message ?? "Não deu para anotar agora.";
           return Response.json({ ok: true });
         }
+        case "POST /_fake/reminder": {
+          const f = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+          if (f.op === "set") {
+            const { op: _, ...r } = f;
+            reminders.set(String(f.id), { agentId: FAKE_AGENTS[0].id, agentName: FAKE_AGENTS[0].name, ...r });
+            for (const ws of sockets) send(ws, { type: "reminder", op: "set", ...reminders.get(String(f.id)) });
+          } else if (f.op === "cancel") {
+            reminders.delete(String(f.id));
+            for (const ws of sockets) send(ws, { type: "reminder", op: "cancel", id: f.id });
+          } else if (f.op === "sync") {
+            const keep = new Set((f.ids as string[]) ?? []);
+            for (const id of [...reminders.keys()]) if (!keep.has(id)) reminders.delete(id);
+            for (const ws of sockets) send(ws, { type: "reminder", op: "sync", ids: [...keep] });
+          }
+          return Response.json({ ok: true, sockets: sockets.size });
+        }
+        case "POST /_fake/tz": {
+          tz = ((await req.json().catch(() => ({}))) as { tz?: typeof tz }).tz ?? null;
+          return Response.json({ ok: true });
+        }
         case "GET /_fake/state":
-          return Response.json({ pairs: pairs.size, charms: tokens.size, online: sockets.size, features, finds, decides });
+          return Response.json({
+            pairs: pairs.size,
+            charms: tokens.size,
+            online: sockets.size,
+            features,
+            finds,
+            decides,
+            answers,
+            reminders: [...reminders.values()],
+          });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
     },
@@ -258,9 +300,11 @@ export function startFakeServer(port: number) {
             org: "Workspace de teste",
             agents: FAKE_AGENTS,
             listen: ["opus"],
-            // Como o servidor de verdade: as anotações dos apps do Charm (`note`).
-            features: ["note"],
+            // Como o servidor de verdade: as anotações dos apps do Charm (`note`) e os lembretes, e o fuso da pessoa.
+            features: tz ? ["note", "reminder"] : ["note"],
+            ...(tz ? { tz } : {}),
           });
+          if (tz && features.includes("reminder")) remindersTo(ws);
         } else if (f.type === "select") ws.data.agentId = f.agentId;
         else if (f.type === "talk.start") ws.data.talkBytes = 0;
         else if (f.type === "talk.end" && ws.data.agentId) {
@@ -280,6 +324,21 @@ export function startFakeServer(port: number) {
           send(ws, { type: "sent", agentId: f.agentId });
           send(ws, { type: "reply", agentId: f.agentId, kind: "reply", text: `Anotei: ${f.text}`, audio: 0, rate: 16000 });
           send(ws, { type: "reply.end", agentId: f.agentId });
+        } else if (f.type === "reminder.answer") {
+          // Como o servidor de verdade: Ok fecha (e o Charm ouve o cancelamento), adiar muda a hora, o perdido fica
+          // aberto com o motivo; de volta ao Charm, como confirmação.
+          answers.push(f);
+          const r = reminders.get(f.id ?? "");
+          if (!r || f.answer === "ok") {
+            reminders.delete(f.id ?? "");
+            send(ws, { type: "reminder", op: "cancel", id: f.id });
+          } else {
+            if (f.answer === "snooze") {
+              r.at = f.at;
+              delete r.missed;
+            } else r.missed = f.why ?? "unanswered";
+            send(ws, { type: "reminder", op: "set", ...r });
+          }
         } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
         else if (f.type === "ping") send(ws, { type: "pong" });
       },

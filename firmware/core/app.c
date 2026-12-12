@@ -2120,6 +2120,7 @@ static void ring(icon_t icon, const char *title, const char *detail) {
 }
 
 static int tapped(touch_gesture_t g, const app_buttons_t *bs);
+static bool app_back(const button_event_t *e, touch_gesture_t g);
 
 // ---- Lembretes ----
 // Os que os agentes marcam ("me lembra às 15h de ligar pro médico"): guardados no Charm (reminders.c), tocam pelo
@@ -2365,7 +2366,7 @@ static const char *reminders_warning(void) {
 
 // O app Lembretes: a lista do que está guardado no Charm, para conferir (e abrir um perdido).
 static void reminders_app(void) {
-  const char *hint = board()->plus ? "PLUS rola · BOOT abre · PWR volta" : "Toque abre · direita volta";
+  const char *hint = board()->plus ? "PLUS rola · BOOT abre · PWR volta" : "Toque abre · deslize p/ baixo volta";
   int first = 0;
   for (;;) {
     static ui_reminder_row_t rows[REMINDERS_MAX];
@@ -2394,7 +2395,7 @@ static void reminders_app(void) {
       continue;
     }
     bool pressed = g == TOUCH_NONE && e.pressed;
-    if (g == TOUCH_RIGHT || (pressed && e.button == BTN_PWR)) break;
+    if (app_back(&e, g)) break;
     int open = -1;
     if (g == TOUCH_TAP) {
       int x, y;
@@ -2402,10 +2403,8 @@ static void reminders_app(void) {
       open = ui_reminder_list_hit(x, y);
     } else if (pressed && e.button == BTN_BOOT) {
       open = n ? first : -1;
-    } else if (g == TOUCH_DOWN || g == TOUCH_LEFT || (pressed && e.button == BTN_PLUS)) {
-      first = n && first + 1 < n ? first + 1 : 0;
-    } else if (g == TOUCH_UP) {
-      first = first > 0 ? first - 1 : 0;
+    } else if (g == TOUCH_UP || g == TOUCH_LEFT || (pressed && e.button == BTN_PLUS)) {
+      first = n && first + 1 < n ? first + 1 : 0;  // o dedo sobe a lista: os de baixo aparecem
     }
     if (open >= 0 && open < n) {
       motion_next(MOTION_FROM_RIGHT);

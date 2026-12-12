@@ -93,6 +93,7 @@ reminder_set_t reminders_set(const reminder_t *in, reminder_why_t missed, int64_
     r.state = REM_MISSED, r.why = REM_WHY_LATE, r.report = REM_REPORT_MISSED;
   }
   if (i >= 0) {
+    if (memcmp(&store.items[i], &r, sizeof r) == 0) return REM_SET_UPDATED;  // o mesmo de novo (o sync): sem gravar
     store.items[i] = r;
     resort(i);
     save();

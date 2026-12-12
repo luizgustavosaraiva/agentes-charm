@@ -1124,6 +1124,212 @@ try {
     return `${nobody}pedido ${got.code} enviado a ${asked}, aceito${fake ? "" : ` como "${name}"`}`;
   });
 
+  // ---- Lembretes, fuso e transições (0.24.0) ----
+  const fakeState = async () =>
+    (await (await fetch(`${server}/_fake/state`)).json()) as {
+      answers: Record<string, any>[];
+      reminders: Record<string, any>[];
+      features: string[];
+    };
+  const fakeReminder = (frame: Record<string, unknown>) =>
+    fetch(`${server}/_fake/reminder`, { method: "POST", body: JSON.stringify(frame) });
+  const noteSince = (since: number, text: string, ms = 8000) =>
+    until(`"${text}" no registro`, ms, async () => (await notes()).find((n) => n.at >= since && n.text.includes(text)));
+  const answered = (id: string, answer: string, ms = 8000) =>
+    until(`o Charm avisar ${answer} de ${id}`, ms, async () =>
+      (await fakeState()).answers.find((a) => a.id === id && a.answer === answer),
+    );
+  const inSec = (s: number) => new Date(Date.now() + s * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+  const reconnect = async () => {
+    const since = Date.now();
+    await api("/api/wifi", { up: false });
+    await sleep(1500);
+    await api("/api/wifi", { up: true });
+    await until("voltar a conversar", 40000, async () => (await frames()).find((f) => f.at >= since && f.frame.type === "ready"));
+    await sleep(600);
+  };
+
+  await step("tz", async () => {
+    // O fuso do workspace vem no `ready` (o nome e a regra POSIX); sem ele (um servidor antigo), o de Brasília.
+    if (!fake) return "só no servidor falso (ele muda o fuso sob comando)";
+    let since = Date.now();
+    await fetch(`${server}/_fake/tz`, {
+      method: "POST",
+      body: JSON.stringify({ tz: { zone: "America/New_York", posix: "<-05>5<-04>,M3.2.0/2,M11.1.0/2" } }),
+    });
+    await reconnect();
+    await noteSince(since, "fuso: America/New_York (<-05>5<-04>,M3.2.0/2,M11.1.0/2)");
+    since = Date.now();
+    await fetch(`${server}/_fake/tz`, { method: "POST", body: JSON.stringify({ tz: null }) });
+    await reconnect();
+    await noteSince(since, "o servidor não manda o fuso");
+    await noteSince(since, "fuso: America/Sao_Paulo (<-03>3)");
+    await fetch(`${server}/_fake/tz`, {
+      method: "POST",
+      body: JSON.stringify({ tz: { zone: "America/Sao_Paulo", posix: "<-03>3" } }),
+    });
+    await reconnect();
+    return "New York pelo ready; servidor antigo volta a Brasília; e volta ao do workspace";
+  });
+
+  await step("reminders", async () => {
+    if (!fake) return "só no servidor falso (ele marca lembretes sob comando)";
+    if (!(await fakeState()).features.includes("reminder")) throw new Error('o hello não anuncia "reminder"');
+    await swipe(120, 60, 120, 210, 300); // fecha o que estiver aberto
+    const done: string[] = [];
+    // 1. Toca na hora, com o agente e o texto; Adiar 10 min muda a hora e o servidor confirma.
+    let since = Date.now();
+    await fakeReminder({ op: "set", id: "r1", at: inSec(3), text: "Ligar pro médico" });
+    await noteSince(since, "lembrete de Lodi para");
+    await noteSince(since, "lembrete tocando", 8000);
+    await sleep(500);
+    await shot("20-lembrete-tocando");
+    await tapOn("Adiar 10 min");
+    await shot("20-lembrete-adiado");
+    const snooze = await answered("r1", "snooze");
+    const minutes = Math.round((Date.parse(snooze.at) - Date.now()) / 60000);
+    if (minutes < 9 || minutes > 10) throw new Error(`adiou para ${minutes} min`);
+    await noteSince(since, "o servidor confirmou");
+    done.push("adiar 10 min");
+    // 2. Ok: o servidor fecha e o Charm o tira.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "r2", at: inSec(2), text: "Tomar o remédio" });
+    await noteSince(since, "lembrete tocando", 8000);
+    await tapOn("Ok");
+    await answered("r2", "ok");
+    await noteSince(since, "cancelado pelo servidor");
+    done.push("ok");
+    // 3. Sem Wi-Fi depois de marcado: toca assim mesmo, e o aviso vai quando a conexão volta.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "r3", at: inSec(4), text: "Buscar as crianças" });
+    await noteSince(since, "lembrete de Lodi para");
+    await api("/api/wifi", { up: false });
+    await noteSince(since, "lembrete tocando", 10000);
+    await tapOn("Ok");
+    await shot("20-lembrete-sem-conexao");
+    await sleep(1500);
+    await api("/api/wifi", { up: true });
+    await answered("r3", "ok", 40000);
+    done.push("sem Wi-Fi tocou e avisou ao voltar");
+    // 4. Chegou depois da hora (o Charm estava sem conexão): perdido, com o motivo, e o servidor fica sabendo.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "r4", at: inSec(-600), text: "Reunião com a escola" });
+    await noteSince(since, "chegou depois da hora");
+    await answered("r4", "missed");
+    if ((await fakeState()).answers.find((a) => a.id === "r4")?.why !== "late") throw new Error("o motivo não foi late");
+    await sleep(800);
+    await shot("20-lembrete-perdido-principal");
+    await tap(120, 150); // a legenda: "Lembrete perdido · toque para ver"
+    await noteSince(since, "lembrete aberto");
+    await sleep(500);
+    await shot("20-lembrete-perdido");
+    await tapOn("Ok");
+    await answered("r4", "ok");
+    done.push("atrasado vira perdido");
+    // 5. Desligado na hora: o Charm não toca; ao ligar de novo, passada a tolerância de 2 min (REMINDER_GRACE_S), perdido
+    // com o motivo, e o servidor fica sabendo.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "r5", at: inSec(3), text: "Regar as plantas" });
+    await noteSince(since, "lembrete de Lodi para");
+    host?.kill();
+    await fetch(`${sim}/api/quit`, { method: "POST" }).catch(() => {});
+    await until("o simulador desligar", 10000, async () => !(await fetch(`${sim}/api/state`).then(() => true, () => false)));
+    await sleep(126_000);
+    since = Date.now();
+    startHost();
+    await until("o simulador ligar", 15000, async () => fetch(`${sim}/api/state`).then((r) => r.ok).catch(() => false));
+    await noteSince(since, "passaram com o Charm desligado", 15000);
+    const off = await answered("r5", "missed", 40000);
+    if (off.why !== "off") throw new Error(`o motivo foi ${off.why}`);
+    await sleep(800);
+    await shot("20-lembrete-desligado");
+    await tap(120, 150);
+    await noteSince(since, "lembrete aberto");
+    await tapOn("Ok");
+    await answered("r5", "ok");
+    done.push("desligado vira perdido ao ligar");
+    // 6. Cancelado pelo agente: sai do Charm.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "r6", at: inSec(3600), text: "Pagar a conta de luz" });
+    await noteSince(since, "lembrete de Lodi para");
+    await fakeReminder({ op: "cancel", id: "r6" });
+    await noteSince(since, "r6: cancelado pelo servidor");
+    done.push("cancelar");
+    // 7. O limite: o Charm guarda 8 (o adiado r1 e 7 novos); o que não cabe fica no servidor, e a tela diz.
+    since = Date.now();
+    for (let i = 0; i < 9; i++)
+      await fakeReminder({ op: "set", id: `l${i}`, at: inSec(7200 + i * 60), text: `Lembrete número ${i + 1} da lista` });
+    await noteSince(since, "sem lugar para");
+    await sleep(500);
+    await openApp("Lembretes");
+    await sleep(400);
+    await shot("20-lembretes-lista");
+    await back();
+    await closeMenu();
+    // Some tudo (o servidor não tem mais nada aberto): a lista vazia diz como pedir um.
+    await fakeReminder({ op: "sync", ids: [] });
+    await sleep(800);
+    await openApp("Lembretes");
+    await shot("20-lembretes-vazio");
+    await back();
+    await closeMenu();
+    done.push("8 guardados, o 9º fica no servidor");
+    // 8. Tocou 1 minuto sem ninguém: perdido, e o servidor fica sabendo.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "r7", at: inSec(2), text: "Sair para a consulta" });
+    await noteSince(since, "lembrete tocando", 8000);
+    await noteSince(since, "ninguém parou em 1 min", 70000);
+    const lost = await answered("r7", "missed");
+    if (lost.why !== "unanswered") throw new Error(`o motivo foi ${lost.why}`);
+    await sleep(3500);
+    await tap(120, 150);
+    await tapOn("Ok");
+    await answered("r7", "ok");
+    await sleep(2000); // a confirmação fica 1,5 s na tela
+    done.push("ninguém parou vira perdido");
+    return done.join("; ");
+  });
+
+  await step("motion", async () => {
+    // As transições e o menu que acompanha o dedo: o registro diz quantos passos, quanto tempo e quantos pixels.
+    let since = Date.now();
+    await swipe(120, 200, 120, 40, 300);
+    const open = await noteSince(since, "transição de baixo");
+    await noteSince(since, "menu de ícones aberto");
+    await sleep(400);
+    // O dedo arrasta a página até a metade e para: a vizinha aparece ao lado.
+    const p = await planOf();
+    const y = p.frame.y + Math.floor(p.frame.h / 2);
+    const x0 = p.frame.x + Math.floor((p.frame.w * 3) / 4);
+    await touchPx(true, x0, y);
+    for (let i = 1; i <= 6; i++) {
+      await touchPx(true, x0 - Math.floor((p.frame.w * i) / 14), y);
+      await sleep(40);
+    }
+    await sleep(200);
+    await shot("21-menu-arrastando");
+    // Volta com o dedo quase ao começo e solta, devagar: sem gesto, a página assenta no lugar.
+    for (let i = 5; i >= 0; i--) {
+      await touchPx(true, x0 - Math.floor((p.frame.w * i) / 14) - 4, y);
+      await sleep(40);
+    }
+    await sleep(500);
+    await touchPx(false, x0 - 4, y);
+    await sleep(500);
+    await shot("21-menu-voltou");
+    since = Date.now();
+    await swipe(200, 120, 40, 120, 250);
+    await sleep(400);
+    await shot("21-menu-pagina-2");
+    since = Date.now();
+    await back();
+    const close = await noteSince(since, "transição de cima");
+    const n = (line: string) => line.match(/o primeiro em (\d+) µs, (\d+) µs no total, (\d+) mil pixels/)?.slice(1).map(Number);
+    const [f1, t1, k1] = n(open.text) ?? [];
+    const [f2, t2, k2] = n(close.text) ?? [];
+    return `abrir o menu: 1º passo em ${f1} µs, ${t1} µs, ${k1} mil px; fechar: ${f2} µs, ${t2} µs, ${k2} mil px; arrasto pela metade e volta`;
+  });
+
   await step("ota", async () => {
     if (fake) {
       const since = Date.now();
