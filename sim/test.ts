@@ -1259,6 +1259,8 @@ try {
       // E se despede de novo, agora sem ninguém falar: o servidor desliga, a tela diz e volta ao início.
       await hangupNext();
       const last = await speak();
+      await frame("reply", last.at);
+      await sleep(500);
       await shot("ligacao-8-despedida");
       const ended = (await frame("call.end", last.at)).frame;
       if (ended.sent || ended.by !== "agent") throw new Error(`o fim devia vir do agente: ${JSON.stringify(ended)}`);

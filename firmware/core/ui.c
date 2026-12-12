@@ -481,7 +481,9 @@ static void home_plan_info(home_plan_t *p) {
 }
 
 // Se a coluna com o corpo de `as` unidades cabe no círculo com o topo da barra de status em `top`.
-static int home_below(void) { return 8 + lh(F_TITLE) + 2 + 2 * lh(F_SMALL) + 18; }
+// As linhas da legenda com o agente grande: na redonda, três (a coluna entre os botões dos cantos é mais estreita).
+static int big_caption_lines(void) { return screen()->form == SCREEN_ROUND ? 3 : 2; }
+static int home_below(void) { return 8 + lh(F_TITLE) + 2 + big_caption_lines() * lh(F_SMALL) + 18; }
 
 static bool home_fits_circle(int top, int as) {
   int cx, cy, r, l, rr;
@@ -550,8 +552,8 @@ static void home_plan(home_plan_t *p) {
   }
   p->name_y = p->ay + p->as + 8;
   p->caption_y = p->name_y + lh(F_TITLE) + 2;
-  p->caption_lines = 2;
-  p->dots_y = p->caption_y + 2 * lh(F_SMALL) + 6;
+  p->caption_lines = big_caption_lines();
+  p->dots_y = p->caption_y + p->caption_lines * lh(F_SMALL) + 6;
   plan_corners(p);
 }
 
