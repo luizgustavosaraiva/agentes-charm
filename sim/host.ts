@@ -57,6 +57,7 @@ const { symbols: sim } = dlopen(libPath, {
   agsim_mic: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.void },
   agsim_wifi: { args: [FFIType.i32], returns: FFIType.void },
   agsim_power: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
+  agsim_echo_fail: { args: [FFIType.i32], returns: FFIType.void },
   agsim_connect: { args: [FFIType.cstring], returns: FFIType.i32 },
   agsim_connect_result: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
 });
@@ -459,6 +460,9 @@ servers.push(Bun.serve({
         const ms = say(readWav(String(body.wav)));
         return Response.json({ ok: true, ms });
       }
+      case "/api/echo":  // o cancelamento de eco não começa na próxima ligação (como sem RAM interna na placa)
+        sim.agsim_echo_fail(body.fail ? 1 : 0);
+        return Response.json({ ok: true });
       case "/api/wifi":
         netUp = body.up !== false;
         sim.agsim_wifi(netUp ? 1 : 0);

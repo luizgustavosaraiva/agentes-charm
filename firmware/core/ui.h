@@ -32,6 +32,9 @@ ui_pairing_hit_t ui_pairing_hit(int x, int y);
 // `marks[i]`: 0 nada, 1 trabalhando (âmbar), 2 terminou e há o que ler (verde).
 void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
                   const char *caption, bool warn);
+// O botão redondo "Ligar" na tela principal (só com um servidor que atende ligações) e se o toque caiu nele.
+void ui_set_home_call(bool on);
+bool ui_home_call_at(int x, int y);
 // A primeira linha (pixels) da tela principal abaixo da barra de status: o que muda ao trocar de agente.
 int ui_home_band_top(void);
 

@@ -42,7 +42,14 @@ export const FAKE_AGENTS = [
 export const FAKE_HEARD = "Oi, me responde só com a palavra banana, por favor.";
 export const FAKE_REPLY = "banana 👍🙂 ✅ pronto";
 
-type Socket = { send(data: string | Uint8Array): void; data: { token?: string; agentId?: string; talkBytes: number } };
+type Socket = {
+  send(data: string | Uint8Array): void;
+  close(): void;
+  data: { token?: string; agentId?: string; talkBytes: number; call?: string; speaking?: AbortController };
+};
+
+// A resposta falada da ligação: longa o bastante para dar tempo de interromper, e com a fala chegando aos pedaços.
+export const FAKE_CALL_REPLY = "Claro. Estou aqui na ligação com você, pode falar quando quiser que eu escuto e respondo.";
 
 export function startFakeServer(port: number) {
   const pairs = new Map<string, { userCode: string; approved: boolean; board: string; model: string; asked?: string }>();
@@ -55,6 +62,9 @@ export function startFakeServer(port: number) {
   let seq = 0;
   // O que o Charm disse no hello (`features`) e os `find.status` que mandou, para os testes conferirem.
   let features: string[] = [];
+  // A ligação: se o servidor atende (anuncia "call" no `ready`), e o que o Charm mandou nela, para os testes.
+  let calls = false;
+  const callLog: Record<string, unknown>[] = [];
   const finds: { state: string; by?: string }[] = [];
   // Os `decide` que o Charm mandou (a resposta a um pedido), do mais antigo ao mais novo.
   const decides: Record<string, unknown>[] = [];
@@ -106,6 +116,28 @@ export function startFakeServer(port: number) {
     for (let i = 0; i < audio.byteLength; i += 4096) ws.send(audio.subarray(i, i + 4096));
     send(ws, { type: "reply.end", agentId });
     send(ws, { type: "agent", agentId, state: "idle" });
+  };
+
+  // Na ligação, a resposta vem em fluxo (audio: -1), 100 ms de cada vez, como o servidor de verdade manda o TTS;
+  // talk.interrupt para no meio.
+  const callReply = async (ws: Socket, agentId: string, talkBytes: number) => {
+    send(ws, { type: "heard", agentId, text: FAKE_HEARD });
+    send(ws, { type: "agent", agentId, state: "thinking" });
+    callLog.push({ type: "turn", talkBytes });
+    await Bun.sleep(300);
+    const speaking = new AbortController();
+    ws.data.speaking = speaking;
+    const ms = 3000;
+    send(ws, { type: "reply", agentId, kind: "reply", text: FAKE_CALL_REPLY, audio: -1, estMs: ms, rate: 16000 });
+    const chunk = new Int16Array(1600);
+    for (let at = 0; at < ms && !speaking.signal.aborted; at += 100) {
+      for (let i = 0; i < chunk.length; i++) chunk[i] = Math.round(3000 * Math.sin((2 * Math.PI * 330 * (at * 16 + i)) / 16000));
+      ws.send(new Uint8Array(chunk.buffer.slice(0)));
+      await Bun.sleep(100);
+    }
+    send(ws, { type: "reply.end", agentId });
+    send(ws, { type: "agent", agentId, state: "idle" });
+    if (ws.data.speaking === speaking) ws.data.speaking = undefined;
   };
 
   const server = Bun.serve<Socket["data"]>({
@@ -261,6 +293,20 @@ export function startFakeServer(port: number) {
           for (const ws of sockets) send(ws, { type: "status", agentId: agentId ?? FAKE_AGENTS[0].id, text: text ?? "" });
           return Response.json({ ok: true, sockets: sockets.size });
         }
+        case "POST /_fake/call": {
+          calls = ((await req.json().catch(() => ({}))) as { on?: boolean }).on !== false;
+          for (const ws of sockets) ws.close();  // o Charm conecta de novo e lê o `ready` novo
+          return Response.json({ ok: true });
+        }
+        case "POST /_fake/call-end": {
+          const { text } = (await req.json().catch(() => ({}))) as { text?: string };
+          for (const ws of sockets)
+            if (ws.data.call) {
+              send(ws, { type: "call.end", agentId: ws.data.call, by: "agent", text: text ?? "" });
+              ws.data.call = undefined;
+            }
+          return Response.json({ ok: true });
+        }
         case "POST /_fake/tz": {
           tz = ((await req.json().catch(() => ({}))) as { tz?: typeof tz }).tz ?? null;
           return Response.json({ ok: true });
@@ -271,6 +317,7 @@ export function startFakeServer(port: number) {
             charms: tokens.size,
             online: sockets.size,
             features,
+            calls: callLog,
             finds,
             decides,
             answers,
@@ -307,13 +354,32 @@ export function startFakeServer(port: number) {
             agents: FAKE_AGENTS,
             listen: ["opus"],
             // Como o servidor de verdade: as anotações dos apps do Charm (`note`) e os lembretes, e o fuso da pessoa.
-            features: tz ? ["note", "reminder"] : ["note"],
+            features: [...(tz ? ["note", "reminder"] : ["note"]), ...(calls ? ["call"] : [])],
             ...(tz ? { tz } : {}),
           });
           if (tz && features.includes("reminder")) remindersTo(ws);
         } else if (f.type === "select") ws.data.agentId = f.agentId;
-        else if (f.type === "talk.start") ws.data.talkBytes = 0;
-        else if (f.type === "talk.end" && ws.data.agentId) {
+        else if (f.type === "call.start") {
+          // Como o servidor de verdade: atende quem tem IA; quem não tem encerra com o motivo.
+          callLog.push(f);
+          const agent = FAKE_AGENTS.find((a) => a.id === f.agentId);
+          if (!calls || !agent || agent.noAi) {
+            send(ws, { type: "call.end", agentId: f.agentId, by: "server", text: agent?.noAi ? "Sem IA · conecte uma no app" : "Não atendo ligações" });
+          } else {
+            ws.data.call = f.agentId;
+            setTimeout(() => send(ws, { type: "call.ready", agentId: f.agentId }), 300);
+          }
+        } else if (f.type === "call.end" || f.type === "talk.interrupt") {
+          callLog.push(f);
+          ws.data.speaking?.abort();
+          if (f.type === "call.end") ws.data.call = undefined;
+        } else if (f.type === "talk.start") {
+          ws.data.talkBytes = 0;
+          if ((f as unknown as { call?: boolean }).call) callLog.push(f);
+        } else if (f.type === "talk.end" && ws.data.call) {
+          send(ws, { type: "sent", agentId: ws.data.call });
+          void callReply(ws, ws.data.call, ws.data.talkBytes);
+        } else if (f.type === "talk.end" && ws.data.agentId) {
           send(ws, { type: "sent", agentId: ws.data.agentId });
           void reply(ws, ws.data.agentId);
         } else if (f.type === "decide") {

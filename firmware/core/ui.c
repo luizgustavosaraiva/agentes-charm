@@ -21,6 +21,7 @@
 #include "icons.h"
 #include "screen.h"
 #include "ui_kit.h"
+#include "ui_call.h"
 #include "settings.h"
 #include "sticker.h"
 #include "update.h"
@@ -461,6 +462,45 @@ static void home_plan(home_plan_t *p) {
   p->dots_y = p->ay + p->as + 58;
 }
 
+// ---- O botão "Ligar" -------------------------------------------------------------------------------------------------
+// Só com um servidor que atende ligações (ui_set_home_call): sem ele a tela é a de sempre, pixel a pixel. Ao lado do
+// agente, embaixo à direita do corpo (onde a coluna deixa lugar e o círculo da redonda não corta); na deitada, no canto
+// de baixo à direita da coluna do texto; com relógio, na ponta direita da linha do nome. O toque cresce até 7 mm.
+#define HOME_CALL_TARGET 60
+static bool home_call;
+
+void ui_set_home_call(bool on) { home_call = on; }
+
+static bool call_button_place(const home_plan_t *p, int *cx, int *cy, int *d) {
+  if (!home_call) return false;
+  if (p->info) {
+    *d = 28, *cx = p->text_x + p->text_w - *d / 2, *cy = p->name_y + lh(F_TITLE) / 2;
+  } else if (WIDE) {
+    *d = 30, *cx = UW - 6 - *d / 2, *cy = UH - 6 - *d / 2;
+  } else {
+    *d = 36;
+    int l, r, right = p->ax + p->as;
+    *cy = p->ay + p->as - *d / 2;
+    screen_band(*cy - *d / 2, *cy + *d / 2, 4, &l, &r);
+    *cx = right + (r - right) / 2;
+    if (*cx > r - *d / 2) *cx = r - *d / 2;
+    if (*cx - *d / 2 < right + 2) return false;  // sem lugar ao lado do corpo
+  }
+  return true;
+}
+
+static void draw_call_button(uint16_t *fb, const home_plan_t *p, bool target) {
+  int cx, cy, d;
+  if (!call_button_place(p, &cx, &cy, &d)) return;
+  ui_draw_phone_button(fb, cx, cy, d);
+  if (!target) return;
+  int top, h, w = d > screen_touch_min() ? d : screen_touch_min();
+  ui_touch_band(cy - d / 2, d, (screen_touch_min() - d) / 2, &top, &h);
+  ui_target(HOME_CALL_TARGET, "Ligar", cx - w / 2, top, w, h);
+}
+
+bool ui_home_call_at(int x, int y) { return home_call && ui_target_at(x, y) == HOME_CALL_TARGET; }
+
 static void draw_agent_area(uint16_t *fb, const home_plan_t *p, const agent_t *a, bool done,
                             const agent_pose_t *pose) {
   if (p->k > 0) ui_draw_avatar(fb, a, p->ax, p->ay, p->k, pose);
@@ -501,6 +541,7 @@ void ui_draw_home_agent(uint16_t *fb, const agent_t *a, bool done, const agent_p
     clear_rows(fb, from, to, y0, y1);
   }
   draw_agent_area(fb, &p, a, done, pose);
+  if (p.clear_x1 >= UW) draw_call_button(fb, &p, false);  // as linhas limpas passam por ele
   if (from < p.status_y + STATUS_H) draw_status(fb, p.status_y, status.clock, NULL);
 }
 
@@ -636,8 +677,11 @@ static void draw_home_info(uint16_t *fb, const home_plan_t *p, const agent_t *a,
   ui_target(0, "Relógio", t.x, t.y, t.w, t.h);
   // O nome e a legenda ao lado do agente.
   char line[160];
-  ui_fit(F_TITLE, a->name, p->text_w, line, sizeof line);
+  int call_cx, call_cy, call_d;
+  bool call = call_button_place(p, &call_cx, &call_cy, &call_d);
+  ui_fit(F_TITLE, a->name, p->text_w - (call ? call_d + 4 : 0), line, sizeof line);
   draw_text(fb, F_TITLE, p->text_x, p->name_y, line, INK, ALIGN_LEFT);
+  draw_call_button(fb, p, true);
   bool done = count > 0 && marks && marks[index] == 2;
   uint16_t color = warn ? WARN : done ? OK : MUTED;
   bool has_caption = caption && caption[0];
@@ -689,6 +733,7 @@ void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const ui
   }
   draw_dots(fb, p.text_cx, p.dots_y, a, index, count, marks);
   draw_status(fb, p.status_y, status.clock, NULL);
+  draw_call_button(fb, &p, true);
 }
 
 // ---- A resposta e a figurinha ---------------------------------------------------------------------------------------

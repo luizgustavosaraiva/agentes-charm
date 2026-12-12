@@ -45,7 +45,7 @@ void settings_save(void) {
 }
 
 const char *settings_label(setting_id_t id) {
-  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Tela principal", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Falar respostas", "Atualizar", "Testar a placa", "Desligar agora"};
+  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Tela principal", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Falar respostas", "Interromper falando", "Atualizar", "Testar a placa", "Desligar agora"};
   return id < SET_COUNT ? labels[id] : "";
 }
 
@@ -72,6 +72,7 @@ void settings_value_text(setting_id_t id, char *out, int size) {
     case SET_POWER_SAVE: snprintf(out, size, settings.power_save ? "Sim" : "Não"); break;
     case SET_TOUCH_TALK: snprintf(out, size, settings.touch_talk ? "Sim" : "Não"); break;
     case SET_SPEAK: snprintf(out, size, settings.speak ? "Sim" : "Só texto"); break;
+    case SET_BARGE: snprintf(out, size, settings.barge ? "Sim · teste" : "Não"); break;
     case SET_UPDATE:
       if (update_pending()) snprintf(out, size, "%s nova", update_pending());
       else snprintf(out, size, "versão " CHARM_FIRMWARE);
@@ -108,6 +109,7 @@ void settings_step(setting_id_t id, int dir) {
     case SET_TOUCH_TALK: settings.touch_talk = dir > 0; break;
     case SET_HOME: settings.home_info = dir > 0; break;
     case SET_SPEAK: settings.speak = dir > 0; break;
+    case SET_BARGE: settings.barge = dir > 0; break;
     default: break;
   }
 }

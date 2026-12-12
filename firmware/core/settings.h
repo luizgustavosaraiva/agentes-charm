@@ -17,9 +17,11 @@ typedef struct {
   uint16_t timer_s;     // o último tempo do Temporizador
   uint8_t home_info;    // a tela principal com o agente menor e a hora, a data e o próximo lembrete em volta; 0 (o
                         // padrão, e o de quem atualiza): o agente grande, como sempre
+  uint8_t barge;        // na ligação, falar por cima do agente o interrompe (o cancelamento de eco); 0, o padrão:
+                        // o microfone fecha enquanto o agente fala, e interromper é pelo toque ou pelo BOOT
 } settings_t;
 
-typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_HOME, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
+typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_HOME, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_BARGE, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
 
 extern settings_t settings;
 
