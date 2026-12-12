@@ -1370,6 +1370,7 @@ try {
     };
     const done: string[] = [];
     await back();
+    await choose("Lodi");
     await fakeReminder({ op: "sync", ids: [] });
     await sleep(800);
     await shot("30-principal-agente-grande");
