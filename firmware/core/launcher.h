@@ -23,9 +23,13 @@ void launcher_plan(launcher_plan_t *p);
 void ui_draw_launcher(uint16_t *fb, int page, int focus, const icon_state_t *states, const char *hint);
 // Arrastando para os lados: só a faixa da grade, com a página `page` deslocada `offset_px` pixels (negativo: para a
 // esquerda) e a vizinha entrando do outro lado (as páginas andam em roda). A dica e os pontos ficam como estão; `*y0` e
-// `*y1` são as linhas que mudaram, as únicas a enviar.
-void ui_draw_launcher_drag(uint16_t *fb, int page, int offset_px, int focus, const icon_state_t *states, int *y0,
+// `*y1` são as linhas que mudaram, as únicas a enviar. Na primeira chamada, a página `page` é tirada do próprio `fb`
+// (que a mostra como ui_draw_launcher a deixou); a vizinha é desenhada uma vez. As duas ficam em dois quadros na PSRAM
+// até launcher_drag_end; false se não há memória para eles (a página troca ao soltar).
+bool ui_draw_launcher_drag(uint16_t *fb, int page, int offset_px, int focus, const icon_state_t *states, int *y0,
                            int *y1);
+// O arrasto acabou: os quadros das páginas voltam à PSRAM.
+void launcher_drag_end(void);
 // O dedo em cima do ícone `id` da página `page` (`pressed`) ou não: redesenha só a célula dele, com o fundo realçado, e
 // diz onde ela fica no painel (`px`, pixels), para enviar só ela. false se o ícone não está nesta página.
 bool ui_draw_launcher_press(uint16_t *fb, int page, int id, bool pressed, const icon_state_t *states, rect_t *px);

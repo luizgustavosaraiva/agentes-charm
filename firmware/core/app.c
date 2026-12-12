@@ -2369,9 +2369,10 @@ static void reminders_app(void) {
   const char *hint = board()->plus ? "PLUS rola · BOOT abre · PWR volta" : "Toque abre · deslize p/ baixo volta";
   int first = 0;
   for (;;) {
-    static ui_reminder_row_t rows[REMINDERS_MAX];
-    static char whens[REMINDERS_MAX][32], whos[REMINDERS_MAX][40];
-    static int index_of[REMINDERS_MAX];
+    // Na PSRAM: a lista só existe com o app aberto, e a RAM interna fica para o Wi-Fi e o áudio.
+    BIG_STATIC static ui_reminder_row_t rows[REMINDERS_MAX];
+    BIG_STATIC static char whens[REMINDERS_MAX][32], whos[REMINDERS_MAX][40];
+    BIG_STATIC static int index_of[REMINDERS_MAX];
     int n = 0;
     int64_t wall = wall_now();
     for (int i = 0; i < reminders_count(); i++) {
@@ -2418,7 +2419,7 @@ static void reminders_app(void) {
 // guardado para a próxima partida sem conexão. Sem fuso do servidor (um servidor antigo), o horário de Brasília.
 #define TZ_DEFAULT_ZONE "America/Sao_Paulo"
 #define TZ_DEFAULT_POSIX "<-03>3"
-static struct {
+BIG_STATIC static struct {
   char zone[48], posix[48];
 } tz;
 
@@ -2961,18 +2962,18 @@ static bool launcher_open(icon_t id) {
 }
 
 // Leva a grade do deslocamento `from` ao `to` (pixels) em dois quadros, de onde o dedo soltou até o lugar: o resto
-// do caminho já foi feito pelo dedo. Sem transições (tela apagada, bateria fraca), vai direto.
+// do caminho já foi feito pelo dedo. Sem transições (tela apagada, bateria fraca), vai direto. Encerra o arrasto.
 static void launcher_settle(int page, int from, int to, int focus, const icon_state_t *states) {
-  if (!motion_allowed()) return;
   static const int PART[] = {550, 880};  // milésimos do caminho, rápido no começo
-  for (int k = 0; k < 2; k++) {
+  for (int k = 0; k < 2 && motion_allowed(); k++) {
     int y0, y1;
     int64_t t0 = os_us();
-    ui_draw_launcher_drag(fb, page, from + (to - from) * PART[k] / 1000, focus, states, &y0, &y1);
+    if (!ui_draw_launcher_drag(fb, page, from + (to - from) * PART[k] / 1000, focus, states, &y0, &y1)) break;
     display_flush_rect(fb, 0, y0, screen()->w, y1);
     int spent = (int)((os_us() - t0) / 1000);
     if (spent < 16) os_delay_ms(16 - spent);
   }
+  launcher_drag_end();
 }
 
 // O menu de ícones. O dedo leva as páginas junto (a vizinha entra do lado), o ícone tocado acende assim que o dedo
@@ -2991,6 +2992,7 @@ static void launcher(void) {
   icon_state_t states[ICON_COUNT];
   int pressed_id = -1;      // o ícone com o dedo em cima (aceso)
   bool dragging = false;    // o dedo leva a página para o lado
+  bool no_drag = false;     // neste toque a página não acompanha o dedo (sem memória, sem transições)
   bool full = true;         // a próxima volta desenha a tela inteira
   motion_policy();
   motion_next(MOTION_FROM_BOTTOM);
@@ -3016,18 +3018,22 @@ static void launcher(void) {
       int x, y;
       touch_where(&x, &y);
       pressed_id = launcher_hit(page, x, y);
+      no_drag = false;
       if (pressed_id >= 0 && ui_draw_launcher_press(fb, page, pressed_id, true, states, &cell))
         display_flush_rect(fb, cell.x, cell.y, cell.x + cell.w, cell.y + cell.h);
       full = false;
       continue;
     }
     if (g == TOUCH_MOVE) {
-      if (!dragging && plan.pages > 1 && abs(dx) > abs(dy)) dragging = true;
-      if (dragging) {  // a grade vai com o dedo: só as linhas dela vão ao painel
-        int y0, y1;
-        ui_draw_launcher_drag(fb, page, dx, focus, states, &y0, &y1);
-        display_flush_rect(fb, 0, y0, screen()->w, y1);
+      if (!dragging && !no_drag && plan.pages > 1 && abs(dx) > abs(dy)) dragging = true;
+      int y0, y1;
+      // O ícone aceso apaga antes: a página do arrasto sai do quadro como ele está.
+      if (dragging && pressed_id >= 0) ui_draw_launcher_press(fb, page, pressed_id, false, states, &cell);
+      if (dragging && motion_allowed() && ui_draw_launcher_drag(fb, page, dx, focus, states, &y0, &y1)) {
+        display_flush_rect(fb, 0, y0, screen()->w, y1);  // a grade vai com o dedo: só as linhas dela vão ao painel
         pressed_id = -1;
+      } else if (dragging) {
+        dragging = false, no_drag = true;  // sem memória para as páginas, ou sem transições: troca ao soltar
       } else if (pressed_id >= 0) {  // saiu do lugar para cima ou para baixo: o ícone apaga
         if (ui_draw_launcher_press(fb, page, pressed_id, false, states, &cell))
           display_flush_rect(fb, cell.x, cell.y, cell.x + cell.w, cell.y + cell.h);
@@ -3080,6 +3086,7 @@ static void launcher(void) {
       motion_next(MOTION_FROM_LEFT);
     }
   }
+  launcher_drag_end();
   touch_track(false);
   LOGI(TAG, "menu de ícones fechado");
   touch_set_hold_ms(home_hold_ms());

@@ -1,5 +1,8 @@
 #include "launcher.h"
 
+#include <string.h>
+
+#include "os.h"
 #include "ui_kit.h"
 
 #define GRID_TOP 26
@@ -93,21 +96,70 @@ void launcher_band(int *y0, int *y1) {
   *y1 = sy(GRID_BOTTOM);
 }
 
-void ui_draw_launcher_drag(uint16_t *fb, int page, int offset_px, int focus, const icon_state_t *states, int *y0,
+// O arrasto: a página do lugar (copiada do próprio quadro, que já a mostra) e a vizinha (desenhada uma vez) em quadros
+// na PSRAM, e cada passo do dedo só as copia deslocadas. Desenhar a grade custa cerca de cinco quadros do agente (o
+// pontilhado dos ladrilhos, pixel a pixel); copiar a faixa, uma fração disso.
+static struct {
+  uint16_t *at, *next;  // a página `page` e a `next`, desenhadas
+  int page, next_page;
+} drag = {.page = -1, .next_page = -1};
+
+static void render_page(uint16_t *buf, const launcher_plan_t *p, int page, int focus, const icon_state_t *states,
+                        int y0, int y1) {
+  fill_rect(buf, 0, y0, screen()->w, y1 - y0, BG);
+  draw_grid(buf, p, page, focus, states, false);
+}
+
+// As colunas do quadro (de desenho) da página em `src`, na linha `y`, `shift` pixels para o lado, em `dst`.
+static void copy_shifted(uint16_t *dst, const uint16_t *src, int y, int shift) {
+  const int W = screen()->w, fx = screen()->frame.x, fw = screen()->frame.w;
+  int from = fx, to = fx + fw;  // colunas da origem
+  if (from + shift < 0) from = -shift;
+  if (to + shift > W) to = W - shift;
+  if (to > from) memcpy(dst + y * W + from + shift, src + y * W + from, (size_t)(to - from) * sizeof(uint16_t));
+}
+
+bool ui_draw_launcher_drag(uint16_t *fb, int page, int offset_px, int focus, const icon_state_t *states, int *y0,
                            int *y1) {
   launcher_plan_t p;
   launcher_plan(&p);
   launcher_band(y0, y1);
-  fill_rect(fb, 0, *y0, screen()->w, *y1 - *y0, BG);
-  const int step = screen()->frame.w;  // uma página inteira, em pixels
-  screen_shift(offset_px);
-  draw_grid(fb, &p, page, focus, states, false);
-  if (p.pages > 1 && offset_px) {  // a vizinha entra do lado de onde o dedo puxa (as páginas andam em roda)
-    int next = offset_px < 0 ? (page + 1) % p.pages : (page + p.pages - 1) % p.pages;
-    screen_shift(offset_px < 0 ? offset_px + step : offset_px - step);
-    draw_grid(fb, &p, next, focus, states, false);
+  const int W = screen()->w, H = screen()->h;
+  if (!drag.at) {
+    drag.at = os_big_alloc((size_t)W * H * sizeof(uint16_t));
+    drag.next = os_big_alloc((size_t)W * H * sizeof(uint16_t));
+    drag.page = drag.next_page = -1;
+    if (!drag.at || !drag.next) {
+      launcher_drag_end();
+      return false;  // sem memória: a página troca ao soltar, como antes
+    }
   }
-  screen_shift(0);
+  if (drag.page != page) {  // o quadro mostra esta página, como ui_draw_launcher a deixou
+    drag.page = page;
+    memcpy(drag.at + *y0 * W, fb + *y0 * W, (size_t)(*y1 - *y0) * W * sizeof(uint16_t));
+  }
+  int next = offset_px < 0 ? (page + 1) % p.pages : (page + p.pages - 1) % p.pages;
+  if (p.pages > 1 && offset_px && drag.next_page != next)
+    drag.next_page = next, render_page(drag.next, &p, next, focus, states, *y0, *y1);
+  const int step = screen()->frame.w;  // uma página inteira, em pixels
+  // As duas páginas cobrem a linha inteira quando o quadro de desenho tem a largura do painel; senão, o fundo antes.
+  const bool gaps = step < W || p.pages < 2 || !offset_px;
+  for (int y = *y0; y < *y1; y++) {
+    uint16_t *row = fb + y * W;
+    if (gaps)
+      for (int x = 0; x < W; x++) row[x] = BG;
+    copy_shifted(fb, drag.at, y, offset_px);
+    // A vizinha entra do lado de onde o dedo puxa (as páginas andam em roda).
+    if (p.pages > 1 && offset_px) copy_shifted(fb, drag.next, y, offset_px < 0 ? offset_px + step : offset_px - step);
+  }
+  return true;
+}
+
+void launcher_drag_end(void) {
+  os_big_free(drag.at);
+  os_big_free(drag.next);
+  drag.at = drag.next = NULL;
+  drag.page = drag.next_page = -1;
 }
 
 bool ui_draw_launcher_press(uint16_t *fb, int page, int id, bool pressed, const icon_state_t *states, rect_t *px) {

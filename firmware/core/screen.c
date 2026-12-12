@@ -14,7 +14,6 @@
 
 static screen_t now;
 static int width_um;
-static int shift_px;  // screen_shift: o desenho deslocado para o lado
 
 const screen_t *screen(void) { return &now; }
 
@@ -52,8 +51,7 @@ void screen_init(void) {
 static int div_round(int64_t a, int b) { return (int)(a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b)); }
 
 int su(int units) { return div_round((int64_t)units * now.unit_q8, 256); }
-int sx(int ux) { return now.frame.x + su(ux) + shift_px; }
-void screen_shift(int dx_px) { shift_px = dx_px; }
+int sx(int ux) { return now.frame.x + su(ux); }
 int sy(int uy) { return now.frame.y + su(uy); }
 int us(int px) { return div_round((int64_t)px * 256, now.unit_q8); }
 
