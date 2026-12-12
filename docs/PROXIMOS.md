@@ -52,8 +52,10 @@ O plano original:
 
 **Feito (0.23.0 no [CHANGELOG](CHANGELOG.md)):** a grade de toque com os ícones em pixel art e dither, nas cores
 dos agentes; abre deslizando para cima (ou segurando o PLUS) e anda também pelos botões (veja "As telas e o menu de
-ícones" em [ARQUITETURA.md](ARQUITETURA.md)). Falta: arrastar a página acompanhando o dedo (hoje troca ao soltar) e
-ícones para os apps que vierem depois.
+ícones" em [ARQUITETURA.md](ARQUITETURA.md)). **Feito (0.24.0):** a página acompanha o dedo, e o menu e os apps entram
+deslizando (veja "As transições" em [ARQUITETURA.md](ARQUITETURA.md) e os trade-offs em
+[DECISOES.md](DECISOES.md#transições)). Falta: medir as transições na placa (os números são do computador e de
+estimativa pelo SPI) e ícones para os apps que vierem depois.
 
 O plano original:
 
@@ -74,8 +76,9 @@ Calorias (veja "Os apps" em [ARQUITETURA.md](ARQUITETURA.md)). Falta no servidor
   agente com o motivo.
 - ~~Ler o `"app"` do `talk.start`~~ **feito no servidor (lab):** o agente lê junto da fala para que serve o app; a soma
   das calorias do dia fica na página da pessoa no caderno do agente (`notebook_write`), no servidor.
-- Lembretes que o agente marca (o agente mandar um alarme ao Charm) pedem um frame novo do servidor; ainda não há.
-- O fuso vem fixo (Brasília); depois, do workspace.
+- ~~Lembretes que o agente marca~~ **feito (0.24.0 e servidor do lab):** o frame `reminder`, a ferramenta
+  `charm_reminder` e o app Lembretes (veja [DECISOES.md](DECISOES.md#lembretes)). Falta: provar na placa.
+- ~~O fuso vem fixo (Brasília)~~ **feito (0.24.0 e servidor do lab):** o fuso da pessoa (ou do workspace) no `ready`.
 
 O plano original:
 

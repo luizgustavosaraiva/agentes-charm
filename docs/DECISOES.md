@@ -128,7 +128,69 @@ Charm → servidor: `{"type":"decide","id","answer":"yes"|"no"}`, `{"type":"deci
 `{"type":"decide","id","answer":"seen"}` para o "Entendi" (o servidor para de reenviar, o pedido segue no app). O
 servidor responde `{"type":"decided","id","ok","text"}`; com `ok:false` o motivo fica na tela e o pedido continua.
 
+## Lembretes
+
+Um lembrete é algo que o agente marca para uma hora ("me lembra às 15h de ligar pro médico"), com a ferramenta
+`charm_reminder` do servidor. Ele segue a regra do canal: só vai ao Charm se a mensagem que pediu veio do Charm, se o
+modo "me chame pelo gadget" está ligado para aquele agente, ou se a pessoa pediu o lembrete no Charm. Fora disso, o
+agente responde onde a pessoa está.
+
+As decisões:
+
+- **Quem guarda é o servidor; quem toca é o Charm.** O servidor (tabela `charm_reminders`) tem todos os lembretes
+  abertos da pessoa; o Charm guarda os 8 mais próximos na flash e toca pelo próprio relógio. Assim o lembrete toca sem
+  Wi-Fi e sem servidor na hora, e nada se perde quando o Charm enche ou é trocado.
+- **O limite é claro e aparece:** 8 no Charm (a lista diz "N de 8 guardados no Charm"), 120 caracteres cada, 20 abertos
+  por pessoa no servidor, até 366 dias à frente. Com 8 guardados, um mais cedo tira o mais tarde que só espera; o que
+  sai continua no servidor e volta quando couber.
+- **Charm desligado na hora:** não toca (não há como), e não fingimos que tocou. Ao ligar, com a hora certa, o lembrete
+  vira perdido, com o motivo na tela e na tela principal, e o servidor é avisado (`missed`, com `why`). Até 2 minutos de
+  atraso ainda toca: o Charm acabou de ligar ou de acertar a hora. Mais que isso, tocar tarde confundiria ("ligar pro
+  médico" às 18h de um lembrete das 15h).
+- **Sem ninguém:** toca 1 minuto e vira perdido ("Tocou 1 minuto e ninguém parou"), como o alarme.
+- **Vale a escolha da pessoa.** Ok e Adiar feitos sem conexão ficam guardados no Charm e vão ao servidor quando ele
+  volta; até o servidor confirmar (mandando o lembrete com a hora nova, ou o cancelamento), um reenvio antigo do
+  servidor não desfaz o que ela escolheu.
+- **Adiar é sempre 10 minutos**, a partir do toque: um botão só, sem escolher quanto numa tela pequena.
+- Não há criar lembrete pelo Charm: pede-se ao agente, falando.
+
+### Protocolo dos lembretes
+
+O Charm anuncia `"reminder"` em `features` no `hello`, e o servidor no `ready`. Um Charm antigo não recebe lembretes (o
+agente diz à pessoa que o Charm precisa de atualização); um servidor antigo não os manda.
+
+```
+servidor → Charm  { "type": "reminder", "op": "set", "id", "at": "ISO 8601", "text", "agentId", "agentName",
+                    "missed": "off" | "late" | "unanswered" }     (missed só quando o servidor já o sabe perdido)
+servidor → Charm  { "type": "reminder", "op": "cancel", "id" }
+servidor → Charm  { "type": "reminder", "op": "sync", "ids": [ … ] }   os abertos agora; o resto sai do Charm
+Charm → servidor  { "type": "reminder.answer", "id", "answer": "ok" | "snooze" | "missed", "at"?, "why"? }
+```
+
+Ao conectar, o servidor manda o `sync` e os `set` dos abertos; a cada mudança (marcado, cancelado, respondido), o que
+mudou. A resposta do Charm é confirmada pelo eco: `ok` vira `cancel`, `snooze` volta como `set` com a hora nova,
+`missed` volta como `set` com `missed`. Um id que o servidor não conhece recebe `cancel`.
+
+## Transições
+
+O menu acompanha o dedo e as telas entram deslizando. Os trade-offs:
+
+- **Copiar, não redesenhar.** O deslize copia o quadro já desenhado para a posição de cada passo (`display_blit`), sem
+  buffer extra: o custo é só o SPI. O arrasto do menu desenha cada página uma vez (a do lugar sai do próprio quadro) e
+  só as copia deslocadas: 6 µs por passo no computador, contra 146 µs de redesenhar a grade pontilhada. O preço são
+  2 × 112,5 KB de PSRAM só enquanto o dedo arrasta; sem memória, a página troca ao soltar, como na 0.23.0.
+- **Poucos passos.** 4 passos com ease-out, pelo menos 16 ms cada: numa tela por SPI a 40 MHz, uma tela inteira leva
+  ~23 ms, e mais passos só alongariam a transição. A barra de status não anda (seria enviada de novo a cada passo).
+- **Curtas.** Cerca de 75 a 80 ms na placa para abrir o menu (estimativa pelo SPI; no simulador, 48 ms): rápido o
+  bastante para não atrasar quem já sabe o caminho.
+- **Desligadas** com a tela apagada (não há quem veja) e com a bateria fraca (20% ou menos, fora do USB), como a
+  animação do agente: a tela troca direto.
+- **Só o necessário vai ao painel.** O arrasto envia só as linhas da grade; o realce do toque, só o ícone tocado.
+- O que não foi feito: arrastar a tela principal ou os apps (só o menu tem páginas), e animar com a tela da redonda
+  inteira (o deslize se limita ao quadro de desenho).
+
 ## Testes
 
-O passo `quick` confere as respostas rápidas (trocar, escolher, voltar, refazer e enviar, nas três telas). O passo `decisions` do Charm virtual (`bun sim/test.ts --fake --board <placa>`) manda um pedido de cada forma, confere
+O passo `reminders` confere os lembretes (adiar, Ok, sem Wi-Fi, atrasado, desligado, cancelar, o limite de 8 e
+ninguém parou), `tz` o fuso e `motion` as transições. O passo `quick` confere as respostas rápidas (trocar, escolher, voltar, refazer e enviar, nas três telas). O passo `decisions` do Charm virtual (`bun sim/test.ts --fake --board <placa>`) manda um pedido de cada forma, confere
 a resposta que o Charm envia e salva a tela de cada um, inclusive as miniaturas com todos os acessórios.

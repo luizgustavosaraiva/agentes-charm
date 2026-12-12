@@ -94,6 +94,19 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
 | `waveshare-154` | segurar PLUS ou deslizar para cima | PLUS | BOOT ou toque | deslizar para o lado | PWR ou deslizar para baixo |
 | `spotpear-154-muma` | deslizar para cima | (toque) | toque | BOOT ou deslizar para o lado | deslizar para baixo |
 
+## As transições
+
+- `core/motion.c`: em vez de `display_flush`, as telas chamam `present(fb)`. Se uma transição foi pedida antes
+  (`motion_next(lado)` ou `motion_next_band(lado, y0, y1)` para só uma faixa, como a de baixo da barra de status), o
+  quadro já desenhado entra deslizando em 4 passos com ease-out, cada um copiado pelo painel com `display_blit` (um
+  retângulo do quadro para outra posição, sem buffer extra); senão, vai direto. `motion_allow` liga e desliga tudo:
+  `app.c` o chama com a tela acesa e sem bateria fraca. Cada transição fica no registro (`transicao`).
+- `core/touch.c` com `touch_track(true)` conta o dedo andando (`TOUCH_PRESS`, `TOUCH_MOVE`, `TOUCH_RELEASE`,
+  `touch_drag_px`), além dos gestos de sempre. Só o menu liga isso.
+- `core/launcher.c`: `ui_draw_launcher_drag` monta a faixa da grade com a página deslocada e a vizinha entrando,
+  copiando as duas de quadros na PSRAM (a do lugar sai do próprio quadro; a vizinha é desenhada uma vez), devolvidos
+  em `launcher_drag_end`. `ui_draw_launcher_press` acende e apaga um ícone só.
+
 ## A animação
 
 - Só com a tela acesa: com ela apagada não há quadro nenhum. 20 quadros por segundo quando algo acontece (ouvindo,
@@ -109,7 +122,7 @@ e no pedido de firmware. As dicas na tela mudam com isso ("PWR sai" na Waveshare
 Os apps do menu de ícones são telas do núcleo, como os Ajustes: o laço de cada um fica em `app.c`, o desenho em
 `core/ui_apps.c` e a conta dos tempos em `core/timers.c` (sem rede, pelo relógio monotônico; o estado fica na PSRAM).
 
-- **Relógio:** a hora (do NTP, no fuso de Brasília por enquanto) e o alarme, guardado nos Ajustes. Sem hora certa, a
+- **Relógio:** a hora (do NTP, no fuso que o servidor manda no `ready`; sem ele, Brasília) e o alarme, guardado nos Ajustes. Sem hora certa, a
   tela diz por quê; com o "Desligar sozinho" ligado na bateria, avisa que o alarme não toca e onde mudar.
 - **Cronômetro** e **Temporizador:** contam no aparelho. O alarme e o fim do temporizador tocam de qualquer tela
   (`clocks_tick()`, chamado pela tela principal e por toda espera de botão), acendem a tela e param com qualquer toque
@@ -124,6 +137,20 @@ Charm → servidor  { "type": "talk.start", "app": "calorias" | "cronometro", ..
 servidor → Charm  { "type": "ready", ..., "features": ["note"] }                     o servidor sabe anotações
 Charm → servidor  { "type": "note", "agentId", "app": "cronometro", "text": "Cronômetro: 12:34,5 · voltas: …" }
 ```
+
+- **Lembretes:** os que o agente marcou, guardados em `core/reminders.c` (os 8 mais próximos, na flash, blob
+  `gadget/reminders`) e tocados por `clocks_tick()` como o alarme; a tela e a lista em `ui_apps.c`. O protocolo e as
+  decisões estão em [DECISOES.md](DECISOES.md#lembretes).
+
+```
+servidor → Charm  { "type": "ready", ..., "features": ["note", "reminder"],
+                    "tz": { "zone": "America/Sao_Paulo", "posix": "<-03>3" } }       o fuso da pessoa
+servidor → Charm  { "type": "reminder", "op": "set" | "cancel" | "sync", ... }
+Charm → servidor  { "type": "reminder.answer", "id", "answer": "ok" | "snooze" | "missed", ... }
+```
+
+O fuso vem como regra POSIX, que o Charm aplica com `setenv("TZ")` e guarda (`gadget/tz`) para a partida sem conexão;
+só letras, algarismos e `<>+-:,./` são aceitos. Sem `"tz"`, Brasília.
 
 Sem `"note"` no `ready`, o Cronômetro mostra o texto e pede para a pessoa falá-lo segurando BOOT (a fala vai marcada
 com `"app": "cronometro"`). O servidor de teste do simulador (`sim/fake-server.ts`) já sabe `note`.

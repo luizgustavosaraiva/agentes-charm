@@ -9,6 +9,67 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.24.0 · ainda não lançada · Lembretes do agente, fuso da pessoa e navegação que acompanha o dedo
+
+O agente passa a marcar lembretes que tocam no Charm, o relógio passa a usar o fuso da pessoa, e o menu acompanha o
+dedo, com transições leves entre as telas. Nas duas placas de 240×240 todas as telas existentes ficam idênticas às da
+0.23.0, pixel a pixel, menos a página 2 do menu, que ganhou o ícone Lembretes (5.222 pixels).
+
+Na versão inteira, comparada com a 0.23.0, na Waveshare: binário de 1.867.392 bytes (+14,3 KB), RAM interna +80 bytes
+(DIRAM 94.242), PSRAM fixa +4,4 KB (os lembretes guardados, a lista e o fuso) e, só enquanto o dedo arrasta o menu,
+2 × 112,5 KB de PSRAM devolvidos ao soltar.
+
+### Lembretes que o agente marca
+
+- "Me lembra às 15h de ligar pro médico": o agente marca com a ferramenta `charm_reminder` do servidor, e na hora o
+  Charm acende a tela, toca e mostra o rosto do agente, "Lembrete · 15:00" e o texto, com **Ok** e **Adiar 10 min**
+  (por toque; na Waveshare também BOOT dá Ok e PLUS adia). Sem ninguém, desiste em 1 minuto e o lembrete fica perdido, com o motivo.
+- **Funciona sem Wi-Fi:** o Charm guarda os 8 mais próximos na flash (até 120 caracteres cada, com o nome e a
+  aparência do agente) e toca pelo próprio relógio. O que a pessoa escolhe sem conexão fica guardado e vai ao
+  servidor quando ela volta; até o servidor confirmar, vale a escolha feita no Charm. O 9º em diante fica no servidor,
+  que manda cada um quando couber; a lista diz "N de 8 guardados no Charm".
+- **Charm desligado na hora:** não há como tocar. Ao ligar, com a hora certa, o lembrete vira **perdido**, a tela
+  principal mostra "Lembrete perdido · toque para ver" e a tela dele diz "Era às 15:00" e "O Charm estava desligado
+  (ou sem hora certa) na hora"; o servidor fica sabendo. Até 2 minutos de atraso (o Charm acabou de ligar, a hora acabou de acertar) ainda toca. Um
+  lembrete que chega do servidor já passado (o Charm estava sem conexão) é mostrado como perdido pelo mesmo caminho.
+- Um app **Lembretes** no menu: os próximos com a hora ("15:00", "amanhã 9:30", "sex 12/12 15:00") e o agente, o
+  perdido em destaque, e, sem nenhum, um exemplo do que pedir. O ícone ganha um ponto quando há lembretes, âmbar com um perdido.
+- Só vai ao Charm pelo caminho do Charm (veja [DECISOES.md](DECISOES.md#lembretes)): o pedido veio dele, a pessoa pediu
+  para ser chamada por ele, ou pediu o lembrete "no Charm".
+- Custo: +3,5 KB de PSRAM fixa (os 8 guardados, 448 bytes cada); uma gravação na flash por mudança (nenhuma quando o servidor reenvia
+  o mesmo lembrete ao reconectar).
+
+### O fuso da pessoa
+
+- O servidor manda no `ready` o fuso da pessoa (ou do workspace) como nome e regra POSIX (`"America/Sao_Paulo"`,
+  `"<-03>3"`), e o Charm o usa no relógio, no alarme, nos lembretes e na tela Sobre ("Fuso"). Fica guardado para a
+  próxima partida sem conexão. Sem ele (um servidor antigo), Brasília, como antes.
+
+### Navegação que acompanha o dedo
+
+- **O menu vai com o dedo:** arrastar para o lado leva a página junto, com a vizinha entrando do outro lado; soltar
+  antes da metade volta, depois da metade passa, em 2 quadros. Um toque num ícone o acende enquanto o dedo está nele.
+- **Transições leves:** o menu e os apps entram deslizando (de baixo ao abrir, de cima ao voltar, dos lados ao trocar
+  de página), em 4 passos com ease-out e pelo menos 16 ms cada, copiando o quadro já desenhado (`display_blit`) em vez
+  de redesenhar. A barra de status não anda.
+- **Desligadas** com a tela apagada e com a bateria fraca (20% ou menos, fora do USB): a tela troca direto, como antes.
+- Medidas (no computador, e estimativas para a placa; nada medido no aparelho, a OTA é manual):
+  - abrir o menu: 4 passos, 180 mil pixels enviados no total, 48 ms no simulador (só a espera entre os passos); na
+    placa, o SPI a 40 MHz leva ~72 ms para esses pixels, então cerca de 75 a 80 ms, ~50 quadros por segundo;
+  - um passo do arrasto: a grade é desenhada uma vez por página e cada passo só a copia deslocada (6 µs no computador,
+    contra 37 µs de um quadro do agente e 146 µs de redesenhar a grade); na placa, ~2 ms de CPU e ~18 ms de SPI pelas
+    190 linhas da grade, o que limita o arrasto a ~50 quadros por segundo;
+  - o realce do toque redesenha só o ícone tocado, antes do próximo quadro.
+- O Charm registra cada transição ("transição de baixo: 4 passos, o primeiro em … µs, … µs no total, … mil pixels").
+- Os trade-offs estão em [DECISOES.md](DECISOES.md#transições).
+
+### Para testar
+
+- O Charm virtual ganha o perfil `grande-320x240` e os passos `tz`, `reminders` e `motion` (`bun sim/test.ts --fake`).
+  O servidor de teste sabe `reminder` e o fuso, e emula um servidor antigo.
+
+---
+
 ## 0.23.0 · 2026-12-11 · Telas de todos os formatos, menu de ícones e apps
 
 O Charm deixa de ser só a tela de 240×240: a placa diz como é a tela, e a letra, a organização, o agente e os toques
