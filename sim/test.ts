@@ -1406,13 +1406,6 @@ try {
     await sleep(900);
     await shot("30-relogio-te-chamo");
     await status("");
-    // Outro agente trabalhou e terminou sem ninguém olhando: o ponto dele no carrossel fica verde.
-    const other = (await agents()).find((x) => x.id !== FAKE_AGENTS_ID);
-    if (other) {
-      await fetch(`${server}/_fake/done`, { method: "POST", body: JSON.stringify({ agentId: other.id }) });
-      await sleep(900);
-      await shot("30-relogio-outro-terminou");
-    }
     // Um lembrete perdido: a legenda chama, e o toque nela abre.
     since = Date.now();
     await fakeReminder({ op: "set", id: "h4", at: inSec(-600), text: "Reunião com a escola" });
@@ -1429,6 +1422,13 @@ try {
     await sleep(900);
     await shot("30-relogio-sem-ia");
     await choose("Lodi");
+    // Outro agente trabalhou e terminou sem ninguém olhando: o ponto dele no carrossel fica verde.
+    const other = (await agents()).find((x) => x.id !== FAKE_AGENTS_ID);
+    if (other) {
+      await fetch(`${server}/_fake/done`, { method: "POST", body: JSON.stringify({ agentId: other.id }) });
+      await sleep(900);
+      await shot("30-relogio-outro-terminou");
+    }
     // Wi-Fi caído: o motivo, e as barras riscadas.
     since = Date.now();
     await api("/api/wifi", { up: false });
