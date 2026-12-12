@@ -52,13 +52,18 @@ static void button_row(uint16_t *fb, int y, const char *const *labels, int count
   }
 }
 
-static void hint_line(uint16_t *fb, const char *hint) {
+// A dica no pé da tela. `shorter`: a mesma dica, mais curta, usada quando `hint` não cabe (NULL: corta `hint`).
+static void hint_line_or(uint16_t *fb, const char *hint, const char *shorter) {
   char line[96];
   int left, right;
   screen_band(HINT_Y, HINT_Y + lh(F_SMALL), 8, &left, &right);
-  ui_fit(F_SMALL, hint ? hint : "", right - left, line, sizeof line);
+  if (!hint) hint = "";
+  if (shorter && text_w(F_SMALL, hint) > right - left) hint = shorter;
+  ui_fit(F_SMALL, hint, right - left, line, sizeof line);
   draw_text(fb, F_SMALL, UW / 2, HINT_Y, line, FAINT, ALIGN_CENTER);
 }
+
+static void hint_line(uint16_t *fb, const char *hint) { hint_line_or(fb, hint, NULL); }
 
 static void title_line(uint16_t *fb, const char *title) {
   draw_text(fb, F_BODY, UW / 2, WIDE ? 2 : 8, title, MUTED, ALIGN_CENTER);
@@ -299,18 +304,25 @@ void ui_draw_reminder(uint16_t *fb, const ui_reminder_t *r, app_buttons_t *out) 
   draw_text(fb, F_SMALL, name_x, sub_y, line, r->missed ? WARN : MUTED, ALIGN_LEFT);
   // Os botões e, logo acima, o motivo do perdido ou o que a escolha fez.
   const int row = WIDE ? HINT_Y - 3 - BUTTON_H : 172;
-  const char *note = r->status && r->status[0] ? r->status : r->missed && r->why ? r->why : "";
-  uint16_t note_color = r->status && r->status[0] ? (r->warn ? WARN : OK) : WARN;
-  int note_lines = note[0] ? ui_count_lines(F_SMALL, note, UW - 28, WIDE ? 1 : 2) : 0;
-  int note_y = row - 6 - note_lines * lh(F_SMALL);
+  const bool has_status = r->status && r->status[0];
+  const char *note = has_status ? r->status : r->missed && r->why ? r->why : "";
+  const char *note_short = has_status ? r->status_short : r->missed ? r->why_short : NULL;
+  uint16_t note_color = has_status ? (r->warn ? WARN : OK) : WARN;
   int text_y = sub_y + lh(F_SMALL) + (WIDE ? 4 : 12);
+  // A nota usa até 2 linhas, sem tirar do texto a primeira linha dele; se não couber assim, vai a versão curta: o
+  // motivo aparece inteiro, nunca cortado.
+  int note_max = (row - 6 - 4 - text_y - lh(F_BODY)) / lh(F_SMALL);
+  note_max = note_max > 2 ? 2 : note_max < 1 ? 1 : note_max;
+  if (note_short && ui_count_lines(F_SMALL, note, UW - 28, note_max + 1) > note_max) note = note_short;
+  int note_lines = note[0] ? ui_count_lines(F_SMALL, note, UW - 28, note_max) : 0;
+  int note_y = row - 6 - note_lines * lh(F_SMALL);
   int lines = (note_y - 4 - text_y) / lh(F_BODY);
   if (lines < 1) lines = 1;
   ui_draw_wrapped(fb, F_BODY, 16, text_y, UW - 32, r->text, INK, lines);
   if (note_lines) ui_draw_wrapped_center(fb, F_SMALL, UW / 2, note_y, UW - 28, note, note_color, note_lines);
   static const char *const LABELS[] = {"Adiar 10 min", "Ok"};
   button_row(fb, row, LABELS, 2, 1, r->focus, out);
-  hint_line(fb, r->hint);
+  hint_line_or(fb, r->hint, r->hint_short);
 }
 
 void ui_draw_reminder_list(uint16_t *fb, const ui_reminder_row_t *rows, int count, int max, int first, const char *warn,

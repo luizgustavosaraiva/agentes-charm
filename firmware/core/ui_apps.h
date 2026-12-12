@@ -61,10 +61,12 @@ void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *d
 // Um lembrete que um agente marcou: quem marcou (o rosto pequeno e o nome), para quando (`when`, "15:00"), o texto e
 // os botões "Adiar 10 min" (0) e "Ok" (1). `missed`: passou sem tocar, com o motivo (`why`) e "Era às …" no lugar de
 // "Lembrete · …". `status`: uma linha sobre o que a escolha fez (`warn`: não deu certo), ou vazio. `ringing`: tocando
-// agora (o agente pula, no instante `t`). `focus`: o botão realçado pelos botões físicos, -1.
+// agora (o agente pula, no instante `t`). `focus`: o botão realçado pelos botões físicos, -1. `why_short`,
+// `status_short` e `hint_short`: o mesmo dito mais curto, para a tela onde o longo não cabe (NULL: não há).
 typedef struct {
   const agent_t *who;
   const char *when, *text, *why, *status, *hint;
+  const char *why_short, *status_short, *hint_short;
   bool missed, warn, ringing;
   float t;
   int focus;

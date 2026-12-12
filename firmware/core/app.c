@@ -2154,6 +2154,16 @@ static const char *reminder_why_text(uint8_t why) {
   }
 }
 
+// O mesmo motivo, curto, para a tela onde o longo não cabe (a deitada).
+static const char *reminder_why_short(uint8_t why) {
+  switch (why) {
+    case REM_WHY_OFF: return "O Charm estava desligado";
+    case REM_WHY_LATE: return "Chegou tarde: Charm sem conexão";
+    case REM_WHY_UNANSWERED: return "Tocou 1 min e ninguém parou";
+    default: return "";
+  }
+}
+
 // Conta ao servidor o que a pessoa fez (ou o que não tocou). Fica pendente até ele confirmar; sem conexão, vai na
 // próxima (LINK_ONLINE). false se algo ficou sem enviar.
 static bool reminders_report(void) {
@@ -2210,6 +2220,7 @@ static void reminder_screen(const char *id_in, bool ringing) {
     audio_volume(settings.volume > ALARM_MIN_VOLUME ? settings.volume : ALARM_MIN_VOLUME);
   }
   const char *hint = board()->plus ? "BOOT Ok · PLUS adia · PWR fecha" : "Toque num botão · deslize p/ baixo fecha";
+  const char *hint_short = board()->plus ? NULL : "Toque num botão · p/ baixo fecha";
   int64_t start = now_ms();
   reminder_choice_t chose = REM_CHOSE_NONE;
   bool unanswered = false;
@@ -2227,7 +2238,9 @@ static void reminder_screen(const char *id_in, bool ringing) {
                        .when = when,
                        .text = r->text,
                        .why = reminder_why_text(r->why),
+                       .why_short = reminder_why_short(r->why),
                        .hint = hint,
+                       .hint_short = hint_short,
                        .missed = r->state == REM_MISSED,
                        .ringing = sounding,
                        .t = (now_ms() - start) / 1000.0f,
@@ -2267,7 +2280,7 @@ static void reminder_screen(const char *id_in, bool ringing) {
     show_note("O lembrete foi cancelado", false, 3000);
     return;
   }
-  const char *status = NULL;
+  const char *status = NULL, *status_short = NULL;
   bool warn = false;
   if (unanswered) {
     reminders_unanswered(id);
@@ -2288,6 +2301,9 @@ static void reminder_screen(const char *id_in, bool ringing) {
     status = sent ? (chose == REM_CHOSE_SNOOZE ? "Adiado 10 min · o agente fica sabendo" : "Ok · o agente fica sabendo")
                   : (chose == REM_CHOSE_SNOOZE ? "Adiado 10 min · sem conexão: o agente fica sabendo ao voltar"
                                                : "Ok · sem conexão: o agente fica sabendo ao voltar");
+    status_short = sent ? (chose == REM_CHOSE_SNOOZE ? "Adiado 10 min · agente avisado" : "Ok · agente avisado")
+                        : (chose == REM_CHOSE_SNOOZE ? "Adiado · sem conexão, avisa depois"
+                                                     : "Ok · sem conexão, avisa depois");
     warn = !sent;
   }
   // A última tela: o que aconteceu com a escolha (ou o motivo do perdido), por um instante.
@@ -2298,7 +2314,8 @@ static void reminder_screen(const char *id_in, bool ringing) {
     char when[32];
     reminder_when(r->set_at, wall_now() ? wall_now() : r->set_at, when, sizeof when);
     ui_reminder_t v = {.who = &who, .when = when, .text = r->text, .why = reminder_why_text(r->why),
-                       .status = unanswered ? NULL : status, .warn = warn, .hint = "",
+                       .why_short = reminder_why_short(r->why), .status = unanswered ? NULL : status,
+                       .status_short = unanswered ? NULL : status_short, .warn = warn, .hint = "",
                        .missed = r->state == REM_MISSED, .focus = -1};
     app_buttons_t bs;
     ui_draw_reminder(fb, &v, &bs);
