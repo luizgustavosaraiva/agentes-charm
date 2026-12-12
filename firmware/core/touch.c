@@ -14,8 +14,9 @@
 #define DOUBLE_MS 350        // entre dois toques
 #define TAP_MAX_MS 400       // mais que isso parado não é toque
 
-static bool ready, down, held;
+static bool ready, down, held, tracking, moving;
 static int x0, y0, x1, y1;
+static int moved_x, moved_y;  // onde o último MOVE viu o dedo
 static int64_t t0, last_tap;
 static int last_tap_x, last_tap_y;
 static int hold_ms = 700;
@@ -26,6 +27,12 @@ void touch_where(int *x, int *y) {
   screen_to_units(x, y);
 }
 void touch_set_hold_ms(int ms) { hold_ms = ms; }
+void touch_track(bool on) { tracking = on; }
+bool touch_down(void) { return down; }
+void touch_drag_px(int *dx, int *dy) {
+  *dx = x1 - x0;
+  *dy = y1 - y0;
+}
 
 bool touch_init(void) { return ready = touch_panel_init(); }
 
@@ -37,12 +44,21 @@ touch_gesture_t touch_poll(void) {
   int64_t t = now_ms();
   const int swipe_min = screen_um_px(SWIPE_MIN_UM), still = screen_um_px(STILL_UM), near = screen_um_px(DOUBLE_NEAR_UM);
   if (on) {
-    if (!down) x0 = x, y0 = y, t0 = t, held = false;
+    bool pressed = !down;
+    if (pressed) x0 = x, y0 = y, t0 = t, held = moving = false;
     down = true;
     x1 = x, y1 = y;
-    if (!held && abs(x1 - x0) < still && abs(y1 - y0) < still && t - t0 >= hold_ms) {
+    bool still_now = abs(x1 - x0) < still && abs(y1 - y0) < still;
+    if (!held && still_now && t - t0 >= hold_ms) {
       held = true;
       return TOUCH_HOLD;
+    }
+    if (!tracking) return TOUCH_NONE;
+    if (pressed) return TOUCH_PRESS;
+    if (!still_now) moving = true;  // saiu do lugar: daqui em diante cada passo conta
+    if (moving && (x1 != moved_x || y1 != moved_y)) {
+      moved_x = x1, moved_y = y1;
+      return TOUCH_MOVE;
     }
     return TOUCH_NONE;
   }
@@ -52,6 +68,7 @@ touch_gesture_t touch_poll(void) {
   int dx = x1 - x0, dy = y1 - y0;
   if (abs(dx) >= swipe_min && abs(dx) > abs(dy)) return dx < 0 ? TOUCH_LEFT : TOUCH_RIGHT;
   if (abs(dy) >= swipe_min) return dy < 0 ? TOUCH_UP : TOUCH_DOWN;
+  if (tracking && moving) return TOUCH_RELEASE;  // arrastou e soltou antes de virar um gesto: a tela volta ao lugar
   if (t - t0 > TAP_MAX_MS) return TOUCH_NONE;
   bool twice = t - last_tap < DOUBLE_MS && abs(x0 - last_tap_x) < near && abs(y0 - last_tap_y) < near;
   last_tap = twice ? 0 : t, last_tap_x = x0, last_tap_y = y0;

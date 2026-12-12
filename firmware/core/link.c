@@ -33,6 +33,7 @@ static int agent_count, selected;
 static bool online;
 static bool server_opus;  // o servidor lê a fala em Opus ("listen" no ready)
 BIG_STATIC static char server_features[96];  // o que o servidor sabe além do básico ("features" no ready), separado por espaços
+BIG_STATIC static char server_zone[48], server_posix[48];  // o fuso do `ready` (`tz`); vazio: não veio
 static os_lock_t send_lock;  // binário de um envio por vez (fala gravada, print da tela)
 static int64_t waiting_since;  // µs; 0: online ou parado
 static char last_error[64];
@@ -232,6 +233,67 @@ static link_decision_t *take_decision(const cJSON *o) {
   return d;
 }
 
+// Uma regra de fuso POSIX que a libc entende ("<-03>3", "EST5EDT,M3.2.0,M11.1.0"): só letras, algarismos e os
+// sinais da regra. Outra coisa (ou grande demais) não é aplicada: o relógio fica no fuso de antes.
+static bool posix_tz_ok(const char *s) {
+  size_t n = strlen(s);
+  if (n == 0 || n >= sizeof server_posix) return false;
+  for (const char *c = s; *c; c++)
+    if (!((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || strchr("<>+-:,./", *c)))
+      return false;
+  return true;
+}
+
+static void take_tz(const cJSON *o) {
+  server_zone[0] = server_posix[0] = 0;
+  const cJSON *tz = cJSON_GetObjectItemCaseSensitive(o, "tz");
+  const char *zone = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tz, "zone"));
+  const char *posix = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tz, "posix"));
+  if (!zone || !posix || !posix_tz_ok(posix)) {
+    if (tz) LOGW(TAG, "fuso do servidor num formato que não sei aplicar");
+    return;
+  }
+  copy_utf8(server_zone, sizeof server_zone, zone);
+  strlcpy(server_posix, posix, sizeof server_posix);
+}
+
+// O frame `reminder`. NULL se não der para ler (ou faltar memória): o lembrete volta no próximo `sync`.
+static link_reminder_t *take_reminder(const cJSON *o) {
+  const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "op"));
+  if (!op) return NULL;
+  link_reminder_t *r = os_big_alloc(sizeof *r);
+  if (!r) return NULL;
+  memset(r, 0, sizeof *r);
+  if (strcmp(op, "sync") == 0) {
+    r->op = LINK_REM_SYNC_IDS;
+    const cJSON *id;
+    cJSON_ArrayForEach(id, cJSON_GetObjectItemCaseSensitive(o, "ids")) {
+      if (r->id_count == LINK_REM_SYNC) break;
+      if (cJSON_IsString(id)) strlcpy(r->ids[r->id_count++], id->valuestring, sizeof r->ids[0]);
+    }
+    return r;
+  }
+  copy(o, "id", r->id, sizeof r->id);
+  if (!r->id[0] || (strcmp(op, "set") != 0 && strcmp(op, "cancel") != 0)) {
+    os_big_free(r);
+    return NULL;
+  }
+  r->op = strcmp(op, "set") == 0 ? LINK_REM_SET : LINK_REM_CANCEL;
+  if (r->op == LINK_REM_CANCEL) return r;
+  copy(o, "agentId", r->agent, sizeof r->agent);
+  const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "agentName"));
+  copy_utf8(r->agent_name, sizeof r->agent_name, name ? name : "");
+  const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text"));
+  copy_utf8(r->text, sizeof r->text, text ? text : "");
+  copy(o, "missed", r->missed, sizeof r->missed);
+  r->at = iso_epoch(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "at")));
+  if (!r->at || !r->text[0]) {  // sem hora ou sem texto não há o que tocar
+    os_big_free(r);
+    return NULL;
+  }
+  return r;
+}
+
 static void saved_agent(char *out, size_t size) {
   out[0] = 0;
   if (!kv_get_str("gadget", "agent", out, size)) out[0] = 0;
@@ -315,6 +377,7 @@ static void on_text(const char *s) {
       strcat(server_features, f->valuestring);
     }
     if (server_features[0]) LOGI(TAG, "o servidor sabe:%s", server_features);
+    take_tz(o);
     online = true;
     waiting_since = 0;
     last_error[0] = 0;
@@ -446,6 +509,10 @@ static void on_text(const char *s) {
     if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "find.stop") == 0) {
     post(LINK_FIND_STOP, NULL);
+  } else if (strcmp(type, "reminder") == 0) {
+    link_event_t e = {.type = LINK_REMINDER, .rem = take_reminder(o)};
+    if (!e.rem) LOGW(TAG, "lembrete que não deu para ler");
+    else if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "error") == 0) {
     const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "code"));
     if (code && strcmp(code, "unauthorized") == 0) post(LINK_UNAUTHORIZED, NULL);
@@ -475,6 +542,7 @@ static void on_event(const ws_event_t *d) {
       cJSON_AddItemToArray(features, cJSON_CreateString("find"));  // Encontrar dispositivo
       cJSON_AddItemToArray(features, cJSON_CreateString("decisions2"));  // pedidos com corpo, opções, miniatura…
       cJSON_AddItemToArray(features, cJSON_CreateString("steps"));  // respostas rápidas: várias perguntas em sequência
+      cJSON_AddItemToArray(features, cJSON_CreateString("reminder"));  // lembretes que os agentes marcam
       send_json(o);
       break;
     }
@@ -573,6 +641,8 @@ void link_event_free(link_event_t *e) {
   free(e->reply.text);
   os_big_free(e->dec);
   e->dec = NULL;
+  os_big_free(e->rem);
+  e->rem = NULL;
   os_big_free(e->reply.pcm);
   audio_stream_release(e->reply.stream);
   e->reply.stream = NULL;
@@ -798,6 +868,32 @@ bool link_server_has(const char *feature) {
   for (const char *at = strstr(server_features, feature); at; at = strstr(at + 1, feature))
     if (at[-1] == ' ' && (at[n] == ' ' || at[n] == 0)) return true;  // a palavra inteira (sempre há um espaço antes)
   return false;
+}
+
+bool link_server_tz(char *zone, size_t zone_size, char *posix, size_t posix_size) {
+  if (!server_posix[0]) return false;
+  strlcpy(zone, server_zone, zone_size);
+  strlcpy(posix, server_posix, posix_size);
+  return true;
+}
+
+bool link_reminder_answer(const char *id, const char *answer, int64_t at, const char *why) {
+  if (!online) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "reminder.answer");
+  cJSON_AddStringToObject(o, "id", id);
+  cJSON_AddStringToObject(o, "answer", answer);
+  if (at) {
+    char iso[24];
+    time_t t = (time_t)at;
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    strftime(iso, sizeof iso, "%Y-%m-%dT%H:%M:%SZ", &tm);
+    cJSON_AddStringToObject(o, "at", iso);
+  }
+  if (why) cJSON_AddStringToObject(o, "why", why);
+  send_json(o);
+  return true;
 }
 
 bool link_note(const char *app, const char *text) {

@@ -57,3 +57,29 @@ void ui_draw_say_instead(uint16_t *fb, const char *title, const char *why, const
 
 // Tocando: o alarme ou o fim do temporizador. `t`: segundos desde o começo (o ícone balança).
 void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *detail, float t);
+
+// Um lembrete que um agente marcou: quem marcou (o rosto pequeno e o nome), para quando (`when`, "15:00"), o texto e
+// os botões "Adiar 10 min" (0) e "Ok" (1). `missed`: passou sem tocar, com o motivo (`why`) e "Era às …" no lugar de
+// "Lembrete · …". `status`: uma linha sobre o que a escolha fez (`warn`: não deu certo), ou vazio. `ringing`: tocando
+// agora (o agente pula, no instante `t`). `focus`: o botão realçado pelos botões físicos, -1.
+typedef struct {
+  const agent_t *who;
+  const char *when, *text, *why, *status, *hint;
+  bool missed, warn, ringing;
+  float t;
+  int focus;
+} ui_reminder_t;
+void ui_draw_reminder(uint16_t *fb, const ui_reminder_t *r, app_buttons_t *out);
+
+// Uma linha da lista de lembretes: quando, quem marcou, o texto; `missed`: passou sem tocar.
+typedef struct {
+  const char *when, *who, *text;
+  bool missed;
+} ui_reminder_row_t;
+// A lista dos lembretes guardados no Charm: "N de M guardados", as linhas a partir de `first` (as que couberem; quantas
+// em `*shown`, cada uma um alvo de toque com o índice dela) e o aviso (`warn`: por que podem não tocar, ou vazio). Sem
+// nenhum, como pedir um.
+void ui_draw_reminder_list(uint16_t *fb, const ui_reminder_row_t *rows, int count, int max, int first, const char *warn,
+                           const char *hint, int *shown);
+// A linha da lista no ponto (x, y) unidades (o índice que ela recebeu), ou -1.
+int ui_reminder_list_hit(int x, int y);

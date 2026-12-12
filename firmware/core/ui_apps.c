@@ -277,3 +277,84 @@ void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *d
   }
   hint_line(fb, "Toque ou aperte um botão para parar");
 }
+
+void ui_draw_reminder(uint16_t *fb, const ui_reminder_t *r, app_buttons_t *out) {
+  clear(fb);
+  out->count = 0;
+  // Quem marcou em cima (o rosto pequeno pula enquanto toca), o texto no meio e os botões embaixo. Na deitada, tudo
+  // mais baixo e o motivo do perdido no lugar da linha de baixo do nome.
+  const int face = WIDE ? 30 : 46, top = WIDE ? 2 : 8, name_x = 12 + face + 8;
+  agent_pose_t pose = {0};
+  agent_idle_pose(r->t, 2, r->ringing, &pose);
+  if (r->ringing) pose.squash = sinf(r->t * 14) * 0.6f, pose.expression = "surprised";
+  int hop = r->ringing ? (int)lroundf(fabsf(sinf(r->t * 7)) * (WIDE ? 3 : 5)) : 0;
+  ui_draw_mini(fb, r->who, 12, top - hop + (WIDE ? 0 : 2), face, face, face - (WIDE ? 6 : 8), &pose);
+  char line[96], sub[80];
+  ui_fit(WIDE ? F_BODY : F_TITLE, r->who->name, UW - name_x - 10, line, sizeof line);
+  int name_y = top + (WIDE ? 1 : 4);
+  draw_text(fb, WIDE ? F_BODY : F_TITLE, name_x, name_y, line, INK, ALIGN_LEFT);
+  snprintf(sub, sizeof sub, r->missed ? "Era às %s" : "Lembrete · %s", r->when);
+  int sub_y = name_y + lh(WIDE ? F_BODY : F_TITLE);
+  ui_fit(F_SMALL, sub, UW - name_x - 10, line, sizeof line);
+  draw_text(fb, F_SMALL, name_x, sub_y, line, r->missed ? WARN : MUTED, ALIGN_LEFT);
+  // Os botões e, logo acima, o motivo do perdido ou o que a escolha fez.
+  const int row = WIDE ? HINT_Y - 3 - BUTTON_H : 172;
+  const char *note = r->status && r->status[0] ? r->status : r->missed && r->why ? r->why : "";
+  uint16_t note_color = r->status && r->status[0] ? (r->warn ? WARN : OK) : WARN;
+  int note_lines = note[0] ? ui_count_lines(F_SMALL, note, UW - 28, WIDE ? 1 : 2) : 0;
+  int note_y = row - 6 - note_lines * lh(F_SMALL);
+  int text_y = sub_y + lh(F_SMALL) + (WIDE ? 4 : 12);
+  int lines = (note_y - 4 - text_y) / lh(F_BODY);
+  if (lines < 1) lines = 1;
+  ui_draw_wrapped(fb, F_BODY, 16, text_y, UW - 32, r->text, INK, lines);
+  if (note_lines) ui_draw_wrapped_center(fb, F_SMALL, UW / 2, note_y, UW - 28, note, note_color, note_lines);
+  static const char *const LABELS[] = {"Adiar 10 min", "Ok"};
+  button_row(fb, row, LABELS, 2, 1, r->focus, out);
+  hint_line(fb, r->hint);
+}
+
+void ui_draw_reminder_list(uint16_t *fb, const ui_reminder_row_t *rows, int count, int max, int first, const char *warn,
+                           const char *hint, int *shown) {
+  clear(fb);
+  title_line(fb, "Lembretes");
+  *shown = 0;
+  char line[96];
+  int y = WIDE ? 2 + lh(F_BODY) : 8 + lh(F_BODY) + 2;
+  if (count) {
+    snprintf(line, sizeof line, "%d de %d guardados no Charm", count, max);
+    draw_text(fb, F_SMALL, UW / 2, y, line, FAINT, ALIGN_CENTER);
+    y += lh(F_SMALL) + (WIDE ? 2 : 6);
+  }
+  int warn_lines = warn && warn[0] ? ui_count_lines(F_SMALL, warn, UW - 28, 2) : 0;
+  int bottom = HINT_Y - 4 - warn_lines * lh(F_SMALL);
+  if (!count) {
+    int cy = y + (WIDE ? 4 : 24);
+    cy += lh(F_BODY) * ui_draw_wrapped_center(fb, F_BODY, UW / 2, cy, UW - 28, "Nenhum lembrete guardado", INK, 1) + 6;
+    ui_draw_wrapped_center(fb, F_SMALL, UW / 2, cy, UW - 28,
+                           "Peça a um agente, falando pelo Charm: \"me lembra às 15h de ligar pro médico\".", MUTED,
+                           (bottom - cy) / lh(F_SMALL));
+  }
+  // Cada lembrete numa faixa: a hora e quem marcou em cima, o texto embaixo.
+  const int row_h = lh(F_BODY) + lh(F_SMALL) + (WIDE ? 4 : 8);
+  for (int i = first; i < count && y + row_h <= bottom + (WIDE ? 2 : 4); i++, y += row_h) {
+    const ui_reminder_row_t *r = &rows[i];
+    round_rect(fb, 10, y, UW - 20, row_h - (WIDE ? 2 : 4), 8, RAISED);
+    snprintf(line, sizeof line, r->missed ? "Perdido · era %s · %s" : "%s · %s", r->when, r->who);
+    char fit[96];
+    ui_fit(F_BODY, line, UW - 36, fit, sizeof fit);
+    draw_text(fb, F_BODY, 18, y + 2, fit, r->missed ? WARN : INK, ALIGN_LEFT);
+    ui_fit(F_SMALL, r->text, UW - 36, fit, sizeof fit);
+    draw_text(fb, F_SMALL, 18, y + 2 + lh(F_BODY), fit, MUTED, ALIGN_LEFT);
+    ui_target(i, r->text, 10, y, UW - 20, row_h - (WIDE ? 2 : 4));
+    (*shown)++;
+  }
+  if (count > *shown) {  // há mais: quantos, e como chegar neles
+    snprintf(line, sizeof line, "%d a %d de %d", first + 1, first + *shown, count);
+    draw_text(fb, F_SMALL, UW - 12, WIDE ? 2 : 10, line, FAINT, ALIGN_RIGHT);
+  }
+  if (warn_lines) ui_draw_wrapped_center(fb, F_SMALL, UW / 2, HINT_Y - 2 - warn_lines * lh(F_SMALL), UW - 28, warn, WARN,
+                                         warn_lines);
+  hint_line(fb, hint);
+}
+
+int ui_reminder_list_hit(int x, int y) { return ui_target_at(x, y); }

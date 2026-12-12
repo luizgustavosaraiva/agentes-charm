@@ -14,6 +14,10 @@ void display_backlight(uint8_t percent);
 void display_flush(const uint16_t *fb);
 // Só o retângulo de x0..x1-1 e y0..y1-1 (a animação muda só o agente: menos dados no SPI).
 void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1);
+// Um retângulo de `w`×`h` do quadro, de (src_x, src_y), mostrado em outro lugar do painel, (dst_x, dst_y): as
+// transições deslizam a tela nova por cima da que está no painel sem desenhar de novo nem guardar outro quadro. O que
+// cair fora do painel é cortado. Conta como uma mudança do painel (display_generation).
+void display_blit(const uint16_t *fb, int src_x, int src_y, int dst_x, int dst_y, int w, int h);
 // O painel dorme com a tela apagada.
 void display_sleep(bool sleep);
 // Quantas vezes a tela inteira foi enviada (ou o painel dormiu): uma cópia do que o painel mostra vale enquanto não muda.

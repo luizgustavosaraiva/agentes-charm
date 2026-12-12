@@ -31,7 +31,24 @@ typedef enum {
   LINK_OFFER,         // saiu uma versão nova para esta placa: `text` a versão, `live` = importante (min-version)
   LINK_FIND,          // a pessoa tocou em Encontrar dispositivo no app: `text` quem pede (pode ser vazio), `next_s` o limite
   LINK_FIND_STOP,     // ... e tocou em Parar no app
+  LINK_REMINDER,      // um lembrete que um agente marcou (ou cancelou): `rem`
 } link_event_type_t;
+
+// Um lembrete do servidor (o frame `reminder`, só para quem anuncia "reminder" no hello): marcar ou mudar (`set`),
+// cancelar (`cancel`) ou a lista do que ele tem aberto agora (`sync`, ao conectar: o que não está nela saiu).
+#define LINK_REM_TEXT 244   // até 120 caracteres, com folga para o UTF-8
+#define LINK_REM_SYNC 16    // ids de um `sync` (o servidor manda os 8 mais próximos)
+typedef enum { LINK_REM_SET, LINK_REM_CANCEL, LINK_REM_SYNC_IDS } link_rem_op_t;
+typedef struct {
+  link_rem_op_t op;
+  char id[40];
+  char agent[40], agent_name[40];  // quem marcou (o nome, para quando o agente não está na lista do Charm)
+  char text[LINK_REM_TEXT];
+  int64_t at;      // quando toca (segundos desde 1970, UTC); 0 se não veio
+  char missed[12];  // o servidor já o sabe perdido: "off", "late" ou "unanswered"; vazio se não
+  char ids[LINK_REM_SYNC][40];
+  int id_count;
+} link_reminder_t;
 
 // O que um pedido (LINK_DECISION) traz além do básico: os campos de "decisions2" do servidor. Tudo opcional; um
 // servidor antigo manda só título, motivo e os dois botões, e aqui fica o padrão (decidir sim ou não, sem mais nada).
@@ -91,6 +108,7 @@ typedef struct {
   char yes[24], no[24];
   link_reply_t reply;
   link_decision_t *dec;  // LINK_DECISION: os campos de decisions2 (os_big_alloc; link_event_free libera; pode ser NULL)
+  link_reminder_t *rem;  // LINK_REMINDER (os_big_alloc; link_event_free libera)
 } link_event_t;
 
 void link_start(void);
@@ -122,6 +140,15 @@ bool link_talk(const int16_t *pcm, size_t frames, const char *app);
 
 // Se o servidor disse no `ready` que sabe `feature` (em `features`; um servidor antigo não diz nada).
 bool link_server_has(const char *feature);
+
+// O fuso que o servidor mandou no `ready` (`tz`: o da pessoa no workspace, ou o do workspace): o nome IANA
+// ("America/Sao_Paulo") e a regra POSIX que a libc entende ("<-03>3"). false se não veio (servidor antigo) ou veio
+// num formato que este firmware não aceita.
+bool link_server_tz(char *zone, size_t zone_size, char *posix, size_t posix_size);
+
+// O que a pessoa fez com um lembrete, para o servidor: "ok", "snooze" (com a hora nova, `at`) ou "missed" (com o
+// motivo, `why`: "off", "late", "unanswered"). false sem conexão (quem chama tenta de novo ao voltar).
+bool link_reminder_answer(const char *id, const char *answer, int64_t at, const char *why);
 
 // Uma anotação de um app do Charm na conversa com o agente escolhido, como uma mensagem escrita (`text`), para ele
 // guardar e responder. Só com um servidor que tem "note"; false sem conexão ou sem isso.

@@ -31,6 +31,8 @@ ui_pairing_hit_t ui_pairing_hit(int x, int y);
 // `marks[i]`: 0 nada, 1 trabalhando (âmbar), 2 terminou e há o que ler (verde).
 void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
                   const char *caption, bool warn);
+// A primeira linha (pixels) da tela principal abaixo da barra de status: o que muda ao trocar de agente.
+int ui_home_band_top(void);
 // Tela de uma resposta: quem respondeu (rosto pequeno e nome), uma linha abaixo do nome e o texto, página `page`.
 // Devolve quantas páginas o texto tem.
 // `face` é o rosto pequeno (NULL: parado).

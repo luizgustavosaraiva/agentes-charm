@@ -16,6 +16,7 @@ typedef enum {
   ICON_VOLUME,
   ICON_UPDATE,
   ICON_FIND,       // Encontrar
+  ICON_REMINDERS,  // Lembretes (os que os agentes marcaram)
   ICON_SETTINGS,   // Ajustes
   ICON_ABOUT,      // Sobre
   ICON_COUNT

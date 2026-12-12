@@ -364,6 +364,12 @@ void ui_draw_home_agent(uint16_t *fb, const agent_t *a, bool done, const agent_p
   if (from < p.status_y + STATUS_H) draw_status(fb, p.status_y);
 }
 
+int ui_home_band_top(void) {
+  home_plan_t p;
+  home_plan(&p);
+  return sy(p.status_y + STATUS_H);
+}
+
 void ui_draw_home(uint16_t *fb, const agent_t *a, int index, int count, const uint8_t *marks, const agent_pose_t *pose,
                   const char *caption, bool warn) {
   home_plan_t p;

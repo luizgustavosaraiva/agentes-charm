@@ -32,8 +32,11 @@
 #include <time.h>
 #include "face.h"
 #include "launcher.h"
+#include "kv.h"
 #include "link.h"
+#include "motion.h"
 #include "portal.h"
+#include "reminders.h"
 #include "screen.h"
 #include "server.h"
 #include "power.h"
@@ -100,6 +103,10 @@ static int reply_queued;
 static const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .eyes = "round", .accessory = "headset"};
 
 static int64_t now_ms(void) { return os_us() / 1000; }
+static void reminder_event(const link_reminder_t *m);
+static void reminder_screen(const char *id, bool ringing);
+static void tz_online(void);
+static bool reminders_report(void);
 
 static void power_latch(bool on) {
   // A trava (GPIO2 na Waveshare, GPIO3 na muma) segura o caminho da bateria: sem ela a placa desliga fora do USB.
@@ -175,6 +182,10 @@ static const char *caption(char *buf, size_t size, bool *warn) {
     *warn = note_warn;
     return note;
   }
+  if (reminders_missed() >= 0) {  // é do Charm, não da conexão: aparece com ou sem rede
+    *warn = true;
+    return "Lembrete perdido · toque para ver";
+  }
   if (!server_paired()) return "Conecte ao agentes.chat nos Ajustes";
   wifi_status_t w = wifi_status();
   if (w.state == WIFI_NO_NETWORKS) {
@@ -236,6 +247,10 @@ static bool battery_low(void) {
   return p.battery && !p.usb && p.percent <= 20;
 }
 
+// As transições só com a tela acesa e fora da bateria fraca: apagada não há o que ver, e na bateria fraca cada
+// quadro a mais gasta o que a animação já economiza.
+static void motion_policy(void) { motion_allow(screen_on && !battery_low()); }
+
 static void home_pose(agent_pose_t *out) {
   const agent_state_t *st = agent_count ? &states[current] : NULL;
   bool working = mood == MOOD_SENDING || (st && st->busy);
@@ -294,13 +309,13 @@ static void show_decision(void) {
     ui_quick_t q;
     quick_view(d, i >= 0 ? &agents[i] : &PLACEHOLDER, &q);
     ui_draw_quick(fb, &q);
-    display_flush(fb);
+    present(fb);
     return;
   }
   ui_decision_t v;
   decision_view(d, i >= 0 ? &agents[i] : &PLACEHOLDER, &v);
   ui_draw_decision(fb, &v);
-  display_flush(fb);
+  present(fb);
 }
 
 static void show_home(void) {
@@ -317,7 +332,7 @@ static void show_home(void) {
   const char *text = caption(buf, sizeof buf, &warn);
   update_status();
   ui_draw_home(fb, a, current, agent_count, marks, &pose, text, warn);
-  display_flush(fb);
+  present(fb);
 }
 
 // O rosto pequeno da tela de resposta: a vida de quem fala, e tonto de quem não conseguiu responder.
@@ -339,7 +354,7 @@ static void show_reply(void) {
     const char *hint = board()->pwr ? "PWR sai" : "Deslize p/ baixo sai";
     ui_draw_sticker(fb, &reply_agent, reply_now.sticker, anim_t(), reply_now.reply.text, hint);
     reply_pages = 1;
-    display_flush(fb);
+    present(fb);
     return;
   }
   agent_pose_t face;
@@ -352,7 +367,7 @@ static void show_reply(void) {
   const char *hint = board()->pwr ? (app ? "Resolva no app · PWR sai" : "Toque avança · PWR sai")
                                    : (app ? "Resolva no app · deslize p/ baixo sai" : "Toque avança · deslize p/ baixo sai");
   reply_pages = ui_draw_reply(fb, &reply_agent, &face, sub, app, reply_now.reply.text, reply_page, hint);
-  display_flush(fb);
+  present(fb);
 }
 
 static void redraw(void) {
@@ -471,6 +486,7 @@ static void set_screen(bool on) {
     return;
   }
   screen_on = on;
+  motion_policy();
   if (on) {
     set_doze(false);
     display_sleep(false);
@@ -489,9 +505,13 @@ static void cue(sound_id_t id) {
   if (settings.volume && !finding) audio_cue(id);
 }
 
-static void choose(int index) {
+// Passa ao agente `index`; `m`: de que lado ele entra (MOTION_NONE: sem deslizar). Só a parte abaixo da barra de
+// status desliza: o relógio e a bateria ficam no lugar.
+static void choose(int index, motion_t m) {
   if (!agent_count) return;
-  current = (index + agent_count) % agent_count;
+  int next = (index + agent_count) % agent_count;
+  if (next != current && m != MOTION_NONE) motion_next_band(m, ui_home_band_top(), screen()->h);
+  current = next;
   link_select(current);
   LOGI(TAG, "falando com %s", agents[current].name);
   set_mood(MOOD_IDLE);
@@ -653,7 +673,10 @@ static void close_reply(void) {
     decision_opened(dec_open);
   }
   if (reply_queued) open_next_reply();
-  else show_home();
+  else {
+    motion_next(MOTION_FROM_TOP);  // a tela principal desce por cima, como quem puxa a resposta para baixo
+    show_home();
+  }
 }
 
 
@@ -876,7 +899,7 @@ static void decisions_expire(void) {
 static void decision_talk(bool by_touch) {
   int i = link_agent_index(decisions[dec_open].agent);
   dec_open = -1;
-  if (i >= 0 && i != current) choose(i);
+  if (i >= 0 && i != current) choose(i, MOTION_NONE);
   talk_by(by_touch, NULL);
 }
 
@@ -903,6 +926,7 @@ static bool clocks_tick(void);
 // meio (a tela de quem chamou precisa ser desenhada de novo).
 static bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
   *g = TOUCH_NONE;
+  motion_policy();
   int64_t until = now_ms() + ms;
   while (now_ms() < until) {
     if (clocks_tick()) return false;
@@ -939,7 +963,7 @@ static settings_exit_t settings_screen(void) {
   bool editing = false;
   touch_set_hold_ms(700);
   ui_draw_settings(fb, sel, editing, has_touch);
-  display_flush(fb);
+  present(fb);
   for (;;) {
     button_event_t e;
     touch_gesture_t g;
@@ -957,7 +981,7 @@ static settings_exit_t settings_screen(void) {
       else if (enter && is_action(sel)) {
         if (sel == SET_SHUTDOWN && g != TOUCH_NONE) {  // pelo toque, desligar pede confirmação
           ui_draw_message(fb, "Desligar?", "Dois toques desliga · deslize cancela");
-          display_flush(fb);
+          present(fb);
           button_event_t e2;
           touch_gesture_t g2 = TOUCH_NONE;
           bool got2;
@@ -966,7 +990,7 @@ static settings_exit_t settings_screen(void) {
           bool confirm = got2 && (g2 == TOUCH_DOUBLE || (g2 == TOUCH_NONE && e2.button == BTN_BOOT));
           if (!confirm) {
             ui_draw_settings(fb, sel, editing, has_touch);
-            display_flush(fb);
+            present(fb);
             continue;
           }
         }
@@ -989,7 +1013,7 @@ static settings_exit_t settings_screen(void) {
       }
     }
     ui_draw_settings(fb, sel, editing, has_touch);
-    display_flush(fb);
+    present(fb);
   }
   settings_save();
   touch_set_hold_ms(home_hold_ms());
@@ -1009,7 +1033,7 @@ typedef enum { ST_SKIP, ST_OK, ST_FAIL } st_result_t;
 static st_result_t st_ask(const char *title, const char *detail) {
   LOGI(TAG, "autoteste: %s", title);
   ui_draw_message(fb, title, detail);
-  display_flush(fb);
+  present(fb);
   int64_t until = now_ms() + 15000;
   while (now_ms() < until) {
     button_event_t e;
@@ -1025,7 +1049,7 @@ static st_result_t st_ask(const char *title, const char *detail) {
 static st_result_t st_wait(const char *title, const char *detail, touch_gesture_t want_g, int want_b) {
   LOGI(TAG, "autoteste: %s", title);
   ui_draw_message(fb, title, detail);
-  display_flush(fb);
+  present(fb);
   int64_t until = now_ms() + 10000;
   while (now_ms() < until) {
     button_event_t e;
@@ -1050,7 +1074,7 @@ static void selftest(void) {
   static const uint16_t colors[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
   for (int i = 0; i < 4; i++) {
     fill_rect(fb, 0, 0, panel_w, panel_h, colors[i]);
-    display_flush(fb);
+    present(fb);
     os_delay_ms(700);
   }
   screen = st_ask("Vermelho, verde, azul, branco?", b->touch ? "Toque = sim · deslize = não" : "BOOT = sim · + = não");
@@ -1067,7 +1091,7 @@ static void selftest(void) {
   // Microfone: 2 s de fala; passa quando o pico sai do ruído.
   LOGI(TAG, "autoteste: Fale por 2 segundos");
   ui_draw_message(fb, "Fale por 2 segundos", "o microfone está ouvindo");
-  display_flush(fb);
+  present(fb);
   int frames = AUDIO_RATE * 2;
   int16_t *rec = os_big_alloc(frames * sizeof(int16_t));
   int peak = 0;
@@ -1083,7 +1107,7 @@ static void selftest(void) {
 
   // Alto-falante: um som, depois a pergunta.
   ui_draw_message(fb, "Ouça o som", NULL);
-  display_flush(fb);
+  present(fb);
   audio_cue(SND_ATTENTION);
   speaker = st_ask("Ouviu o som?", b->touch ? "Toque = sim · deslize = não" : "BOOT = sim · + = não");
 
@@ -1115,7 +1139,7 @@ static void selftest(void) {
   int64_t until = now_ms() + 120000;
   while (now_ms() < until) {
     ui_draw_menu(fb, "Teste da placa", labels, values, n, sel, b->touch ? "deslize rola · toque sai" : "+ rola · BOOT sai");
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 1000)) continue;
@@ -1161,7 +1185,7 @@ static void wifi_menu(void) {
     if (sel >= count) sel = count - 1;
     ui_draw_menu(fb, "Wi-Fi", labels, vals, count, sel,
                  has_touch ? "Deslize · toque escolhe · direita volta" : "PLUS próximo · BOOT escolhe · PWR volta");
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 5000)) {
@@ -1187,7 +1211,7 @@ static void wifi_menu(void) {
       for (;;) {
         ui_draw_menu(fb, ssid, opts, NULL, 3, o,
                      has_touch ? "Deslize · toque escolhe · direita volta" : "PLUS próximo · BOOT escolhe · PWR volta");
-        display_flush(fb);
+        present(fb);
         if (!input_wait(&e, &g, 30000)) break;
         pressed = g == TOUCH_NONE && e.pressed;
         if ((pressed && e.button == BTN_PWR) || g == TOUCH_RIGHT) break;
@@ -1207,7 +1231,7 @@ static void wifi_menu(void) {
             ui_draw_message(fb, "Rede esquecida", line);
           }
           if (o < 2) {
-            display_flush(fb);
+            present(fb);
             os_delay_ms(1500);
           }
           break;
@@ -1223,7 +1247,7 @@ static void wifi_setup_mode(void) {
   wifi_setup_start();
   portal_start();
   ui_draw_setup(fb);
-  display_flush(fb);
+  present(fb);
   set_screen(true);
   bool finished = false;
   for (;;) {
@@ -1235,7 +1259,7 @@ static void wifi_setup_mode(void) {
   }
   if (finished) {
     ui_draw_message(fb, "Conectando…", "Saindo da rede de configuração");
-    display_flush(fb);
+    present(fb);
     os_delay_ms(3000);  // tempo para a página receber a resposta
   }
   portal_stop();
@@ -1245,7 +1269,7 @@ static void wifi_setup_mode(void) {
     wifi_status_t w = wifi_status();
     ui_draw_message(fb, w.state == WIFI_CONNECTED ? "Conectado" : "Sem conexão",
                     w.state == WIFI_CONNECTED ? w.ssid : "Confira a senha nos Ajustes > Wi-Fi");
-    display_flush(fb);
+    present(fb);
     os_delay_ms(2000);
   }
   last_activity = now_ms();
@@ -1322,7 +1346,7 @@ static pair_input_t pairing_input(int ms, bool showing_qr) {
 // "Pedir para conectar": manda o pedido e diz na tela o que deu, e o que fazer quando não deu. false: o código venceu.
 static bool ask_to_connect(const pair_code_t *code, char *note, int note_size, bool *warn) {
   ui_draw_pairing(fb, code->user_code, code->url, false, "Pedindo…", false);
-  display_flush(fb);
+  present(fb);
   char name[48];
   ask_result_t r = server_pair_ask(code, name, sizeof name);
   *warn = r != ASK_SENT;
@@ -1351,7 +1375,7 @@ static bool ask_to_connect(const pair_code_t *code, char *note, int note_size, b
 static void pairing_mode(void) {
   if (wifi_status().state != WIFI_CONNECTED) {
     ui_draw_message(fb, "Sem Wi-Fi", "Conecte o Wi-Fi antes de conectar ao agentes.chat");
-    display_flush(fb);
+    present(fb);
     os_delay_ms(2500);
     show_home();
     return;
@@ -1365,12 +1389,12 @@ static void pairing_mode(void) {
       last_activity = now_ms();
     }
     ui_draw_message(fb, "Conectando…", "Pedindo um código ao servidor");
-    display_flush(fb);
+    present(fb);
     pair_code_t code;
     if (!server_pair_start(&code)) {
       publish_outcome("offline", NULL);
       ui_draw_message(fb, "Servidor fora do ar", "Confira o endereço nos Ajustes > Wi-Fi");
-      display_flush(fb);
+      present(fb);
       os_delay_ms(3000);
       break;
     }
@@ -1385,7 +1409,7 @@ static void pairing_mode(void) {
       while (now_ms() < until && !cancel && !again) {
         if (redraw) {
           ui_draw_pairing(fb, code.user_code, code.url, show_qr, note, warn);
-          display_flush(fb);
+          present(fb);
           redraw = false;
         }
         pair_input_t in = pairing_input(100, show_qr);
@@ -1417,12 +1441,12 @@ static void pairing_mode(void) {
       server_pairing_t p;
       server_pairing(&p);
       ui_draw_message(fb, "Conectado", p.org);
-      display_flush(fb);
+      present(fb);
       cue(SND_DONE);
       os_delay_ms(2500);
     } else {  // recusado
       ui_draw_message(fb, "Não conectado", "Recusado. Para tentar de novo: Ajustes > agentes.chat");
-      display_flush(fb);
+      present(fb);
       os_delay_ms(3000);
     }
     break;
@@ -1439,7 +1463,7 @@ static void power_off(const char *why) {
   audio_stop();
   link_stop();
   ui_draw_message(fb, "Desligando", why);
-  display_flush(fb);
+  present(fb);
   set_screen(true);
   os_delay_ms(1200);
   power_latch(false);
@@ -1447,7 +1471,7 @@ static void power_off(const char *why) {
   // Ainda aqui: está no USB.
   power_latch(true);
   ui_draw_message(fb, "Desligado", board()->pwr ? "Ligado no USB · aperte PWR para ligar" : "Ligado no USB · aperte BOOT para ligar");
-  display_flush(fb);
+  present(fb);
   os_delay_ms(1800);
   set_screen(false);
   sys_power_off();  // espera soltar o botão e dorme até ele
@@ -1474,6 +1498,8 @@ static void handle_link(link_event_t *e) {
         find_unreported = NULL;
       }
       if (finding) link_find_status("ringing", NULL);  // a conexão caiu e voltou no meio da procura
+      tz_online();
+      reminders_report();  // o que a pessoa escolheu (ou o que não tocou) sem conexão
       // O servidor manda de novo o que ainda espera; o que foi decidido no app enquanto estava fora some daqui.
       while (decision_count) decision_remove(0);
       refresh_agents();
@@ -1615,6 +1641,9 @@ static void handle_link(link_event_t *e) {
     case LINK_FIND_STOP:
       find_stop(FIND_APP);
       break;
+    case LINK_REMINDER:
+      reminder_event(e->rem);
+      break;
     case LINK_UPDATE:
       LOGI(TAG, "o app pediu a atualização para %s", e->text);
       update_flow(true);
@@ -1667,7 +1696,7 @@ static void handle_link(link_event_t *e) {
       server_forget_pairing();
       agent_count = 0;
       ui_draw_message(fb, "Charm removido", "Conecte de novo nos Ajustes");
-      display_flush(fb);
+      present(fb);
       set_screen(true);
       os_delay_ms(3000);
       show_home();
@@ -1737,7 +1766,7 @@ static const tone_t TONES_FIND[] = {{2093, 130, 40}, {2637, 130, 40}, {2093, 130
 static void show_find(void) {
   int left = (int)((find_until - now_ms() + 999) / 1000);
   ui_draw_find(fb, find_who, left < 0 ? 0 : left, anim_t());
-  display_flush(fb);
+  present(fb);
 }
 
 static void find_start(const char *who, int seconds) {
@@ -1890,7 +1919,7 @@ static void update_progress(int pct) {
   snprintf(line, sizeof line, "Baixando · %d%% · não desligue", pct);
   ui_draw_message(fb, "Atualizando", line);
   fill_round_bar(fb, pct);
-  display_flush(fb);
+  present(fb);
 }
 
 // Pela tela de Ajustes (`from_app` false) o Charm pergunta e espera o BOOT. Pelo botão Atualizar do app a pessoa já
@@ -1904,14 +1933,14 @@ static void update_flow(bool from_app) {
   }
   if (from_app && !screen_on) set_screen(true);
   ui_draw_message(fb, "Procurando atualização", "Perguntando ao agentes.chat");
-  display_flush(fb);
+  present(fb);
   update_check_t r = wifi_status().state == WIFI_CONNECTED ? update_check(&info, why, sizeof why) : UPDATE_ERROR;
   if (wifi_status().state != WIFI_CONNECTED) snprintf(why, sizeof why, "Sem Wi-Fi");
   if (r != UPDATE_AVAILABLE) {
     if (from_app) link_update_status("failed", r == UPDATE_NONE ? "Já está na versão mais nova" : why);
     ui_draw_message(fb, r == UPDATE_NONE ? "Está em dia" : "Não deu para procurar",
                     r == UPDATE_NONE ? "Versão " CHARM_FIRMWARE " é a mais nova" : why);
-    display_flush(fb);
+    present(fb);
     os_delay_ms(2500);
     return;
   }
@@ -1919,7 +1948,7 @@ static void update_flow(bool from_app) {
   if (p.battery && !p.usb && p.percent < 30) {
     if (from_app) link_update_status("failed", "Bateria abaixo de 30% · ligue no USB e tente de novo");
     ui_draw_message(fb, "Bateria baixa para atualizar", "Ligue no USB e tente de novo");
-    display_flush(fb);
+    present(fb);
     os_delay_ms(3000);
     return;
   }
@@ -1927,7 +1956,7 @@ static void update_flow(bool from_app) {
   if (from_app) {
     snprintf(title, sizeof title, "Atualizando para %s", info.version);
     ui_draw_message(fb, title, "Pedido pelo app · não desligue");
-    display_flush(fb);
+    present(fb);
     link_update_status("installing", info.version);
     os_delay_ms(1500);
   }
@@ -1936,7 +1965,7 @@ static void update_flow(bool from_app) {
            info.notes[0] ? info.notes : board()->pwr ? "BOOT atualiza · PWR cancela" : "Toque atualiza · deslize p/ cancelar");
   if (!from_app) {
     ui_draw_update_offer(fb, title, detail, CHARM_FIRMWARE);
-    display_flush(fb);
+    present(fb);
   }
   // Atualiza com BOOT ou um toque; cancela com PWR, PLUS ou deslizando. Sem resposta em 30 s, não atualiza.
   for (int64_t until = now_ms() + 30000; !from_app;) {
@@ -1957,7 +1986,7 @@ static void update_flow(bool from_app) {
     LOGW(TAG, "atualização falhou: %s", why);
     if (from_app) strlcpy(update_failed, why, sizeof update_failed);  // vai ao app quando reconectar
     ui_draw_message(fb, "A atualização não foi", why);
-    display_flush(fb);
+    present(fb);
     os_delay_ms(4000);
     link_start();
   }
@@ -2084,10 +2113,347 @@ static void ring(icon_t icon, const char *title, const char *detail) {
     char line[64];
     snprintf(line, sizeof line, "%s às %s · ninguém parou", title, detail);
     ui_draw_message(fb, title, line);
-    display_flush(fb);
+    present(fb);
     os_delay_ms(3000);
   }
   while (has_touch && touch_down_now()) os_delay_ms(30);  // o dedo que parou não vira outro gesto
+}
+
+static int tapped(touch_gesture_t g, const app_buttons_t *bs);
+
+// ---- Lembretes ----
+// Os que os agentes marcam ("me lembra às 15h de ligar pro médico"): guardados no Charm (reminders.c), tocam pelo
+// relógio dele, com a tela do agente e do texto, até alguém escolher Ok ou Adiar 10 min (ou 1 minuto, e aí ficam
+// perdidos, com o motivo na tela principal). A escolha vai ao servidor assim que houver conexão.
+
+// A hora certa agora, em segundos desde 1970, ou 0 se o Charm ainda não pegou a hora pelo Wi-Fi (o relógio do chip
+// recomeça em 1970 quando a energia é cortada).
+static int64_t wall_now(void) {
+  time_t now = time(NULL);
+  struct tm tm;
+  localtime_r(&now, &tm);
+  return tm.tm_year + 1900 >= 2025 ? (int64_t)now : 0;
+}
+
+static const char *reminder_why_key(uint8_t why) {
+  switch (why) {
+    case REM_WHY_OFF: return "off";
+    case REM_WHY_LATE: return "late";
+    case REM_WHY_UNANSWERED: return "unanswered";
+    default: return NULL;
+  }
+}
+
+static const char *reminder_why_text(uint8_t why) {
+  switch (why) {
+    case REM_WHY_OFF: return "O Charm estava desligado (ou sem hora certa) na hora";
+    case REM_WHY_LATE: return "Chegou depois da hora: o Charm estava desligado ou sem conexão";
+    case REM_WHY_UNANSWERED: return "Tocou 1 minuto e ninguém parou";
+    default: return "";
+  }
+}
+
+// Conta ao servidor o que a pessoa fez (ou o que não tocou). Fica pendente até ele confirmar; sem conexão, vai na
+// próxima (LINK_ONLINE). false se algo ficou sem enviar.
+static bool reminders_report(void) {
+  if (!link_server_has("reminder")) return false;
+  for (int i = reminders_next_report(-1); i >= 0; i = reminders_next_report(i)) {
+    const reminder_t *r = reminders_at(i);
+    const char *answer = r->report == REM_REPORT_OK ? "ok" : r->report == REM_REPORT_SNOOZE ? "snooze" : "missed";
+    int64_t at = r->report == REM_REPORT_SNOOZE ? r->at : 0;
+    const char *why = r->report == REM_REPORT_MISSED ? reminder_why_key(r->why) : NULL;
+    if (!link_reminder_answer(r->id, answer, at, why)) return false;
+    LOGI(TAG, "lembrete \"%s\": %s, avisado ao servidor", r->text, answer);
+  }
+  return true;
+}
+
+static int reminder_find(const char *id) {
+  for (int i = 0; i < reminders_count(); i++)
+    if (strcmp(reminders_at(i)->id, id) == 0) return i;
+  return -1;
+}
+
+// Quem marcou: o agente da lista, se o Charm o conhece agora; senão como ele era quando o lembrete chegou.
+static void reminder_agent(const reminder_t *r, agent_t *out) {
+  int i = link_agent_index(r->agent);
+  if (i >= 0) {
+    *out = agents[i];
+    return;
+  }
+  *out = PLACEHOLDER;
+  if (r->agent_name[0]) strlcpy(out->name, r->agent_name, sizeof out->name);
+  if (r->color[0]) strlcpy(out->color, r->color, sizeof out->color);
+  if (r->eyes[0]) strlcpy(out->eyes, r->eyes, sizeof out->eyes);
+  if (r->accessory[0]) strlcpy(out->accessory, r->accessory, sizeof out->accessory);
+  out->top = r->top, out->bottom = r->bottom;
+}
+
+typedef enum { REM_CHOSE_NONE, REM_CHOSE_SNOOZE, REM_CHOSE_OK, REM_CHOSE_CLOSE } reminder_choice_t;
+
+// A tela de um lembrete: tocando (`ringing`, na hora) ou aberto pela pessoa (um perdido). Ok some com ele; Adiar
+// toca de novo em 10 min; fechar (PWR, deslizar para baixo) depois de tocar conta como visto (Ok) e, num perdido, só
+// fecha. Tocando 1 minuto sem ninguém, fica perdido.
+static void reminder_screen(const char *id_in, bool ringing) {
+  char id[sizeof ((reminder_t *)0)->id];
+  strlcpy(id, id_in, sizeof id);  // a lista muda de ordem ao adiar
+  int i = reminder_find(id);
+  if (i < 0) return;
+  LOGI(TAG, "lembrete %s: %s", ringing ? "tocando" : "aberto", reminders_at(i)->text);
+  set_screen(true);
+  display_backlight(settings.brightness);
+  last_activity = now_ms();
+  bool sounding = ringing;
+  if (sounding) {
+    audio_stop();
+    audio_volume(settings.volume > ALARM_MIN_VOLUME ? settings.volume : ALARM_MIN_VOLUME);
+  }
+  const char *hint = board()->plus ? "BOOT Ok · PLUS adia · PWR fecha" : "Toque num botão · deslize p/ baixo fecha";
+  int64_t start = now_ms();
+  reminder_choice_t chose = REM_CHOSE_NONE;
+  bool unanswered = false;
+  motion_next(MOTION_FROM_BOTTOM);
+  bool first = true;
+  while (chose == REM_CHOSE_NONE) {
+    if ((i = reminder_find(id)) < 0) break;  // cancelado enquanto estava na tela
+    const reminder_t *r = reminders_at(i);
+    agent_t who;
+    reminder_agent(r, &who);
+    char when[32];
+    int64_t wall = wall_now();
+    reminder_when(r->at, wall ? wall : r->at, when, sizeof when);
+    ui_reminder_t v = {.who = &who,
+                       .when = when,
+                       .text = r->text,
+                       .why = reminder_why_text(r->why),
+                       .hint = hint,
+                       .missed = r->state == REM_MISSED,
+                       .ringing = sounding,
+                       .t = (now_ms() - start) / 1000.0f,
+                       .focus = board()->plus ? 1 : -1};
+    app_buttons_t bs;
+    ui_draw_reminder(fb, &v, &bs);
+    if (first) present(fb);
+    else flush_changed(0, screen()->h);
+    first = false;
+    if (sounding && !audio_playing()) tones_play(TONES_ALARM, 4, 24000);
+    if (sounding && now_ms() - start >= RING_MS) {
+      unanswered = true;
+      break;
+    }
+    if (!sounding && screen_idle()) {
+      chose = REM_CHOSE_CLOSE;
+      break;
+    }
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, sounding ? 60 : 500)) continue;
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    int hit = tapped(g, &bs);
+    if (hit == 0 || (pressed && e.button == BTN_PLUS)) chose = REM_CHOSE_SNOOZE;
+    else if (hit == 1 || (pressed && e.button == BTN_BOOT)) chose = REM_CHOSE_OK;
+    else if (sounding && (pressed || (g != TOUCH_NONE && g != TOUCH_HOLD))) {
+      sounding = false;  // o primeiro toque fora dos botões só cala: a escolha fica na tela
+      audio_stop();
+    } else if (g == TOUCH_DOWN || (pressed && e.button == BTN_PWR)) {
+      chose = REM_CHOSE_CLOSE;
+    }
+  }
+  audio_stop();
+  if (ringing) audio_volume(settings.volume);
+  last_activity = now_ms();
+  if ((i = reminder_find(id)) < 0) {
+    show_note("O lembrete foi cancelado", false, 3000);
+    return;
+  }
+  const char *status = NULL;
+  bool warn = false;
+  if (unanswered) {
+    reminders_unanswered(id);
+    LOGI(TAG, "lembrete: ninguém parou em 1 min");
+  } else if (chose == REM_CHOSE_SNOOZE && !wall_now()) {
+    status = "Sem hora certa: não dá para adiar";
+    warn = true;
+  } else if (chose == REM_CHOSE_SNOOZE) {
+    reminders_snooze(id, wall_now());
+    status = "Adiado: toca de novo em 10 min";
+  } else if (chose == REM_CHOSE_OK || (chose == REM_CHOSE_CLOSE && ringing)) {
+    reminders_ok(id);
+    status = "Ok";
+  }
+  if (!unanswered && !status) return;  // fechou um perdido: segue esperando a pessoa
+  bool sent = reminders_report();
+  if (!unanswered && !warn) {
+    status = sent ? (chose == REM_CHOSE_SNOOZE ? "Adiado 10 min · o agente fica sabendo" : "Ok · o agente fica sabendo")
+                  : (chose == REM_CHOSE_SNOOZE ? "Adiado 10 min · sem conexão: o agente fica sabendo ao voltar"
+                                               : "Ok · sem conexão: o agente fica sabendo ao voltar");
+    warn = !sent;
+  }
+  // A última tela: o que aconteceu com a escolha (ou o motivo do perdido), por um instante.
+  if ((i = reminder_find(id)) >= 0) {
+    const reminder_t *r = reminders_at(i);
+    agent_t who;
+    reminder_agent(r, &who);
+    char when[32];
+    reminder_when(r->set_at, wall_now() ? wall_now() : r->set_at, when, sizeof when);
+    ui_reminder_t v = {.who = &who, .when = when, .text = r->text, .why = reminder_why_text(r->why),
+                       .status = unanswered ? NULL : status, .warn = warn, .hint = "",
+                       .missed = r->state == REM_MISSED, .focus = -1};
+    app_buttons_t bs;
+    ui_draw_reminder(fb, &v, &bs);
+    present(fb);
+    os_delay_ms(unanswered ? 3000 : 1500);
+  }
+  while (has_touch && touch_down_now()) os_delay_ms(30);  // o dedo que escolheu não vira outro gesto
+}
+
+// Um frame `reminder` do servidor.
+static void reminder_event(const link_reminder_t *m) {
+  if (!m) return;
+  if (m->op == LINK_REM_SYNC_IDS) {
+    reminders_sync(m->ids, m->id_count);
+  } else if (m->op == LINK_REM_CANCEL) {
+    if (reminders_cancel(m->id)) LOGI(TAG, "lembrete %s: cancelado pelo servidor", m->id);
+  } else {
+    reminder_t r = {0};
+    strlcpy(r.id, m->id, sizeof r.id);
+    strlcpy(r.agent, m->agent, sizeof r.agent);
+    strlcpy(r.agent_name, m->agent_name, sizeof r.agent_name);
+    strlcpy(r.text, m->text, sizeof r.text);
+    r.at = r.set_at = m->at;
+    int a = link_agent_index(m->agent);
+    if (a >= 0) {  // a aparência de agora, para a tela sem a lista (o Charm ligou sem conexão)
+      strlcpy(r.agent_name, agents[a].name, sizeof r.agent_name);
+      strlcpy(r.color, agents[a].color, sizeof r.color);
+      strlcpy(r.eyes, agents[a].eyes, sizeof r.eyes);
+      strlcpy(r.accessory, agents[a].accessory, sizeof r.accessory);
+      r.top = agents[a].top, r.bottom = agents[a].bottom;
+    }
+    reminder_why_t missed = strcmp(m->missed, "off") == 0          ? REM_WHY_OFF
+                            : strcmp(m->missed, "late") == 0       ? REM_WHY_LATE
+                            : strcmp(m->missed, "unanswered") == 0 ? REM_WHY_UNANSWERED
+                                                                   : REM_WHY_NONE;
+    char when[32];
+    int64_t wall = wall_now();
+    reminder_when(r.at, wall ? wall : r.at, when, sizeof when);
+    switch (reminders_set(&r, missed, wall)) {
+      case REM_SET_ADDED: LOGI(TAG, "lembrete de %s para %s: %s", r.agent_name, when, r.text); break;
+      case REM_SET_UPDATED: LOGI(TAG, "lembrete mudado, %s: %s", when, r.text); break;
+      case REM_SET_CONFIRMED: LOGI(TAG, "lembrete \"%s\": o servidor confirmou", r.text); break;
+      case REM_SET_KEPT: LOGI(TAG, "lembrete \"%s\": vale a escolha feita aqui (ainda não chegou ao servidor)", r.text); break;
+      case REM_SET_LATE:
+        LOGI(TAG, "lembrete \"%s\" chegou depois da hora (%s): perdido", r.text, when);
+        reminders_report();
+        break;
+      case REM_SET_FULL:
+        show_note("Lembrete não coube: já há 8 guardados · fica no servidor", true, 5000);
+        break;
+    }
+  }
+  if (screen_on && !reply_open && mood != MOOD_NOTE) show_home();
+}
+
+// Os avisos do app Lembretes: o que impede um lembrete de tocar (ou de chegar), do mais grave ao menos.
+static const char *reminders_warning(void) {
+  if (!wall_now()) return "Sem hora certa: tocam depois que o Charm pegar a hora pelo Wi-Fi";
+  if (link_online() && !link_server_has("reminder")) return "Este servidor ainda não manda lembretes · atualize o agentes.chat";
+  power_t p = power_get();
+  if (settings.power_s && p.battery && !p.usb) return "Desligar sozinho está ligado: desligado, o Charm não toca";
+  if (!link_online()) return "Sem conexão: os guardados tocam assim mesmo";
+  return "";
+}
+
+// O app Lembretes: a lista do que está guardado no Charm, para conferir (e abrir um perdido).
+static void reminders_app(void) {
+  const char *hint = board()->plus ? "PLUS rola · BOOT abre · PWR volta" : "Toque abre · direita volta";
+  int first = 0;
+  for (;;) {
+    static ui_reminder_row_t rows[REMINDERS_MAX];
+    static char whens[REMINDERS_MAX][32], whos[REMINDERS_MAX][40];
+    static int index_of[REMINDERS_MAX];
+    int n = 0;
+    int64_t wall = wall_now();
+    for (int i = 0; i < reminders_count(); i++) {
+      const reminder_t *r = reminders_at(i);
+      if (r->state == REM_DONE) continue;
+      agent_t who;
+      reminder_agent(r, &who);
+      reminder_when(r->at, wall ? wall : r->at, whens[n], sizeof whens[n]);
+      strlcpy(whos[n], who.name, sizeof whos[n]);
+      rows[n] = (ui_reminder_row_t){.when = whens[n], .who = whos[n], .text = r->text, .missed = r->state == REM_MISSED};
+      index_of[n++] = i;
+    }
+    if (first >= n) first = n ? n - 1 : 0;
+    int shown;
+    ui_draw_reminder_list(fb, rows, n, REMINDERS_MAX, first, reminders_warning(), hint, &shown);
+    present(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 5000)) {
+      if (screen_idle()) break;
+      continue;
+    }
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if (g == TOUCH_RIGHT || (pressed && e.button == BTN_PWR)) break;
+    int open = -1;
+    if (g == TOUCH_TAP) {
+      int x, y;
+      touch_where(&x, &y);
+      open = ui_reminder_list_hit(x, y);
+    } else if (pressed && e.button == BTN_BOOT) {
+      open = n ? first : -1;
+    } else if (g == TOUCH_DOWN || g == TOUCH_LEFT || (pressed && e.button == BTN_PLUS)) {
+      first = n && first + 1 < n ? first + 1 : 0;
+    } else if (g == TOUCH_UP) {
+      first = first > 0 ? first - 1 : 0;
+    }
+    if (open >= 0 && open < n) {
+      motion_next(MOTION_FROM_RIGHT);
+      reminder_screen(reminders_at(index_of[open])->id, false);
+      motion_next(MOTION_FROM_LEFT);
+    }
+  }
+}
+
+// O fuso do relógio, dos apps e dos lembretes: o do workspace (ou o da pessoa nele), que o servidor manda no `ready`,
+// guardado para a próxima partida sem conexão. Sem fuso do servidor (um servidor antigo), o horário de Brasília.
+#define TZ_DEFAULT_ZONE "America/Sao_Paulo"
+#define TZ_DEFAULT_POSIX "<-03>3"
+static struct {
+  char zone[48], posix[48];
+} tz;
+
+static void apply_tz(const char *zone, const char *posix, bool save) {
+  bool same = strcmp(tz.zone, zone) == 0 && strcmp(tz.posix, posix) == 0;
+  strlcpy(tz.zone, zone, sizeof tz.zone);
+  strlcpy(tz.posix, posix, sizeof tz.posix);
+  setenv("TZ", tz.posix, 1);
+  tzset();
+  if (same) return;
+  LOGI(TAG, "fuso: %s (%s)", tz.zone, tz.posix);
+  if (save) kv_set_blob("gadget", "tz", &tz, sizeof tz);
+}
+
+static void tz_boot(void) {
+  size_t len = sizeof tz;
+  if (!kv_get_blob("gadget", "tz", &tz, &len) || len != sizeof tz || !tz.posix[0] || !memchr(tz.posix, 0, sizeof tz.posix) ||
+      !memchr(tz.zone, 0, sizeof tz.zone)) {
+    memset(&tz, 0, sizeof tz);
+  }
+  char zone[48], posix[48];
+  strlcpy(zone, tz.posix[0] ? tz.zone : TZ_DEFAULT_ZONE, sizeof zone);
+  strlcpy(posix, tz.posix[0] ? tz.posix : TZ_DEFAULT_POSIX, sizeof posix);
+  memset(&tz, 0, sizeof tz);  // para o log dizer qual vale
+  apply_tz(zone, posix, false);
+}
+
+static void tz_online(void) {
+  char zone[48], posix[48];
+  if (link_server_tz(zone, sizeof zone, posix, sizeof posix)) apply_tz(zone, posix, true);
+  else {
+    if (strcmp(tz.posix, TZ_DEFAULT_POSIX) != 0) LOGI(TAG, "o servidor não manda o fuso: horário de Brasília");
+    apply_tz(TZ_DEFAULT_ZONE, TZ_DEFAULT_POSIX, true);
+  }
 }
 
 // O alarme e o fim do temporizador. Chamado da tela principal e de toda tela que espera (input_wait). true: tocou (a
@@ -2112,6 +2478,23 @@ static bool clocks_tick(void) {
     char at[8];
     snprintf(at, sizeof at, "%02d:%02d", settings.alarm_hour, settings.alarm_minute);
     ring(ICON_CLOCK, "Alarme", at);
+    rang = true;
+  }
+  // Os lembretes: na primeira vez que o relógio fica certo, os que passaram com o Charm desligado viram perdidos;
+  // depois, o primeiro que chegou à hora toca.
+  static bool clock_seen;
+  int64_t wall = wall_now();
+  if (wall && !clock_seen) {
+    clock_seen = true;
+    int lost = reminders_clock_known(wall);
+    if (lost) {
+      LOGI(TAG, "%d lembrete(s) passaram com o Charm desligado", lost);
+      reminders_report();
+    }
+  }
+  int due = wall ? reminders_due(wall) : -1;
+  if (due >= 0) {
+    reminder_screen(reminders_at(due)->id, true);
     rang = true;
   }
   busy = false;
@@ -2141,7 +2524,7 @@ static void alarm_edit(void) {
   app_buttons_t bs;
   for (;;) {
     ui_draw_alarm_edit(fb, settings.alarm_hour, settings.alarm_minute, settings.alarm_on, field, hint, &bs);
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 1000)) {
@@ -2239,7 +2622,7 @@ static bool stopwatch_note(const char *text, char *note, size_t size, bool *warn
   LOGI(TAG, "anotação por voz: o servidor não tem \"note\"");
   for (;;) {
     ui_draw_say_instead(fb, "Anotar na conversa", why, text, hint);
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 1000)) {
@@ -2385,7 +2768,7 @@ static bool calories_app(void) {
   for (;;) {
     const agent_t *a = agent_count ? &agents[current] : NULL;
     ui_draw_calories(fb, a, a ? a->name : "o agente", talk_blocker() ? talk_blocker() : "", hint);
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 1000)) {
@@ -2437,7 +2820,7 @@ static void battery_screen(void) {
                   p.percent <= 20 ? " · ligue no USB" : "");
     ui_draw_charging(fb, &p, anim_t(), line);
     ui_draw_hint(fb, back_hint());
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (input_wait(&e, &g, p.charging ? 250 : 1000)) {
@@ -2453,7 +2836,7 @@ static void volume_screen(void) {
                                    : "Toque em - ou +, ou deslize · para baixo volta";
   for (;;) {
     ui_draw_volume(fb, settings.volume, hint);
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 1000)) {
@@ -2482,7 +2865,7 @@ static void find_info_screen(void) {
   const char *note = "";
   for (;;) {
     ui_draw_find_info(fb, note, hint);
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 1000)) {
@@ -2513,14 +2896,14 @@ static void about_screen(void) {
   wifi_status_t w = wifi_status();
   const char *wifi_text = w.state == WIFI_CONNECTED ? w.ip : "sem rede";
   snprintf(memory, sizeof memory, "%u KB · %u KB", (unsigned)os_free_internal_kb(), (unsigned)os_free_big_kb());
-  const char *labels[] = {"Versão", "Placa", "Tela", "Servidor", "Conta", "Endereço", "Livre: RAM · PSRAM"};
-  const char *values[] = {CHARM_FIRMWARE, board()->name, screen_text, host, account, wifi_text, memory};
+  const char *labels[] = {"Versão", "Placa", "Tela", "Servidor", "Conta", "Endereço", "Fuso", "Livre: RAM · PSRAM"};
+  const char *values[] = {CHARM_FIRMWARE, board()->name, screen_text, host, account, wifi_text, tz.zone, memory};
   const int n = (int)(sizeof labels / sizeof *labels);
   int sel = 0;
   for (;;) {
     ui_draw_menu(fb, "Sobre o Charm", labels, values, n, sel,
                  has_touch ? "Deslize rola · direita volta" : "PLUS rola · PWR volta");
-    display_flush(fb);
+    present(fb);
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 5000)) {
@@ -2549,6 +2932,8 @@ static void launcher_states(icon_state_t *st) {
   st[ICON_CLOCK].badge = settings.alarm_on;  // o ponto: alarme marcado, contando
   st[ICON_STOPWATCH].badge = stopwatch.running;
   st[ICON_TIMER].badge = countdown_running();
+  st[ICON_REMINDERS].badge = reminders_visible() > 0;  // o ponto: há lembrete guardado
+  st[ICON_REMINDERS].alert = reminders_missed() >= 0;  // âmbar: um perdido espera a pessoa
 }
 
 // Abre o ícone; true se ele levou a pessoa a falar com o agente (o menu fecha, e a resposta chega na tela principal).
@@ -2565,6 +2950,7 @@ static bool launcher_open(icon_t id) {
     case ICON_VOLUME: volume_screen(); break;
     case ICON_UPDATE: update_flow(false); break;
     case ICON_FIND: find_info_screen(); break;
+    case ICON_REMINDERS: reminders_app(); break;
     case ICON_SETTINGS: open_settings(); break;
     case ICON_ABOUT: about_screen(); break;
     default:
@@ -2575,45 +2961,131 @@ static bool launcher_open(icon_t id) {
   return talked;
 }
 
+// Leva a grade do deslocamento `from` ao `to` (pixels) em dois quadros, de onde o dedo soltou até o lugar: o resto
+// do caminho já foi feito pelo dedo. Sem transições (tela apagada, bateria fraca), vai direto.
+static void launcher_settle(int page, int from, int to, int focus, const icon_state_t *states) {
+  if (!motion_allowed()) return;
+  static const int PART[] = {550, 880};  // milésimos do caminho, rápido no começo
+  for (int k = 0; k < 2; k++) {
+    int y0, y1;
+    int64_t t0 = os_us();
+    ui_draw_launcher_drag(fb, page, from + (to - from) * PART[k] / 1000, focus, states, &y0, &y1);
+    display_flush_rect(fb, 0, y0, screen()->w, y1);
+    int spent = (int)((os_us() - t0) / 1000);
+    if (spent < 16) os_delay_ms(16 - spent);
+  }
+}
+
+// O menu de ícones. O dedo leva as páginas junto (a vizinha entra do lado), o ícone tocado acende assim que o dedo
+// encosta, e as telas entram deslizando: o menu sobe de baixo, um app entra pela direita e volta pela esquerda.
 static void launcher(void) {
   launcher_plan_t plan;
   launcher_plan(&plan);
   touch_set_hold_ms(700);
+  touch_track(true);
   int page = 0, focus = board()->plus ? 0 : -1;
   const char *hint = board()->plus ? "PLUS próximo · BOOT abre · PWR volta" : "Toque abre · deslize p/ baixo volta";
   LOGI(TAG, "menu de ícones aberto: %d×%d por página, %d páginas", plan.cols, plan.rows, plan.pages);
+  const int step = screen()->frame.w;  // uma página, em pixels
+  int band_y0, band_y1;
+  launcher_band(&band_y0, &band_y1);
+  icon_state_t states[ICON_COUNT];
+  int pressed_id = -1;      // o ícone com o dedo em cima (aceso)
+  bool dragging = false;    // o dedo leva a página para o lado
+  bool full = true;         // a próxima volta desenha a tela inteira
+  motion_policy();
+  motion_next(MOTION_FROM_BOTTOM);
   for (;;) {
-    icon_state_t states[ICON_COUNT];
-    launcher_states(states);
-    ui_draw_launcher(fb, page, focus, states, hint);
-    display_flush(fb);
+    if (full) {
+      launcher_states(states);
+      ui_draw_launcher(fb, page, focus, states, hint);
+      present(fb);
+    }
+    full = true;
     button_event_t e;
     touch_gesture_t g;
     if (!input_wait(&e, &g, 2000)) {
       if (screen_idle()) break;
       continue;  // redesenha: o Wi-Fi, a bateria e a versão nova mudam sozinhos
     }
-    bool pressed = g == TOUCH_NONE && e.pressed;
-    if (g == TOUCH_DOWN || (pressed && e.button == BTN_PWR)) break;
-    if (g == TOUCH_LEFT) page = (page + 1) % plan.pages;
-    else if (g == TOUCH_RIGHT) page = (page + plan.pages - 1) % plan.pages;
-    else if (g == TOUCH_TAP) {
+    int dx = 0, dy = 0;
+    touch_drag_px(&dx, &dy);
+    if (dx > step) dx = step;
+    if (dx < -step) dx = -step;
+    rect_t cell;
+    if (g == TOUCH_PRESS) {  // acende o ícone sob o dedo, só a célula dele
       int x, y;
       touch_where(&x, &y);
-      int id = launcher_hit(page, x, y);
-      if (id >= 0 && launcher_open((icon_t)id)) break;  // foi falar: a resposta chega na tela principal
+      pressed_id = launcher_hit(page, x, y);
+      if (pressed_id >= 0 && ui_draw_launcher_press(fb, page, pressed_id, true, states, &cell))
+        display_flush_rect(fb, cell.x, cell.y, cell.x + cell.w, cell.y + cell.h);
+      full = false;
+      continue;
+    }
+    if (g == TOUCH_MOVE) {
+      if (!dragging && plan.pages > 1 && abs(dx) > abs(dy)) dragging = true;
+      if (dragging) {  // a grade vai com o dedo: só as linhas dela vão ao painel
+        int y0, y1;
+        ui_draw_launcher_drag(fb, page, dx, focus, states, &y0, &y1);
+        display_flush_rect(fb, 0, y0, screen()->w, y1);
+        pressed_id = -1;
+      } else if (pressed_id >= 0) {  // saiu do lugar para cima ou para baixo: o ícone apaga
+        if (ui_draw_launcher_press(fb, page, pressed_id, false, states, &cell))
+          display_flush_rect(fb, cell.x, cell.y, cell.x + cell.w, cell.y + cell.h);
+        pressed_id = -1;
+      }
+      full = false;
+      continue;
+    }
+    bool dragged = dragging;
+    dragging = false;
+    pressed_id = -1;
+    bool pressed = g == TOUCH_NONE && e.pressed;
+    if (g == TOUCH_RELEASE) {  // soltou no meio do caminho: a página volta ao lugar
+      if (dragged) launcher_settle(page, dx, 0, focus, states);
+      continue;
+    }
+    if (g == TOUCH_DOWN || (pressed && e.button == BTN_PWR)) break;
+    if (g == TOUCH_LEFT || g == TOUCH_RIGHT) {
+      if (plan.pages < 2) continue;
+      bool next = g == TOUCH_LEFT;
+      if (dragged) launcher_settle(page, dx, next ? -step : step, focus, states);
+      else motion_next_band(next ? MOTION_FROM_RIGHT : MOTION_FROM_LEFT, band_y0, band_y1);
+      page = next ? (page + 1) % plan.pages : (page + plan.pages - 1) % plan.pages;
+      continue;
+    }
+    int open = -1;
+    if (g == TOUCH_TAP) {
+      int x, y;
+      touch_where(&x, &y);
+      open = launcher_hit(page, x, y);
     } else if (pressed && e.button == BTN_PLUS) {
       focus = (focus + 1) % ICON_COUNT;
-      page = focus / plan.per_page;
+      int to = focus / plan.per_page;
+      if (to != page) motion_next_band(MOTION_FROM_RIGHT, band_y0, band_y1);
+      page = to;
     } else if (pressed && e.button == BTN_BOOT) {
-      if (focus >= 0) {
-        if (launcher_open((icon_t)focus)) break;
-      } else page = (page + 1) % plan.pages;  // sem PLUS, o BOOT passa a página
+      if (focus >= 0) open = focus;
+      else {  // sem PLUS, o BOOT passa a página
+        motion_next_band(MOTION_FROM_RIGHT, band_y0, band_y1);
+        page = (page + 1) % plan.pages;
+      }
+    }
+    if (open >= 0) {
+      touch_track(false);  // os apps recebem só os gestos de sempre
+      motion_next(MOTION_FROM_RIGHT);
+      bool talked = launcher_open((icon_t)open);
+      motion_cancel();  // um app que não desenhou com present() não deixa a transição para outra tela
+      touch_track(true);
+      if (talked) break;  // foi falar: a resposta chega na tela principal
+      motion_next(MOTION_FROM_LEFT);
     }
   }
+  touch_track(false);
   LOGI(TAG, "menu de ícones fechado");
   touch_set_hold_ms(home_hold_ms());
   last_activity = now_ms();
+  motion_next(MOTION_FROM_TOP);
   show_home();
 }
 
@@ -2632,8 +3104,8 @@ void app_run(void) {
   audio_init();
   audio_volume(settings.volume);
   power_init();
-  setenv("TZ", "<-03>3", 1);  // horário de Brasília; depois virá do fuso do workspace
-  tzset();
+  tz_boot();  // o último fuso que o servidor mandou, ou o de Brasília
+  reminders_init();
   has_touch = touch_init();
   pm_init();
   link_set_speak(settings.speak);
@@ -2680,6 +3152,7 @@ void app_run(void) {
       link_event_free(&le);
     }
     if (mood == MOOD_NOTE && now_ms() > note_until) set_mood(MOOD_IDLE);
+    motion_policy();
     power_tick();
     find_tick();
     reply_follow_tick();
@@ -2706,7 +3179,7 @@ void app_run(void) {
       } else if (now_ms() < charging_until) {
         power_t p = power_get();
         ui_draw_charging(fb, &p, anim_t(), charging_line);
-        display_flush(fb);
+        present(fb);
       } else if (dec_open >= 0 && !reply_open) {
         // o pedido é uma tela parada; só a espera do servidor tem prazo
         if (dec_sent_at && now_ms() - dec_sent_at > 10000) {
@@ -2736,7 +3209,7 @@ void app_run(void) {
         agent_pose_t pose;
         reply_face_pose(&pose);
         ui_draw_reply_face(fb, &reply_agent, &pose);
-        display_flush(fb);
+        present(fb);
       }
       stat_frames++;
       stat_frame_us += os_us() - frame_t0;
@@ -2782,7 +3255,7 @@ void app_run(void) {
         char line[64];
         snprintf(line, sizeof line, "Desligando em %d… solte para cancelar", left);
         ui_draw_message(fb, "Desligar?", line);
-        display_flush(fb);
+        present(fb);
       }
     }
     wifi_state_t ws = wifi_status().state;
@@ -2844,6 +3317,12 @@ void app_run(void) {
         else if (g == TOUCH_DOWN) close_decision();
         continue;
       }
+      if (!reply_open && g == TOUCH_TAP && ty >= 44 && reminders_missed() >= 0) {  // a legenda chama: "toque para ver"
+        motion_next(MOTION_FROM_BOTTOM);
+        reminder_screen(reminders_at(reminders_missed())->id, false);
+        redraw();
+        continue;
+      }
       if (!reply_open && g == TOUCH_TAP && ty >= 44 && agent_count && decision_of_agent(current) >= 0) {
         open_decision(decision_of_agent(current));
         continue;
@@ -2873,8 +3352,8 @@ void app_run(void) {
       }
       if (reply_open) {
         if (g != TOUCH_NONE) reply_input(NULL, g);
-      } else if (g == TOUCH_LEFT) choose(current + 1);
-      else if (g == TOUCH_RIGHT) choose(current - 1);
+      } else if (g == TOUCH_LEFT) choose(current + 1, MOTION_FROM_RIGHT);
+      else if (g == TOUCH_RIGHT) choose(current - 1, MOTION_FROM_LEFT);
       else if (g == TOUCH_UP) launcher();  // deslizar para cima: o menu de ícones
     }
 
@@ -2934,7 +3413,7 @@ void app_run(void) {
           button_event_t press = {.button = BTN_PLUS, .pressed = true};
           reply_input(&press, TOUCH_NONE);
         } else {
-          choose(current + 1);
+          choose(current + 1, MOTION_FROM_RIGHT);
         }
       }
       continue;

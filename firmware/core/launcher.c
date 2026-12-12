@@ -37,6 +37,33 @@ static void cell_of(const launcher_plan_t *p, int slot, int *x, int *y) {
   *y = p->top + (slot / p->cols) * p->cell_h;
 }
 
+// O ladrilho e o nome do ícone `id` na célula do canto (cx, cy): `lit` realçado pelos botões, `pressed` com o dedo em
+// cima.
+static void draw_cell(uint16_t *fb, const launcher_plan_t *p, int id, int cx, int cy, bool lit, bool pressed,
+                      const icon_state_t *st) {
+  char line[96];
+  int label_h = lh(F_SMALL), block = p->tile + 4 + label_h;
+  int tx = cx + (p->cell_w - p->tile) / 2, ty = cy + (p->cell_h - block) / 2;
+  if (pressed) round_rect(fb, cx + 2, cy + 2, p->cell_w - 4, p->cell_h - 4, 12, RAISED);
+  if (lit) round_rect(fb, tx - 4, ty - 4, p->tile + 8, p->tile + 8, p->tile * 28 / 100 + 4, INK);
+  icon_draw(fb, (icon_t)id, tx, ty, p->tile, st);
+  ui_fit(F_SMALL, icon_label((icon_t)id), p->cell_w - 2, line, sizeof line);
+  draw_text(fb, F_SMALL, cx + p->cell_w / 2, ty + p->tile + 4, line, lit || pressed ? INK : MUTED, ALIGN_CENTER);
+}
+
+// As células da página `page`; com `targets`, cada uma vira um alvo de toque.
+static void draw_grid(uint16_t *fb, const launcher_plan_t *p, int page, int focus, const icon_state_t *states,
+                      bool targets) {
+  for (int slot = 0; slot < p->per_page; slot++) {
+    int id = page * p->per_page + slot;
+    if (id >= ICON_COUNT) break;
+    int cx, cy;
+    cell_of(p, slot, &cx, &cy);
+    draw_cell(fb, p, id, cx, cy, id == focus, false, &states[id]);
+    if (targets) ui_target(id, icon_label((icon_t)id), cx, cy, p->cell_w, p->cell_h);
+  }
+}
+
 void ui_draw_launcher(uint16_t *fb, int page, int focus, const icon_state_t *states, const char *hint) {
   launcher_plan_t p;
   launcher_plan(&p);
@@ -46,19 +73,7 @@ void ui_draw_launcher(uint16_t *fb, int page, int focus, const icon_state_t *sta
   screen_band(6, 6 + lh(F_SMALL), 8, &left, &right);
   ui_fit(F_SMALL, hint, right - left, line, sizeof line);
   draw_text(fb, F_SMALL, UW / 2, 6, line, FAINT, ALIGN_CENTER);
-  int label_h = lh(F_SMALL), block = p.tile + 4 + label_h;
-  for (int slot = 0; slot < p.per_page; slot++) {
-    int id = page * p.per_page + slot;
-    if (id >= ICON_COUNT) break;
-    int cx, cy;
-    cell_of(&p, slot, &cx, &cy);
-    int tx = cx + (p.cell_w - p.tile) / 2, ty = cy + (p.cell_h - block) / 2;
-    if (id == focus) round_rect(fb, tx - 4, ty - 4, p.tile + 8, p.tile + 8, p.tile * 28 / 100 + 4, INK);
-    icon_draw(fb, (icon_t)id, tx, ty, p.tile, &states[id]);
-    ui_fit(F_SMALL, icon_label((icon_t)id), p.cell_w - 2, line, sizeof line);
-    draw_text(fb, F_SMALL, cx + p.cell_w / 2, ty + p.tile + 4, line, id == focus ? INK : MUTED, ALIGN_CENTER);
-    ui_target(id, icon_label((icon_t)id), cx, cy, p.cell_w, p.cell_h);
-  }
+  draw_grid(fb, &p, page, focus, states, true);
   if (p.pages > 1) {  // as páginas, como os pontos do carrossel da tela principal
     int gap = 12, w = (p.pages - 1) * gap + 14, x = UW / 2 - w / 2;
     for (int i = 0; i < p.pages; i++) {
@@ -71,6 +86,41 @@ void ui_draw_launcher(uint16_t *fb, int page, int focus, const icon_state_t *sta
       }
     }
   }
+}
+
+void launcher_band(int *y0, int *y1) {
+  *y0 = sy(GRID_TOP);
+  *y1 = sy(GRID_BOTTOM);
+}
+
+void ui_draw_launcher_drag(uint16_t *fb, int page, int offset_px, int focus, const icon_state_t *states, int *y0,
+                           int *y1) {
+  launcher_plan_t p;
+  launcher_plan(&p);
+  launcher_band(y0, y1);
+  fill_rect(fb, 0, *y0, screen()->w, *y1 - *y0, BG);
+  const int step = screen()->frame.w;  // uma página inteira, em pixels
+  screen_shift(offset_px);
+  draw_grid(fb, &p, page, focus, states, false);
+  if (p.pages > 1 && offset_px) {  // a vizinha entra do lado de onde o dedo puxa (as páginas andam em roda)
+    int next = offset_px < 0 ? (page + 1) % p.pages : (page + p.pages - 1) % p.pages;
+    screen_shift(offset_px < 0 ? offset_px + step : offset_px - step);
+    draw_grid(fb, &p, next, focus, states, false);
+  }
+  screen_shift(0);
+}
+
+bool ui_draw_launcher_press(uint16_t *fb, int page, int id, bool pressed, const icon_state_t *states, rect_t *px) {
+  launcher_plan_t p;
+  launcher_plan(&p);
+  int slot = id - page * p.per_page;
+  if (id < 0 || id >= ICON_COUNT || slot < 0 || slot >= p.per_page) return false;
+  int cx, cy;
+  cell_of(&p, slot, &cx, &cy);
+  rect(fb, cx, cy, p.cell_w, p.cell_h, BG);
+  draw_cell(fb, &p, id, cx, cy, false, pressed, &states[id]);
+  *px = (rect_t){sx(cx), sy(cy), sx(cx + p.cell_w) - sx(cx), sy(cy + p.cell_h) - sy(cy)};
+  return true;
 }
 
 int launcher_hit(int page, int x, int y) {

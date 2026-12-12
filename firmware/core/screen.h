@@ -51,6 +51,9 @@ const screen_t *screen(void);
 int su(int units);
 int sx(int ux);
 int sy(int uy);
+// Desloca o que for desenhado em unidades `dx_px` pixels para o lado (o que sair do painel é cortado); 0 volta ao lugar.
+// Para a tela que acompanha o dedo (as páginas do menu de ícones): desenhar a página onde o dedo a levou.
+void screen_shift(int dx_px);
 // Pixels → unidades: um comprimento (a largura de um texto) e um ponto da tela (onde caiu um toque).
 int us(int px);
 void screen_to_units(int *x, int *y);

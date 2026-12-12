@@ -55,6 +55,21 @@ void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1) {
   sim_targets_shown();
   generation++;
 }
+void display_blit(const uint16_t *fb, int src_x, int src_y, int dst_x, int dst_y, int w, int h) {
+  // O corte vale para a origem e o destino ao mesmo tempo, como na placa.
+  int cut_x = -(src_x < dst_x ? src_x : dst_x), cut_y = -(src_y < dst_y ? src_y : dst_y);
+  if (cut_x < 0) cut_x = 0;
+  if (cut_y < 0) cut_y = 0;
+  src_x += cut_x, dst_x += cut_x, w -= cut_x;
+  src_y += cut_y, dst_y += cut_y, h -= cut_y;
+  int right = src_x > dst_x ? src_x : dst_x, bottom = src_y > dst_y ? src_y : dst_y;
+  if (right + w > frame_w) w = frame_w - right;
+  if (bottom + h > frame_h) h = frame_h - bottom;
+  for (int r = 0; w > 0 && r < h; r++)
+    memcpy(frame + (dst_y + r) * frame_w + dst_x, fb + (src_y + r) * frame_w + src_x, (size_t)w * 2);
+  sim_targets_shown();
+  generation++;
+}
 void display_sleep(bool sleep) {
   asleep = sleep;
   generation++;

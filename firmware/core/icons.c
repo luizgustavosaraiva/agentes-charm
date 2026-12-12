@@ -123,6 +123,19 @@ static const char *const GLYPHS[ICON_COUNT][GRID] = {
                    "............",
                    "..########..",
                    "............"},
+    // Um sino, com o badalo embaixo.
+    [ICON_REMINDERS] = {".....##.....",
+                        "....####....",
+                        "...#....#...",
+                        "..#......#..",
+                        "..#......#..",
+                        "..#......#..",
+                        "..#......#..",
+                        ".#........#.",
+                        "############",
+                        "............",
+                        ".....##.....",
+                        "............"},
     [ICON_SETTINGS] = {".....##.....",
                        "..#.####.#..",
                        ".##########.",
@@ -158,12 +171,13 @@ static const char *const OFF_VOLUME[GRID] = {"............", "............", "..
                                              "......#...#.", ".......#.#..", "........#...", ".......#.#..",
                                              "......#...#.", "............", "............", "............"};
 
-static const char *const LABELS[ICON_COUNT] = {"Relógio", "Cronômetro", "Temporizador", "Calorias", "Wi-Fi", "Bateria",
-                                               "Volume",  "Atualizar",  "Encontrar",    "Ajustes",  "Sobre"};
+static const char *const LABELS[ICON_COUNT] = {"Relógio", "Cronômetro", "Temporizador", "Calorias",
+                                               "Wi-Fi",   "Bateria",    "Volume",       "Atualizar",
+                                               "Encontrar", "Lembretes", "Ajustes",     "Sobre"};
 
 // A cor de cada ladrilho, entre as dos agentes do agentes.chat.
-static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky", "green",
-                                               "violet", "teal", "amber", "graphite", "sky"};
+static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green",
+                                               "violet", "teal", "amber", "rose",  "graphite", "sky"};
 
 const char *icon_label(icon_t id) { return id < ICON_COUNT ? LABELS[id] : ""; }
 

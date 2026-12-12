@@ -110,7 +110,9 @@ static int64_t mirror_until;
 static const uint16_t *last_fb;
 static SemaphoreHandle_t mirror_lock;
 
-static void mirror_rows(const uint16_t *fb, int y0, int y1) {
+// Copia para o espelho o retângulo de `w`×`h` do quadro em (sx, sy), que o painel passa a mostrar em (dx, dy). Sem
+// pedidos há 2 min, o espelho sai.
+static void mirror_copy(const uint16_t *fb, int sx, int sy, int dx, int dy, int w, int h) {
   last_fb = fb;
   if (!mirror) return;
   xSemaphoreTake(mirror_lock, portMAX_DELAY);
@@ -118,7 +120,8 @@ static void mirror_rows(const uint16_t *fb, int y0, int y1) {
     heap_caps_free(mirror);
     mirror = NULL;
   } else {
-    memcpy(mirror + y0 * BOARD_LCD_W, fb + y0 * BOARD_LCD_W, (size_t)(y1 - y0) * BOARD_LCD_W * sizeof(uint16_t));
+    for (int r = 0; r < h; r++)
+      memcpy(mirror + (dy + r) * BOARD_LCD_W + dx, fb + (sy + r) * BOARD_LCD_W + sx, w * sizeof(uint16_t));
   }
   xSemaphoreGive(mirror_lock);
 }
@@ -144,7 +147,7 @@ bool display_snapshot(uint16_t *out, bool *sleeping) {
 
 void display_flush(const uint16_t *fb) {
   generation++;
-  mirror_rows(fb, 0, BOARD_LCD_H);
+  mirror_copy(fb, 0, 0, 0, 0, BOARD_LCD_W, BOARD_LCD_H);
   if (asleep) return;
   for (int y = 0; y < BOARD_LCD_H; y += BAND_ROWS) {
     int rows = BOARD_LCD_H - y < BAND_ROWS ? BOARD_LCD_H - y : BAND_ROWS;
@@ -155,22 +158,43 @@ void display_flush(const uint16_t *fb) {
   }
 }
 
+// Envia o retângulo de `w`×`h` do quadro que começa em (sx, sy) para (dx, dy) do painel, em faixas da DMA. O espelho
+// do print acompanha o que o painel mostra.
+static void send_rect(const uint16_t *fb, int sx, int sy, int dx, int dy, int w, int h) {
+  mirror_copy(fb, sx, sy, dx, dy, w, h);
+  if (asleep) return;
+  // A faixa de DMA leva BAND_ROWS linhas inteiras; um retângulo estreito cabe em mais linhas por envio.
+  const int per_band = BOARD_LCD_W * BAND_ROWS / w;
+  for (int y = 0; y < h; y += per_band) {
+    int rows = h - y < per_band ? h - y : per_band;
+    for (int r = 0; r < rows; r++) memcpy(band + r * w, fb + (sy + y + r) * BOARD_LCD_W + sx, w * sizeof(uint16_t));
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, dx, dy + y, dx + w, dy + y + rows, band));
+    xSemaphoreTake(sent, portMAX_DELAY);
+  }
+}
+
 void display_flush_rect(const uint16_t *fb, int x0, int y0, int x1, int y1) {
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > BOARD_LCD_W) x1 = BOARD_LCD_W;
   if (y1 > BOARD_LCD_H) y1 = BOARD_LCD_H;
   if (x1 <= x0 || y1 <= y0) return;
-  mirror_rows(fb, y0, y1);
-  if (asleep) return;
-  // A faixa de DMA leva BAND_ROWS linhas inteiras; um retângulo estreito cabe em mais linhas por envio.
-  const int w = x1 - x0, per_band = BOARD_LCD_W * BAND_ROWS / w;
-  for (int y = y0; y < y1; y += per_band) {
-    int rows = y1 - y < per_band ? y1 - y : per_band;
-    for (int r = 0; r < rows; r++) memcpy(band + r * w, fb + (y + r) * BOARD_LCD_W + x0, w * sizeof(uint16_t));
-    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, x0, y, x1, y + rows, band));
-    xSemaphoreTake(sent, portMAX_DELAY);
-  }
+  send_rect(fb, x0, y0, x0, y0, x1 - x0, y1 - y0);
+}
+
+void display_blit(const uint16_t *fb, int src_x, int src_y, int dst_x, int dst_y, int w, int h) {
+  // O corte vale para a origem e o destino ao mesmo tempo.
+  int cut_x = -(src_x < dst_x ? src_x : dst_x), cut_y = -(src_y < dst_y ? src_y : dst_y);
+  if (cut_x < 0) cut_x = 0;
+  if (cut_y < 0) cut_y = 0;
+  src_x += cut_x, dst_x += cut_x, w -= cut_x;
+  src_y += cut_y, dst_y += cut_y, h -= cut_y;
+  int right = src_x > dst_x ? src_x : dst_x, bottom = src_y > dst_y ? src_y : dst_y;
+  if (right + w > BOARD_LCD_W) w = BOARD_LCD_W - right;
+  if (bottom + h > BOARD_LCD_H) h = BOARD_LCD_H - bottom;
+  if (w <= 0 || h <= 0) return;
+  generation++;
+  send_rect(fb, src_x, src_y, dst_x, dst_y, w, h);
 }
 
 void display_sleep(bool sleep) {
