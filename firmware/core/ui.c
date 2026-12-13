@@ -522,7 +522,9 @@ static void home_plan(home_plan_t *p) {
     p->text_cx = text_x + p->text_w / 2;
     p->name_y = 26;
     p->caption_y = p->name_y + lh(F_TITLE) + 2;
-    p->caption_lines = (UH - side - 2 - p->caption_y) / lh(F_SMALL);
+    // A legenda desce até o desenho dos botões (o alvo de 7 mm é mais alto que o disco e só sobra uma linha se ela
+    // parar nele).
+    p->caption_lines = (p->gear_cy - d / 2 - 2 - p->caption_y) / lh(F_SMALL);
     if (p->caption_lines < 1) p->caption_lines = 1;
     p->dots_y = UH - 10, p->dots_cx = p->ax + p->as / 2;
     p->fit_name = true;
