@@ -1136,6 +1136,12 @@ try {
     fetch(`${server}/_fake/reminder`, { method: "POST", body: JSON.stringify(frame) });
   const noteSince = (since: number, text: string, ms = 8000) =>
     until(`"${text}" no registro`, ms, async () => (await notes()).find((n) => n.at >= since && n.text.includes(text)));
+  // O lembrete tocando já está no painel: o registro "lembrete tocando" sai antes do primeiro quadro, e até a transição
+  // terminar o "Ok" que o teste acharia ainda é o alvo da tela anterior (uma pessoa não toca no que ainda não viu).
+  const ringingOnPanel = async (since: number, ms = 8000) => {
+    const ring = await noteSince(since, "lembrete tocando", ms);
+    await noteSince(ring.at, "transição de baixo", 3000);
+  };
   const answered = (id: string, answer: string, ms = 8000) =>
     until(`o Charm avisar ${answer} de ${id}`, ms, async () =>
       (await fakeState()).answers.find((a) => a.id === id && a.answer === answer),
@@ -1322,7 +1328,7 @@ try {
     // 2. Ok: o servidor fecha e o Charm o tira.
     since = Date.now();
     await fakeReminder({ op: "set", id: "r2", at: inSec(2), text: "Tomar o remédio" });
-    await noteSince(since, "lembrete tocando", 8000);
+    await ringingOnPanel(since);
     await tapOn("Ok");
     await answered("r2", "ok");
     await noteSince(since, "cancelado pelo servidor");
@@ -1332,7 +1338,7 @@ try {
     await fakeReminder({ op: "set", id: "r3", at: inSec(4), text: "Buscar as crianças" });
     await noteSince(since, "lembrete de Lodi para");
     await api("/api/wifi", { up: false });
-    await noteSince(since, "lembrete tocando", 10000);
+    await ringingOnPanel(since, 10000);
     await tapOn("Ok");
     await shot("20-lembrete-sem-conexao");
     await sleep(1500);
