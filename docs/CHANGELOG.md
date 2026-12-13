@@ -9,7 +9,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## 0.25.1 (ainda não lançada) · Correções da ligação e a fala de volta como na 0.24.0
+## 0.25.1 · 2026-12-13 · Correções da ligação e a fala de volta como na 0.24.0
 
 - **A fala volta a ser entendida como antes na Waveshare.** A 0.25.0 lia os microfones em TDM de 4 canais para ter a
   referência do eco no MIC3. No ESP-IDF 6, o TDM na entrada com o padrão de 2 canais na saída não forma o duplex, e
