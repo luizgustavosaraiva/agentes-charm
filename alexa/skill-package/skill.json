@@ -1,0 +1,49 @@
+{
+  "manifest": {
+    "publishingInformation": {
+      "locales": {
+        "pt-BR": {
+          "name": "Agentes",
+          "summary": "Converse com o seu assistente do agentes.chat.",
+          "description": "Fale com o assistente do seu espaço no agentes.chat, como num Agentes Charm. Na primeira vez, a skill mostra um código para conectar em Configurações › Dispositivos.",
+          "examplePhrases": [
+            "Alexa, abre o agentes",
+            "Alexa, pede pro agentes resumir meu dia"
+          ],
+          "keywords": [
+            "agentes",
+            "assistente",
+            "charm"
+          ]
+        }
+      },
+      "isAvailableWorldwide": false,
+      "distributionCountries": [
+        "BR"
+      ],
+      "testingInstructions": "Protótipo em desenvolvimento.",
+      "category": "ORGANIZERS_AND_ASSISTANTS"
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "https://charmlab.cubo.company/api/alexa",
+          "sslCertificateType": "Trusted"
+        },
+        "interfaces": [
+          {
+            "type": "ALEXA_PRESENTATION_APL"
+          }
+        ]
+      }
+    },
+    "privacyAndCompliance": {
+      "allowsPurchases": false,
+      "usesPersonalInfo": false,
+      "isChildDirected": false,
+      "isExportCompliant": true,
+      "containsAds": false
+    }
+  },
+  "manifestVersion": "1.0"
+}

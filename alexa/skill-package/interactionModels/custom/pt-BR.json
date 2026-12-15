@@ -1,0 +1,164 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "agentes",
+      "intents": [
+        {
+          "name": "FalarIntent",
+          "slots": [
+            {
+              "name": "frase",
+              "type": "FRASE"
+            }
+          ],
+          "samples": [
+            "{frase}"
+          ]
+        },
+        {
+          "name": "EsperarIntent",
+          "slots": [],
+          "samples": [
+            "e aí",
+            "e então",
+            "pronto",
+            "já terminou",
+            "qual foi a resposta",
+            "já confirmei",
+            "confirmei"
+          ]
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": [
+            "tchau",
+            "até mais"
+          ]
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "FRASE",
+          "values": [
+            {
+              "name": {
+                "value": "que horas são"
+              }
+            },
+            {
+              "name": {
+                "value": "resume o meu dia"
+              }
+            },
+            {
+              "name": {
+                "value": "quais são as minhas tarefas de hoje"
+              }
+            },
+            {
+              "name": {
+                "value": "me lembra de ligar pro médico amanhã"
+              }
+            },
+            {
+              "name": {
+                "value": "manda uma mensagem pro time"
+              }
+            },
+            {
+              "name": {
+                "value": "como está o projeto"
+              }
+            },
+            {
+              "name": {
+                "value": "tem alguma coisa urgente"
+              }
+            },
+            {
+              "name": {
+                "value": "o que eu tenho na agenda"
+              }
+            },
+            {
+              "name": {
+                "value": "escreve um e-mail para o cliente"
+              }
+            },
+            {
+              "name": {
+                "value": "pesquisa o preço do dólar"
+              }
+            },
+            {
+              "name": {
+                "value": "bom dia"
+              }
+            },
+            {
+              "name": {
+                "value": "obrigado"
+              }
+            },
+            {
+              "name": {
+                "value": "qual a previsão do tempo"
+              }
+            },
+            {
+              "name": {
+                "value": "cria uma tarefa para revisar o contrato"
+              }
+            },
+            {
+              "name": {
+                "value": "o que o time fez ontem"
+              }
+            },
+            {
+              "name": {
+                "value": "me ajuda a planejar a semana"
+              }
+            },
+            {
+              "name": {
+                "value": "quantos chamados estão abertos"
+              }
+            },
+            {
+              "name": {
+                "value": "liga para mim no charm"
+              }
+            },
+            {
+              "name": {
+                "value": "explica isso de novo"
+              }
+            },
+            {
+              "name": {
+                "value": "pode continuar"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
