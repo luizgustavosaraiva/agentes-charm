@@ -15,6 +15,9 @@ static const char *TAG = "ligacao";
 
 #define PREROLL_FRAMES 15  // 300 ms antes do começo da fala vão junto: o começo da primeira sílaba não se perde
 #define REOPEN_SKIP 5      // ao abrir o microfone, os primeiros 100 ms saem (o que ficou no I2S e o fim do som)
+// No primeiro segundo depois de abrir, o VAD pede a fala clara (o limiar de interromper): o codec que acabou de
+// religar e o resto da voz do agente na sala ainda passam do limiar normal e abririam um turno sozinhos.
+#define REOPEN_STRICT 50
 #define ECHO_MAX_BLOCK 1024
 #define ECHO_LOG_MS 3000   // de quanto em quanto tempo o eco vai ao registro (níveis, atraso, custo)
 #define ENV_STEP 16        // o envelope para medir o atraso: um ponto por ms
@@ -38,6 +41,8 @@ BIG_STATIC static int16_t echo_out[ECHO_MAX_BLOCK];
 BIG_STATIC static int16_t clean[ECHO_MAX_BLOCK + VAD_FRAME];
 static int echo_fill, clean_fill, preroll_n, preroll_at;
 static vad_t vad;
+// Quadros que ainda pedem a fala clara depois de abrir o microfone (`REOPEN_STRICT`).
+static int strict_left;
 
 // O ganho da fala ao vivo: o mesmo alvo da fala gravada (audio_normalize), acompanhando a voz quadro a quadro.
 static float gain, voice_rms;
@@ -121,7 +126,8 @@ static void begin_turn(bool barge) {
 static void frame_in(int16_t *f) {
   float l = (vad_dbfs(f, VAD_FRAME) + 60.0f) / 45.0f;
   level = l < 0 ? 0 : l > 1 ? 1 : l;
-  vad.strict = mic_mode == CALL_MIC_BARGE;
+  vad.strict = mic_mode == CALL_MIC_BARGE || strict_left > 0;
+  if (strict_left > 0) strict_left--;
   vad_event_t ev = vad_step(&vad, f);
   if (!turn_open) {
     memcpy(preroll[preroll_at], f, sizeof preroll[0]);
@@ -239,6 +245,7 @@ static void voice_task(void *arg) {
     }
     if (was == CALL_MIC_OFF) {  // abriu agora: começa limpo
       skip = REOPEN_SKIP;
+      strict_left = REOPEN_STRICT;
       vad_rearm(&vad);
       preroll_n = preroll_at = echo_fill = clean_fill = 0;
       send_now = false;

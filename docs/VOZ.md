@@ -10,9 +10,13 @@ até 300 ms anteriores à detecção para não cortar a primeira sílaba. Fecha 
 sons com menos de 240 ms de voz e limita cada fala a 30 s. Silenciar durante a fala cancela o turno em curso.
 
 Por padrão o microfone fecha enquanto o agente pensa ou fala. Depois de tocar o último áudio, espera 300 ms e
-descarta os primeiros 100 ms da leitura para não reenviar o fim da resposta. O modo experimental usa só o AEC
-do esp-sr e um limiar mais exigente (100 ms, 14 dB acima do fundo). A referência é o canal direito do ES8311
-na muma e MIC3 do ES7210 em TDM na Waveshare. O simulador não reproduz o acoplamento acústico da placa.
+descarta os primeiros 100 ms da leitura para não reenviar o fim da resposta. No primeiro segundo depois de reabrir, o
+VAD pede a fala clara (o limiar de interromper: 100 ms, 14 dB acima do fundo). Assim o codec que acabou de religar e o
+resto da voz do agente na sala não abrem um turno sozinhos; isso pesava na Waveshare, que não tem a referência do eco.
+
+O modo experimental (interromper falando) usa só o AEC do esp-sr e o mesmo limiar exigente durante toda a fala do
+agente. A referência é o canal direito do ES8311 na muma. A Waveshare fica sem ela desde a 0.25.1: o MIC3 do ES7210
+só chega em TDM, e o TDM na entrada estragava o relógio do I2S. O simulador não reproduz o acoplamento acústico da placa.
 
 ## O que cada lado faz
 
