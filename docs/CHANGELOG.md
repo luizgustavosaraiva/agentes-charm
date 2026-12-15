@@ -9,7 +9,7 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
-## Próxima versão (ainda sem número: não lançada)
+## 0.26.0 · 2026-12-14 · Gestos pelo acelerômetro e menos turnos falsos na ligação
 
 - **Gestos pelo acelerômetro (Waveshare).** O QMI8658 da placa entra, só o acelerômetro (o giroscópio nunca liga),
   a ±4 g e 31,25 Hz, e só quando há o que ver; no resto do tempo fica em power-down (~6 µA).
