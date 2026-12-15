@@ -27,7 +27,7 @@
     "apis": {
       "custom": {
         "endpoint": {
-          "uri": "https://charmlab.cubo.company/api/alexa",
+          "uri": "https://alexa-lab.cubo.company/api/alexa",
           "sslCertificateType": "Trusted"
         },
         "interfaces": [
