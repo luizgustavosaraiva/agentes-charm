@@ -16,6 +16,738 @@
           ]
         },
         {
+          "name": "Frase_A",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pergunta {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_B",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "me diz {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_C",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "me fala {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_D",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quero saber {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_E",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pede pra {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_F",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "o que {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_G",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "como {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_H",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "qual {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_I",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quais {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_J",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quando {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_K",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "onde {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_L",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quem {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_M",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "por que {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_N",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quanto {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_O",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quantos {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_P",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quantas {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_Q",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "tem {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_R",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "existe {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_S",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "cria {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_T",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "crie {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_U",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "faz {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_V",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "faça {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_W",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "manda {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_X",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "envia {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_Y",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "escreve {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_Z",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "me lembra {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BA",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "lembra {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BB",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "resume {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BC",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "procura {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BD",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pesquisa {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BE",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "verifica {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BF",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "confere {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BG",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "agenda {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BH",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "marca {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BI",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "cancela {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BJ",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "mostra {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BK",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "abre {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BL",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "liga {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BM",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "desliga {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BN",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "explica {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BO",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "traduz {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BP",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "calcula {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BQ",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "me ajuda {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BR",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "preciso {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BS",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quero {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BT",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "eu {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BU",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "você {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BV",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "a gente {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BW",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "hoje {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BX",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "amanhã {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BY",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "e {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_BZ",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "mas {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CA",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "então {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CB",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "sim {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CC",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "não {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CD",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pode {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CE",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "vamos {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CF",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "obrigado {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CG",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "bom dia {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CH",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "boa tarde {pedido}"
+          ]
+        },
+        {
+          "name": "Frase_CI",
+          "slots": [
+            {
+              "name": "pedido",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "boa noite {pedido}"
+          ]
+        },
+        {
           "name": "EsperarIntent",
           "slots": [],
           "samples": [
@@ -58,102 +790,252 @@
           "values": [
             {
               "name": {
-                "value": "que horas são"
+                "value": "oi"
               }
             },
             {
               "name": {
-                "value": "resume o meu dia"
+                "value": "tudo bem"
               }
             },
             {
               "name": {
-                "value": "quais são as minhas tarefas de hoje"
+                "value": "valeu"
               }
             },
             {
               "name": {
-                "value": "me lembra de ligar pro médico amanhã"
-              }
-            },
-            {
-              "name": {
-                "value": "manda uma mensagem pro time"
-              }
-            },
-            {
-              "name": {
-                "value": "como está o projeto"
-              }
-            },
-            {
-              "name": {
-                "value": "tem alguma coisa urgente"
-              }
-            },
-            {
-              "name": {
-                "value": "o que eu tenho na agenda"
-              }
-            },
-            {
-              "name": {
-                "value": "escreve um e-mail para o cliente"
-              }
-            },
-            {
-              "name": {
-                "value": "pesquisa o preço do dólar"
-              }
-            },
-            {
-              "name": {
-                "value": "bom dia"
-              }
-            },
-            {
-              "name": {
-                "value": "obrigado"
-              }
-            },
-            {
-              "name": {
-                "value": "qual a previsão do tempo"
-              }
-            },
-            {
-              "name": {
-                "value": "cria uma tarefa para revisar o contrato"
-              }
-            },
-            {
-              "name": {
-                "value": "o que o time fez ontem"
-              }
-            },
-            {
-              "name": {
-                "value": "me ajuda a planejar a semana"
-              }
-            },
-            {
-              "name": {
-                "value": "quantos chamados estão abertos"
-              }
-            },
-            {
-              "name": {
-                "value": "liga para mim no charm"
-              }
-            },
-            {
-              "name": {
-                "value": "explica isso de novo"
+                "value": "beleza"
               }
             },
             {
               "name": {
                 "value": "pode continuar"
+              }
+            },
+            {
+              "name": {
+                "value": "repete por favor"
+              }
+            },
+            {
+              "name": {
+                "value": "fala mais devagar"
+              }
+            },
+            {
+              "name": {
+                "value": "isso mesmo"
+              }
+            },
+            {
+              "name": {
+                "value": "não era isso"
+              }
+            },
+            {
+              "name": {
+                "value": "deixa pra depois"
+              }
+            },
+            {
+              "name": {
+                "value": "esquece"
+              }
+            },
+            {
+              "name": {
+                "value": "ótimo trabalho"
+              }
+            },
+            {
+              "name": {
+                "value": "a reunião de sexta foi adiada para segunda às dez"
+              }
+            },
+            {
+              "name": {
+                "value": "o cliente pediu um orçamento novo com desconto"
+              }
+            },
+            {
+              "name": {
+                "value": "as vendas do mês passado subiram um pouco"
+              }
+            },
+            {
+              "name": {
+                "value": "lembrete pagar a conta de luz até quinta"
+              }
+            },
+            {
+              "name": {
+                "value": "anota que o fornecedor entrega na terça"
+              }
+            },
+            {
+              "name": {
+                "value": "tarefa revisar o contrato da loja nova"
+              }
+            },
+            {
+              "name": {
+                "value": "status do projeto do site"
+              }
+            },
+            {
+              "name": {
+                "value": "previsão do tempo para o fim de semana"
+              }
+            },
+            {
+              "name": {
+                "value": "minha agenda da tarde"
+              }
+            },
+            {
+              "name": {
+                "value": "notícias de tecnologia de hoje"
+              }
+            },
+            {
+              "name": {
+                "value": "o relatório ficou pronto"
+              }
+            },
+            {
+              "name": {
+                "value": "o servidor caiu de novo ontem à noite"
+              }
+            },
+            {
+              "name": {
+                "value": "manda um oi pro time de suporte"
+              }
+            },
+            {
+              "name": {
+                "value": "chamados abertos desde ontem"
+              }
+            },
+            {
+              "name": {
+                "value": "um resumo curto das mensagens não lidas"
+              }
+            },
+            {
+              "name": {
+                "value": "a cotação do dólar agora"
+              }
+            },
+            {
+              "name": {
+                "value": "uma receita rápida de jantar"
+              }
+            },
+            {
+              "name": {
+                "value": "três ideias de post para o instagram"
+              }
+            },
+            {
+              "name": {
+                "value": "o pedido número quatro mil e duzentos"
+              }
+            },
+            {
+              "name": {
+                "value": "o e-mail da ana sobre o evento"
+              }
+            },
+            {
+              "name": {
+                "value": "a lista de compras da semana"
+              }
+            },
+            {
+              "name": {
+                "value": "o horário do voo de amanhã"
+              }
+            },
+            {
+              "name": {
+                "value": "a senha do wi-fi do escritório"
+              }
+            },
+            {
+              "name": {
+                "value": "uma piada curta"
+              }
+            },
+            {
+              "name": {
+                "value": "o placar do jogo de ontem"
+              }
+            },
+            {
+              "name": {
+                "value": "o andamento das tarefas atrasadas"
+              }
+            },
+            {
+              "name": {
+                "value": "quero falar com o atendimento"
+              }
+            },
+            {
+              "name": {
+                "value": "a meta do trimestre"
+              }
+            },
+            {
+              "name": {
+                "value": "o prazo da entrega do cliente"
+              }
+            },
+            {
+              "name": {
+                "value": "a próxima reunião com o time"
+              }
+            },
+            {
+              "name": {
+                "value": "o que ficou combinado na última conversa"
+              }
+            },
+            {
+              "name": {
+                "value": "a fatura do cartão"
+              }
+            },
+            {
+              "name": {
+                "value": "um e-mail educado recusando o convite"
+              }
+            },
+            {
+              "name": {
+                "value": "tem alguma coisa urgente pra mim"
+              }
+            },
+            {
+              "name": {
+                "value": "terminei a tarefa do relatório"
+              }
+            },
+            {
+              "name": {
+                "value": "começa a contar vinte minutos"
+              }
+            },
+            {
+              "name": {
+                "value": "esse número está errado"
+              }
+            },
+            {
+              "name": {
+                "value": "concordo com a proposta"
               }
             }
           ]
