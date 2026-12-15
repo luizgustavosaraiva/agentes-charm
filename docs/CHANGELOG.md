@@ -9,6 +9,26 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## Próxima versão (ainda sem número: não lançada)
+
+- **Gestos pelo acelerômetro (Waveshare).** O QMI8658 da placa entra, só o acelerômetro (o giroscópio nunca liga),
+  a ±4 g e 31,25 Hz, e só quando há o que ver; no resto do tempo fica em power-down (~6 µA).
+  - **Chacoalhar** deixa o agente tonto por 2,5 s na tela principal: olhos em espiral e a cabeça girando.
+  - **Acender ao pegar** (Ajustes, desligado por padrão): com a tela apagada, pegar ou chacoalhar o Charm a acende.
+    Só com isso ligado o sensor mede de tela apagada. Nas placas sem sensor, o item diz "Sem sensor".
+  - **Virar a tela para baixo** cala o alarme, o temporizador e o lembrete tocando. No lembrete, a escolha continua na
+    tela. Um Charm que já estava de bruços quando começou a tocar não se cala sozinho: o aviso dos primeiros 2 s não
+    conta.
+  - Com a tela acesa, mexer no Charm conta como uso: a tela não apaga na mão de alguém.
+  - O detector (`core/gesture.c`) é só contas, testado no computador (`sim/gesture-test.c`, no CI). A leitura fica numa
+    tarefa pequena (`core/gestures.c`), e o sensor no contrato `imu.h`. O simulador tem `/api/accel`, e o passo
+    `gestures` testa os três gestos.
+  - A posição do chip sob a tela ainda precisa ser conferida na placa: com a tela para cima, o z tem de dar perto de
+    +1 (`BOARD_IMU_X/Y/Z` em `boards/waveshare-154/board.h`).
+- **Ligação: menos turnos falsos depois de reabrir o microfone.** No primeiro segundo, o VAD pede a fala clara (o
+  limiar de interromper). Na Waveshare, sem a referência do eco, o resto da voz do agente e o codec religando abriam um
+  turno sozinhos.
+
 ## 0.25.1 · 2026-12-13 · Correções da ligação e a fala de volta como na 0.24.0
 
 - **A fala volta a ser entendida como antes na Waveshare.** A 0.25.0 lia os microfones em TDM de 4 canais para ter a

@@ -713,7 +713,7 @@ try {
       (await notes()).find((n) => n.at >= since && n.text.includes("Ajustes")) ?? true,
     );
     // Desce até o fim (o último, "Desligar agora", trava a lista) e sobe um: não depende de contar os itens.
-    for (let i = 0; i < 14; i++) await swipe(120, 70, 120, 200, 200);
+    for (let i = 0; i < 18; i++) await swipe(120, 70, 120, 200, 200);
     await swipe(120, 200, 120, 70, 200);
     await shot("9-ajustes-testar");
     await tap();
@@ -1462,6 +1462,78 @@ try {
     const [f1, t1, k1] = n(open.text) ?? [];
     const [f2, t2, k2] = n(close.text) ?? [];
     return `abrir o menu: 1º passo em ${f1} µs, ${t1} µs, ${k1} mil px; fechar: ${f2} µs, ${t2} µs, ${k2} mil px; arrasto pela metade e volta`;
+  });
+
+  await step("gestures", async () => {
+    // O acelerômetro (core/gestures.h), só nas placas que o têm: chacoalhar deixa o agente tonto, virar para baixo
+    // cala o lembrete tocando, e com "Acender ao pegar" (Ajustes) pegar o Charm acende a tela apagada.
+    const accel = (x: number, y: number, z: number) => api("/api/accel", { x, y, z }) as Promise<{ present: boolean }>;
+    if (!(await accel(0, 0, 1)).present) return "a placa não tem acelerômetro";
+    const done: string[] = [];
+    const backlight = async () => ((await api("/api/state")) as { backlight: number }).backlight;
+    // As amostras saem a 25 por segundo: cada posição fica pelo menos duas leituras.
+    const hold = async (a: [number, number, number], ms: number) => {
+      await accel(...a);
+      await sleep(ms);
+    };
+    await hold([0, 0, 1], 1500);
+    // 1. Chacoalhar: tonto na tela principal.
+    let since = Date.now();
+    for (let i = 0; i < 10; i++) await hold(i % 2 ? [2.6, 0.4, 1] : [-1.8, 0.4, 1], 80);
+    await hold([0, 0, 1], 300);
+    await noteSince(since, "chacoalhou", 3000);
+    await shot("22-tonto");
+    done.push("tonto ao chacoalhar");
+    await hold([0, 0, 1], 2500);
+    // 2. Virar para baixo cala o lembrete tocando; a escolha continua na tela.
+    if (fake) {
+      since = Date.now();
+      await fakeReminder({ op: "set", id: "g1", at: inSec(2), text: "Regar as plantas" });
+      await noteSince(since, "lembrete tocando", 8000);
+      await sleep(2500);  // passa da tolerância de quem já estava virado ao começar a tocar
+      for (const a of [[0, 0.7, 0.7], [0, 1, 0], [0, 0.7, -0.7]] as [number, number, number][]) await hold(a, 80);
+      await hold([0, 0, -1], 1600);
+      await noteSince(since, "virado para baixo, calado", 3000);
+      await hold([0, 0.7, 0.7], 300);
+      await hold([0, 0, 1], 500);
+      await shot("22-lembrete-calado");
+      await tapOn("Ok");
+      await answered("g1", "ok");
+      done.push("virar para baixo cala o lembrete");
+    }
+    // 3. Acender ao pegar: liga nos Ajustes (desce até o item, muda, salva), apaga a tela e pega o Charm.
+    if (profile.pwr) {
+      await sleep(3500);  // o aviso do lembrete sai da tela
+      since = Date.now();
+      await tapOn("Ajustes");
+      await sleep(300);
+      for (let i = 0; i < 9; i++) await swipe(120, 70, 120, 200, 200);
+      await swipe(120, 140, 120, 140, 60);
+      await swipe(40, 120, 200, 120);
+      await sleep(300);
+      await shot("22-ajustes-acender-ao-pegar");
+      await touch(true, 120, 140);
+      await sleep(1200);
+      await touch(false, 120, 140);
+      await sleep(300);
+      await swipe(40, 120, 200, 120);
+      await noteSince(since, "ajustes salvos", 3000);
+      await sleep(800);
+      await hold([0, 0, 1], 1500);
+      await api("/api/button", { button: 2, pressed: true });
+      await sleep(120);
+      await api("/api/button", { button: 2, pressed: false });
+      await until("a tela apagar", 5000, async () => (await backlight()) === 0 || undefined);
+      await hold([0, 0, 1], 1500);  // parado na mesa: o sensor aprende que está quieto
+      since = Date.now();
+      for (const a of [[0, 0.3, 0.95], [0, 0.6, 0.8], [0, 0.9, 0.45], [0, 0.95, 0.3]] as [number, number, number][])
+        await hold(a, 80);
+      await noteSince(since, "pegou: acendendo a tela", 3000);
+      await until("a tela acender", 3000, async () => (await backlight()) > 0 || undefined);
+      done.push("pegar acende a tela");
+      await hold([0, 0, 1], 500);
+    }
+    return done.join(", ");
   });
 
   await step("home-info", async () => {

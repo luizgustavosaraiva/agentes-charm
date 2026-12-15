@@ -1,9 +1,11 @@
 #include "settings.h"
+
 #include "board_info.h"
 
 #include <stdio.h>
 #include <string.h>
 
+#include "gestures.h"
 #include "kv.h"
 #include "os.h"
 #include "server.h"
@@ -45,7 +47,7 @@ void settings_save(void) {
 }
 
 const char *settings_label(setting_id_t id) {
-  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Tela principal", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Falar respostas", "Interromper falando", "Atualizar", "Testar a placa", "Desligar agora"};
+  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Tela principal", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Acender ao pegar", "Falar respostas", "Interromper falando", "Atualizar", "Testar a placa", "Desligar agora"};
   return id < SET_COUNT ? labels[id] : "";
 }
 
@@ -71,6 +73,9 @@ void settings_value_text(setting_id_t id, char *out, int size) {
     case SET_POWER: duration(settings.power_s, out, size); break;
     case SET_POWER_SAVE: snprintf(out, size, settings.power_save ? "Sim" : "Não"); break;
     case SET_TOUCH_TALK: snprintf(out, size, settings.touch_talk ? "Sim" : "Não"); break;
+    case SET_LIFT_WAKE:
+      snprintf(out, size, "%s", !gestures_present() ? "Sem sensor" : settings.lift_wake ? "Sim" : "Não");
+      break;
     case SET_SPEAK: snprintf(out, size, settings.speak ? "Sim" : "Só texto"); break;
     case SET_BARGE: snprintf(out, size, settings.barge ? "Sim · teste" : "Não"); break;
     case SET_UPDATE:
@@ -108,6 +113,7 @@ void settings_step(setting_id_t id, int dir) {
     case SET_POWER_SAVE: settings.power_save = dir > 0; break;
     case SET_TOUCH_TALK: settings.touch_talk = dir > 0; break;
     case SET_HOME: settings.home_info = dir > 0; break;
+    case SET_LIFT_WAKE: settings.lift_wake = gestures_present() && dir > 0; break;
     case SET_SPEAK: settings.speak = dir > 0; break;
     case SET_BARGE: settings.barge = dir > 0; break;
     default: break;

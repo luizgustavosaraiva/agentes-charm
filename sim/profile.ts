@@ -21,6 +21,7 @@ export function boardProfile(name: string) {
     touch: true,
     plus: num("BTN_PLUS") >= 0,
     pwr: num("BTN_PWR") >= 0 && num("PWR_USABLE") === 1,
+    imu: num("IMU_ADDR") >= 0,  // o acelerômetro (os gestos)
     w: num("LCD_W"),
     h: num("LCD_H"),
     round: num("LCD_ROUND", 0) === 1,

@@ -10,6 +10,7 @@
 #include "os.h"
 #include "ota.h"
 #include "portal.h"
+#include "imu.h"
 #include "power.h"
 #include "server.h"
 #include "sim.h"
@@ -132,6 +133,21 @@ power_t power_get(void) {
 void agsim_power(int mv, int percent, int charging, int usb) {
   sim.mv = mv, sim.percent = percent, sim.charging = charging, sim.usb = usb;
 }
+
+// ---- acelerômetro -----------------------------------------------------------
+
+static bool imu_present;
+static volatile int accel_mg[3] = {0, 0, 1000};  // na mesa, tela para cima
+static bool imu_on;
+bool imu_init(void) { return imu_present; }
+void imu_power(bool on) { imu_on = on; }
+bool imu_read(float a[3]) {
+  if (!imu_present || !imu_on) return false;
+  for (int i = 0; i < 3; i++) a[i] = accel_mg[i] / 1000.0f;
+  return true;
+}
+void agsim_imu_present(int present) { imu_present = present != 0; }
+void agsim_accel(int x_mg, int y_mg, int z_mg) { accel_mg[0] = x_mg, accel_mg[1] = y_mg, accel_mg[2] = z_mg; }
 
 // ---- Wi-Fi: uma rede "Simulador" sempre salva; o hospedeiro liga e desliga --------------------------------
 

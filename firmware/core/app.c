@@ -31,6 +31,7 @@
 #include "os.h"
 #include <time.h>
 #include "face.h"
+#include "gestures.h"
 #include "launcher.h"
 #include "kv.h"
 #include "link.h"
@@ -79,6 +80,8 @@ static uint16_t *fb;
 static int16_t *rec;
 static bool screen_on = true;
 static int64_t last_activity;
+#define DIZZY_MS 2500
+static int64_t dizzy_until;  // chacoalhado: tonto até aqui (na tela principal)
 BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
 BIG_STATIC static agent_state_t states[LINK_MAX_AGENTS];
 static int agent_count, current;
@@ -259,6 +262,12 @@ static bool battery_low(void) {
 // quadro a mais gasta o que a animação já economiza.
 static void motion_policy(void) { motion_allow(screen_on && !battery_low()); }
 
+// O acelerômetro só mede quando há o que ver: todos os gestos com a tela acesa; com ela apagada, só o que acende, e
+// só se a pessoa ligou "Acender ao pegar" (senão o sensor dorme).
+static void gestures_policy(void) {
+  gestures_need(screen_on ? GESTURES_ALL : settings.lift_wake ? GESTURES_LIFT : GESTURES_OFF);
+}
+
 static void home_pose(agent_pose_t *out) {
   const agent_state_t *st = agent_count ? &states[current] : NULL;
   bool working = mood == MOOD_SENDING || (st && st->busy);
@@ -274,6 +283,11 @@ static void home_pose(agent_pose_t *out) {
     pose.squash = -listen_level * 1.2f;
     pose.lift = 0;  // ouvindo, fica no chão: quem se mexe é a voz
     pose.active = false;
+  } else if (now_ms() < dizzy_until) {  // chacoalhado: olhos em espiral, a cabeça girando
+    float t = anim_t();
+    pose.expression = "dizzy";
+    pose.blink = false;
+    pose.turn_x = cosf(t * 6) * 0.8f, pose.turn_y = sinf(t * 6) * 0.4f;
   } else if (working) {
     pose.look_x = 0.04f, pose.look_y = -0.05f;  // olhando para cima, pensando
     if (st && st->typing) pose.writing = true;
@@ -555,6 +569,7 @@ static void set_screen(bool on) {
   }
   screen_on = on;
   motion_policy();
+  gestures_policy();
   if (on) {
     set_doze(false);
     display_sleep(false);
@@ -1006,6 +1021,8 @@ static void settings_changed(int sel) {
     apply_radio_sleep();
   } else if (sel == SET_SPEAK) {
     link_set_speak(settings.speak);
+  } else if (sel == SET_LIFT_WAKE) {
+    gestures_policy();
   } else if (sel == SET_TOUCH_TALK) {
     touch_set_hold_ms(700);  // dentro dos Ajustes; na tela principal vale home_hold_ms()
   } else if (sel == SET_HOME) {
@@ -2193,6 +2210,18 @@ static bool screen_idle(void) { return settings.screen_s && now_ms() - last_acti
 
 static const tone_t TONES_ALARM[] = {{1760, 110, 50}, {1760, 110, 50}, {1760, 110, 50}, {1760, 110, 560}};
 
+// Virar a tela para baixo enquanto algo toca: silencia. O detector avisa uma vez, depois de 1 s parado assim; um aviso
+// nos primeiros 2 s depois de `since` é de um Charm que já estava virado quando começou a tocar, e não conta (senão o
+// alarme de quem o deixou de bruços nunca tocaria). Os outros gestos da fila não valem aqui.
+#define TURNED_GRACE_MS 2000
+static bool turned_down(int64_t since) {
+  gesture_t g;
+  bool down = false;
+  while (gestures_poll(&g))
+    if (g == GESTURE_FACE_DOWN && now_ms() - since > TURNED_GRACE_MS) down = true;
+  return down;
+}
+
 // Toca o alarme ou o fim do temporizador, com a tela acesa, até alguém tocar ou apertar algo (ou 1 minuto).
 static void ring(icon_t icon, const char *title, const char *detail) {
   LOGI(TAG, "tocando: %s %s", title, detail);
@@ -2209,6 +2238,10 @@ static void ring(icon_t icon, const char *title, const char *detail) {
     button_event_t e;
     if (buttons_wait(&e, 60) && e.pressed) stopped = true;
     if (has_touch && touch_poll() != TOUCH_NONE) stopped = true;
+    if (turned_down(start)) {
+      LOGI(TAG, "%s: virado para baixo", title);
+      stopped = true;
+    }
   }
   audio_stop();
   audio_volume(settings.volume);
@@ -2363,6 +2396,11 @@ static void reminder_screen(const char *id_in, bool ringing) {
     if (!sounding && screen_idle()) {
       chose = REM_CHOSE_CLOSE;
       break;
+    }
+    if (sounding && turned_down(start)) {  // virado para baixo: só cala, a escolha fica para quando desvirar
+      LOGI(TAG, "lembrete: virado para baixo, calado");
+      sounding = false;
+      audio_stop();
     }
     button_event_t e;
     touch_gesture_t g;
@@ -3778,6 +3816,21 @@ static void call_screen(void) {
   else show_home();
 }
 
+// Um gesto do acelerômetro na tela principal. Com a tela apagada, pegar ou chacoalhar acende (o sensor só mede assim
+// com "Acender ao pegar"). Acesa: chacoalhar deixa o agente tonto por um instante, e qualquer movimento conta como uso
+// (a tela não apaga na mão de alguém).
+static void home_gesture(gesture_t g) {
+  if (g != GESTURE_SHAKE && g != GESTURE_PICKUP) return;  // virar para baixo só vale tocando (o alarme, o lembrete)
+  last_activity = now_ms();
+  if (!screen_on) {
+    LOGI(TAG, "%s: acendendo a tela", gesture_name(g));
+    set_screen(true);
+    return;
+  }
+  display_backlight(settings.brightness);  // se estava escurecendo para apagar, volta
+  if (g == GESTURE_SHAKE && !reply_open && dec_open < 0 && !finding && mood != MOOD_LISTEN) dizzy_until = now_ms() + DIZZY_MS;
+}
+
 void app_run(void) {
   power_latch(true);
   // Cada mensagem do servidor vira dezenas de nós pequenos de JSON: na PSRAM eles não fragmentam a RAM interna.
@@ -3792,6 +3845,8 @@ void app_run(void) {
   buttons_init();
   audio_init();
   audio_volume(settings.volume);
+  gestures_start();  // depois do áudio: o sensor divide o I2C com os codecs
+  gestures_policy();
   power_init();
   tz_boot();  // o último fuso que o servidor mandou, ou o de Brasília
   reminders_init();
@@ -3853,7 +3908,7 @@ void app_run(void) {
     // Na tela principal só a área do agente é redesenhada, e só o retângulo que mudou vai ao painel; a tela inteira a
     // cada 10 s (relógio, bateria) ou 1 s carregando. Na resposta, só o rosto pequeno (falando).
     static int64_t last_frame, last_full;
-    bool lively = mood == MOOD_LISTEN || mood == MOOD_SENDING || audio_playing() ||
+    bool lively = mood == MOOD_LISTEN || mood == MOOD_SENDING || audio_playing() || now_ms() < dizzy_until ||
                   (agent_count && (states[current].busy || states[current].work_live));
     int frame_ms = battery_low() ? 166 : lively ? 50 : 83;
     audio_idle_tick();
@@ -3921,6 +3976,9 @@ void app_run(void) {
       last_redraw_wait = now_ms();  // a legenda passa de "Conectando…" ao motivo
       show_home();
     }
+
+    gesture_t gest;
+    while (gestures_poll(&gest)) home_gesture(gest);
 
     button_event_t e;
     // Com a tela apagada não há toque nem animação: espera mais (o botão chega na hora pela fila).

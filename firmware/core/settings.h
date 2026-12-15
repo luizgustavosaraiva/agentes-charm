@@ -20,9 +20,11 @@ typedef struct {
   uint8_t reserved;     // preenchimento final da v0.24: não interpretar como consentimento para abrir o microfone
   uint8_t barge;        // na ligação, falar por cima do agente o interrompe (o cancelamento de eco); 0, o padrão:
                         // o microfone fecha enquanto o agente fala, e interromper é pelo toque ou pelo BOOT
+  uint8_t lift_wake;    // pegar ou chacoalhar o Charm acende a tela (só com o acelerômetro); 0, o padrão: o sensor
+                        // dorme com a tela apagada
 } settings_t;
 
-typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_HOME, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_SPEAK, SET_BARGE, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
+typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_HOME, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_LIFT_WAKE, SET_SPEAK, SET_BARGE, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
 
 extern settings_t settings;
 

@@ -57,6 +57,8 @@ const { symbols: sim } = dlopen(libPath, {
   agsim_mic: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.void },
   agsim_wifi: { args: [FFIType.i32], returns: FFIType.void },
   agsim_power: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
+  agsim_imu_present: { args: [FFIType.i32], returns: FFIType.void },
+  agsim_accel: { args: [FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
   agsim_echo_fail: { args: [FFIType.i32], returns: FFIType.void },
   agsim_connect: { args: [FFIType.cstring], returns: FFIType.i32 },
   agsim_connect_result: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
@@ -67,6 +69,7 @@ mkdirSync(join(stateDir, "kv"), { recursive: true });
 mkdirSync(join(stateDir, "audio"), { recursive: true });
 // O servidor pedido entra como se a pessoa o tivesse escolhido nos Ajustes (a mesma chave da NVS).
 writeFileSync(join(stateDir, "kv", "gadget.server.s"), server.replace(/\/+$/, ""));
+sim.agsim_imu_present(profile.imu ? 1 : 0);
 sim.agsim_display(profile.w, profile.h, profile.round ? 1 : 0, profile.oled ? 1 : 0, profile.widthUm);
 sim.agsim_setup(
   cstr(stateDir),
@@ -479,6 +482,11 @@ servers.push(Bun.serve({
         if (!sim.agsim_connect_result(ptr(buf), buf.length)) return Response.json({ ready: false });
         const [state, code] = buf.toString("utf8", 0, buf.indexOf(0)).split("\t");
         return Response.json({ ready: true, state, code });
+      }
+      case "/api/accel": {  // a aceleração em g, na ordem da tela (z saindo da tela): {x, y, z}
+        const mg = (v: unknown, d: number) => Math.round(Number(v ?? d) * 1000);
+        sim.agsim_accel(mg(body.x, 0), mg(body.y, 0), mg(body.z, 1));
+        return Response.json({ ok: true, present: profile.imu });
       }
       case "/api/power":
         sim.agsim_power(Number(body.mv ?? 4000), Number(body.percent ?? 80), body.charging ? 1 : 0, body.usb ? 1 : 0);
