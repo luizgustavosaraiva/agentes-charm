@@ -267,6 +267,74 @@ void ui_draw_say_instead(uint16_t *fb, const char *title, const char *why, const
   hint_line(fb, hint);
 }
 
+void ui_draw_shortcut(uint16_t *fb, icon_t icon, const char *name, const char *example, const char *line, bool warn,
+                      const char *hint) {
+  clear(fb);
+  static const char how[] = "Segure BOOT ou o dedo na tela e diga, por exemplo:";
+  int bottom = HINT_Y - 2, cx = UW / 2, w = UW - 28, y;
+  if (WIDE) {  // o ícone à esquerda; o nome, o exemplo e o aviso ao lado
+    int side = 56, x = 10, tx = x + side + 10;
+    icon_draw(fb, icon, x, 18, side, NULL);
+    w = UW - 6 - tx, cx = tx + w / 2, y = 4;
+    draw_text(fb, F_BODY, cx, y, name, INK, ALIGN_CENTER);
+    y += lh(F_BODY) + 2;
+  } else {
+    icon_draw(fb, icon, UW / 2 - 28, 14, 56, NULL);
+    y = 76;
+    draw_text(fb, F_TITLE, cx, y, name, INK, ALIGN_CENTER);
+    y += lh(F_TITLE) + 4;
+    y += ui_draw_wrapped_center(fb, F_SMALL, cx, y, w, how, MUTED, 2) * lh(F_SMALL) + 4;
+  }
+  int line_n = line && line[0] ? ui_count_lines(F_SMALL, line, w, 2) : 0;
+  int line_y = bottom - line_n * lh(F_SMALL);
+  int card_h = line_y - 6 - y;
+  if (card_h > 2 * lh(F_BODY) + 12) card_h = 2 * lh(F_BODY) + 12;
+  if (card_h >= lh(F_BODY) + 6) {
+    round_rect(fb, cx - w / 2, y, w, card_h, 12, RAISED);
+    int lines = (card_h - 6) / lh(F_BODY);
+    ui_draw_wrapped_center(fb, F_BODY, cx, y + (card_h - lines * lh(F_BODY)) / 2, w - 12, example, INK, lines);
+  }
+  if (line_n) ui_draw_wrapped_center(fb, F_SMALL, cx, line_y, w, line, warn ? WARN : OK, line_n);
+  hint_line(fb, hint);
+}
+
+void ui_draw_recorder(uint16_t *fb, const char *elapsed, const char *status, bool live, bool warn,
+                      const char *const *info, int info_count, const char *const *labels, int label_count, int focus,
+                      const char *hint, app_buttons_t *out) {
+  clear(fb);
+  out->count = 0;
+  int top = 34, buttons_top = 172, y;
+  if (WIDE) {
+    top = 2, buttons_top = HINT_Y - 3 - BUTTON_H;
+  } else {
+    title_line(fb, "Gravador");
+  }
+  int cell = WIDE ? 5 : 6;
+  while (cell > 3 && ui_big_width(elapsed, cell) > UW - 24) cell--;
+  ui_draw_big(fb, UW / 2, top, cell, elapsed, live ? INK : MUTED, RAISED);
+  y = top + 7 * cell + (WIDE ? 3 : 8);
+  // A situação, com o ponto vermelho de gravando à esquerda dela.
+  char line[96];
+  int room = buttons_top - 4 - y, status_n = room / lh(F_SMALL) > 1 && !WIDE ? 2 : 1;
+  int dot = live ? 8 : 0, w = UW - 28 - (dot ? dot + 6 : 0);
+  int n = ui_count_lines(F_SMALL, status, w, status_n);
+  if (n == 1) {
+    ui_fit(F_SMALL, status, w, line, sizeof line);
+    int tw = text_w(F_SMALL, line), x = UW / 2 - (tw + (dot ? dot + 6 : 0)) / 2;
+    if (dot) round_rect(fb, x, y + (lh(F_SMALL) - dot) / 2, dot, dot, dot / 2, BAD);
+    draw_text(fb, F_SMALL, x + (dot ? dot + 6 : 0), y, line, warn ? WARN : live ? INK : MUTED, ALIGN_LEFT);
+  } else {
+    ui_draw_wrapped_center(fb, F_SMALL, UW / 2, y, UW - 28, status, warn ? WARN : MUTED, n);
+  }
+  y += n * lh(F_SMALL) + 2;
+  for (int i = 0; i < info_count && y + lh(F_SMALL) <= buttons_top - 4; i++, y += lh(F_SMALL)) {
+    ui_fit(F_SMALL, info[i], UW - 28, line, sizeof line);
+    draw_text(fb, F_SMALL, UW / 2, y, line, FAINT, ALIGN_CENTER);
+  }
+  button_row(fb, buttons_top, labels, label_count < 2 ? label_count : 2, 0, focus, out);
+  hint_line(fb, hint);
+}
+
 void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *detail, float t) {
   clear(fb);
   int wobble = (int)lroundf(6 * sinf(t * 18)) * ((int)(t * 2) % 2 == 0);  // balança em rajadas, como um despertador

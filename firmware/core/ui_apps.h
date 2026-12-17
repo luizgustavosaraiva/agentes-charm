@@ -55,6 +55,15 @@ void ui_draw_calories(uint16_t *fb, const agent_t *agent, const char *who, const
 // Anotar na conversa sem o servidor saber anotações: o que dizer (`say`) segurando BOOT, e o motivo.
 void ui_draw_say_instead(uint16_t *fb, const char *title, const char *why, const char *say, const char *hint);
 
+// Um atalho de anotar: o ícone dele, o nome, como usar, um exemplo do que dizer (`example`) e, embaixo, o que vai
+// acontecer com a fala agora (`line`: sem internet ela fica guardada; `warn`: não dá para falar, e por quê).
+void ui_draw_shortcut(uint16_t *fb, icon_t icon, const char *name, const char *example, const char *line, bool warn,
+                      const char *hint);
+// O gravador: o tempo gravado grande (`elapsed`), a situação (`status`, com o ponto vermelho se `live`; `warn`: um
+// problema), até duas linhas do que acontece por baixo (`info`) e os botões (`labels`, até 2; o primeiro cheio).
+void ui_draw_recorder(uint16_t *fb, const char *elapsed, const char *status, bool live, bool warn,
+                      const char *const *info, int info_count, const char *const *labels, int label_count, int focus,
+                      const char *hint, app_buttons_t *out);
 // Tocando: o alarme ou o fim do temporizador. `t`: segundos desde o começo (o ícone balança).
 void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *detail, float t);
 

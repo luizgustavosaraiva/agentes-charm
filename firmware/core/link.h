@@ -34,6 +34,7 @@ typedef enum {
   LINK_REMINDER,      // um lembrete que um agente marcou (ou cancelou): `rem`
   LINK_CALL_READY,    // o servidor atendeu a ligação com o agente `agent`
   LINK_CALL_END,      // o servidor encerrou a ligação: `text` o motivo, nas palavras da tela; `live` = foi o agente
+  LINK_REC_DONE,      // a ata de uma gravação ficou pronta: `id` a gravação, `text` o título, `reply.text` o resumo
 } link_event_type_t;
 
 // Um lembrete do servidor (o frame `reminder`, só para quem anuncia "reminder" no hello): marcar ou mudar (`set`),
@@ -95,6 +96,31 @@ typedef struct {
   size_t frames;
   struct audio_stream *stream;  // ou a fala chegando aos pedaços (toque com audio_play_stream)
 } link_reply_t;
+
+// As respostas do servidor ao que a caixa de saída manda (outbox.h): vão a uma fila só delas (link_capture_wait), para
+// a caixa andar em qualquer tela, sem passar pela tela principal.
+typedef enum {
+  LINK_CAP_SENT,       // guardado: `id` a fala guardada, ou a gravação com o pedaço `seq`
+  LINK_CAP_REFUSED,    // a fala guardada `id` não foi aceita: `text` por quê; `retry`: mandar de novo mais tarde
+  LINK_CAP_REC_STATE,  // a gravação `id` está `state` (live, paused, ended, refused); `text` o porquê, se veio
+} link_cap_type_t;
+typedef struct {
+  link_cap_type_t type;
+  char id[44];
+  int seq;
+  bool retry;
+  char state[12];
+  char text[160];
+} link_capture_t;
+
+// Um atalho de anotar (ready.shortcuts): o nome do app da fala (`id`), o nome no menu, o desenho e a cor.
+#define LINK_MAX_SHORTCUTS 6
+typedef struct {
+  char id[16];
+  char name[32];
+  char icon[12];
+  char color[12];
+} link_shortcut_t;
 
 typedef struct {
   link_event_type_t type;
@@ -193,3 +219,20 @@ void link_update_status(const char *state, const char *text);
 // Diz ao app como vai o Encontrar dispositivo: `state` "ringing" (começou a tocar) ou "stopped" (`by`: "touch",
 // "button", "timeout" ou "app"). Devolve false se não deu para dizer (sem conexão): quem chama tenta de novo ao voltar.
 bool link_find_status(const char *state, const char *by);
+
+// ---- A captura (atalhos, a fala guardada sem internet, o gravador) ----
+
+// Os atalhos que o servidor mandou no último `ready`; -1 se ele não sabe atalhos (ou ainda não conectou).
+int link_shortcuts(link_shortcut_t *out, int max);
+// Codifica a fala em Opus (o mesmo codificador e a mesma tarefa da fala enviada), entregando cada pacote a `sink`.
+bool link_encode(const int16_t *pcm, size_t frames, bool (*sink)(const uint8_t *packet, size_t len, void *ctx),
+                 void *ctx);
+// Manda o que a caixa guardou: um talk.start com os campos de `fields` (JSON) em Opus, os pacotes e o fim. `agent`:
+// para quem foi dito (o escolhido volta depois); NULL: o de agora. false sem conexão ou num servidor sem Opus.
+bool link_relay_begin(const char *fields, const char *agent);
+bool link_relay_packet(const uint8_t *data, size_t len);
+bool link_relay_end(bool send);
+// Um frame pronto (JSON), como veio da caixa.
+bool link_send_frame(const char *json);
+// A próxima resposta à caixa, sem esperar; false se não há.
+bool link_capture_wait(link_capture_t *out);

@@ -583,6 +583,143 @@ try {
     return `${noted}; temporizador de 30 s tocou e parou pelo toque; calorias com "app"; ${alarm.text.match(/alarme .*/)![0]}`;
   });
 
+  await step("captura", async () => {
+    // A captura (ADR 0308 do agentes.chat): os atalhos de anotar no começo do menu, a fala dita sem internet guardada
+    // e mandada depois, e o gravador de conversas (os pedaços vão ao servidor e a ata volta). As telas desta etapa são
+    // as pranchas da captura.
+    const hello = (await frames()).find((f) => f.frame.sent && f.frame.type === "hello");
+    for (const x of ["shortcuts", "queue", "rec"])
+      if (!hello?.frame.features?.includes(x)) throw new Error(`o hello não anuncia "${x}"`);
+    const fakeState = async () => (await fetch(`${server}/_fake/state`).then((r) => r.json())) as Record<string, any>;
+    const ready = (await frames()).filter((f) => f.frame.type === "ready").at(-1);
+    const names = ((ready?.frame.shortcuts ?? []) as { name: string }[]).map((x) => x.name);
+    if (!names.length) return "pulado: o servidor não manda atalhos";
+    const first = names[0];
+
+    // O menu com os atalhos e o gravador antes de tudo.
+    await openMenu();
+    await shot("captura-02-menu-atalhos");
+    const labels = (await targets()).map((t) => t.label);
+    if (labels[0] !== first || !labels.includes("Gravador"))
+      throw new Error(`o menu não começa pelos atalhos: ${labels.join(", ")}`);
+
+    // Um atalho: parado, gravando (com o BOOT apertado), anotando (soltou) e a resposta.
+    let since = Date.now();
+    await tapOn(first);
+    await until(`abrir ${first}`, 5000, async () => (await notes()).find((n) => n.at >= since && n.text.includes(`menu: ${first}`)));
+    await sleep(400);
+    await shot("captura-01-atalho-parado");
+    since = Date.now();
+    const { ms } = (await api("/api/mic", { wav: pergunta })) as { ms: number };
+    await api("/api/button", { button: 0, pressed: true });
+    await sleep(Math.min(1500, ms / 2));
+    await shot("captura-01-atalho-gravando");
+    await sleep(ms + 400 - Math.min(1500, ms / 2));
+    await api("/api/button", { button: 0, pressed: false });
+    await sleep(150);
+    await shot("captura-01-atalho-anotando");
+    const start = await until("a fala sair marcada com o atalho", 10000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "talk.start"),
+    );
+    const app = (ready!.frame.shortcuts as { id: string }[])[0].id;
+    if (start.frame.app !== app) throw new Error(`talk.start sem o app do atalho: ${JSON.stringify(start.frame)}`);
+    await until("a resposta abrir", 60000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("resposta aberta")));
+    await sleep(600);
+    await shot("captura-01-atalho-resposta");
+    await swipe(120, 60, 120, 210, 300);
+
+    // Sem internet: a tela do atalho diz que a fala fica guardada; falar guarda, e o menu conta o que espera.
+    await api("/api/wifi", { up: false });
+    await sleep(1500);
+    await openApp(first);
+    await shot("captura-01-atalho-sem-internet");
+    since = Date.now();
+    await talk(pergunta);
+    await until("guardar a fala", 15000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("guardada")));
+    await sleep(300);
+    await shot("captura-01-atalho-guardado");
+    await openMenu();
+    await shot("captura-02-menu-esperando");
+    await closeMenu();
+    since = Date.now();
+    await api("/api/wifi", { up: true });
+    const kept = await until("a fala guardada ir quando a internet voltou", 40000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "talk.start" && f.frame.queued),
+    );
+    if (kept.frame.app !== app || !kept.frame.id || !kept.frame.at) throw new Error(`fala guardada sem app, id ou hora: ${JSON.stringify(kept.frame)}`);
+    await until("o servidor dizer que guardou", 10000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.type === "sent" && f.frame.id === kept.frame.id),
+    );
+    await until("a tela dizer que foi", 10000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("entregue")));
+    await sleep(800);
+    await swipe(120, 60, 120, 210, 300);  // fecha a resposta em texto, se abriu
+
+    // O gravador: começo, gravando, pausado, gravando sem internet, fim e a ata.
+    await openApp("Gravador");
+    await shot("captura-03-gravador-comeco");
+    since = Date.now();
+    await tapOn("Gravar");
+    await sleep(2500);
+    await shot("captura-03-gravador-gravando");
+    await tapOn("Pausar");
+    await sleep(500);
+    await shot("captura-03-gravador-pausado");
+    await until("o primeiro pedaço chegar", 20000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.type === "sent" && f.frame.rec && f.frame.seq === 1),
+    );
+    await tapOn("Continuar");
+    await api("/api/wifi", { up: false });
+    await sleep(3000);
+    await shot("captura-03-gravador-sem-internet");
+    const up = Date.now();
+    await api("/api/wifi", { up: true });
+    await until("voltar a conectar", 30000, async () => (await frames()).find((f) => f.at >= up && f.frame.type === "ready"));
+    await sleep(1500);
+    await tapOn("Terminar");
+    await sleep(600);
+    await shot("captura-03-gravador-fim");
+    const stop = await until("o rec.stop sair", 30000, async () =>
+      (await frames()).find((f) => f.at >= since && f.frame.sent && f.frame.type === "rec.stop"),
+    );
+    await until("todos os pedaços chegarem", 30000, async () => {
+      const acks = (await frames()).filter((f) => f.at >= since && f.frame.type === "sent" && f.frame.rec === stop.frame.id);
+      return new Set(acks.map((f) => f.frame.seq)).size >= stop.frame.segments ? acks : undefined;
+    });
+    // A ata aparece na tela principal (a do gravador diz que ela chega na DM).
+    await tapOn("Ok");
+    await closeMenu();
+    await until("a ata chegar", 15000, async () => (await notes()).find((n) => n.at >= since && n.text.includes("Ata na DM")));
+    await sleep(500);
+    await shot("captura-03-gravador-ata-pronta");
+    let detail = `atalho "${first}" com app ${app}; fala guardada sem internet foi depois (${kept.frame.id}); gravação ${stop.frame.id}: ${stop.frame.segments} pedaço(s), ata recebida`;
+
+    if (fake) {
+      const st = await fakeState();
+      const kinds = (st.recs as { type: string }[]).map((r) => r.type).join(",");
+      if (!kinds.startsWith("rec.start,rec.pause,rec.resume")) throw new Error(`pedidos do gravador fora de ordem: ${kinds}`);
+      if ((st.talks as { queued?: boolean }[]).filter((t) => t.queued).length !== 1) throw new Error("a fala guardada não chegou uma vez só");
+      // Erro (o servidor recusa) e limite (passou de 2 horas: o servidor de verdade recusa o resto).
+      await openApp("Gravador");
+      await fetch(`${server}/_fake/rec-refuse`, { method: "POST", body: JSON.stringify({ why: "Voz desligada neste servidor: a gravação não foi" }) });
+      await tapOn("Gravar");
+      await until("a recusa aparecer", 10000, async () => (await targets()).find((t) => t.label === "Ok"));
+      await sleep(400);
+      await shot("captura-03-gravador-erro");
+      await tapOn("Ok");  // volta ao menu
+      await tapOn("Gravador");
+      await tapOn("Gravar");
+      await sleep(1500);
+      await fetch(`${server}/_fake/rec-refuse`, { method: "POST", body: JSON.stringify({ why: "A gravação passou de 2 horas: o resto ficou de fora" }) });
+      await until("o limite aparecer", 10000, async () => (await targets()).find((t) => t.label === "Ok"));
+      await sleep(400);
+      await shot("captura-03-gravador-limite");
+      await tapOn("Ok");
+      await closeMenu();
+      detail += `; pedidos ${kinds}; erro e limite na tela`;
+    }
+    return detail;
+  });
+
   await step("expressions", async () => {
     // As expressões e figurinhas do agente: o que o servidor manda de um agente que fala sem ser pedido. Só no
     // servidor falso, que dispara cada uma; o de verdade manda o `sticker` quando um agente manda uma figurinha.

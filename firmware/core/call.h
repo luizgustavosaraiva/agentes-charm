@@ -7,6 +7,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum {
   CALL_MIC_OFF,    // fechado (o agente pensa ou fala, sem o eco; ou mudo)
@@ -38,3 +39,6 @@ float call_audio_level(void);
 // A pessoa está no meio de uma fala (o VAD a abriu e ainda não fechou).
 bool call_audio_speaking(void);
 void call_audio_close(void);
+// O gravador de conversas usa o mesmo microfone: com `fn`, cada quadro de 20 ms (já com o ganho) vai para ele, na
+// tarefa do microfone, e não há turnos nem eventos. NULL volta ao normal. Chame com o microfone aberto ou antes.
+void call_audio_set_sink(void (*fn)(const int16_t *frame, int n));

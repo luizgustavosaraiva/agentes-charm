@@ -18,6 +18,12 @@ typedef struct {
 } launcher_plan_t;
 void launcher_plan(launcher_plan_t *p);
 
+// O que a grade mostra e em que ordem (os atalhos e o gravador antes dos de sempre): `ids` por posição. Daqui em
+// diante, `focus`, o ícone aceso e o que launcher_hit devolve são posições na grade; launcher_icon diz qual é o ícone.
+void launcher_set_order(const icon_t *ids, int n);
+int launcher_count(void);
+icon_t launcher_icon(int pos);
+
 // A página `page` da grade. `focus`: o ícone realçado pelos botões (-1: nenhum, nas placas só de toque). `states`: o
 // que cada ícone mostra do aparelho (ICON_COUNT itens). `hint`: como usar, no alto.
 void ui_draw_launcher(uint16_t *fb, int page, int focus, const icon_state_t *states, const char *hint);
@@ -30,10 +36,10 @@ bool ui_draw_launcher_drag(uint16_t *fb, int page, int offset_px, int focus, con
                            int *y1);
 // O arrasto acabou: os quadros das páginas voltam à PSRAM.
 void launcher_drag_end(void);
-// O dedo em cima do ícone `id` da página `page` (`pressed`) ou não: redesenha só a célula dele, com o fundo realçado, e
+// O dedo em cima do ícone da posição `id` da página `page` (`pressed`) ou não: redesenha só a célula dele, com o fundo realçado, e
 // diz onde ela fica no painel (`px`, pixels), para enviar só ela. false se o ícone não está nesta página.
 bool ui_draw_launcher_press(uint16_t *fb, int page, int id, bool pressed, const icon_state_t *states, rect_t *px);
 // As linhas do painel (pixels, y0 a y1-1) da grade: o que muda ao passar a página.
 void launcher_band(int *y0, int *y1);
-// O ícone no ponto (x, y) unidades da página `page`, ou -1.
+// A posição do ícone no ponto (x, y) unidades da página `page`, ou -1.
 int launcher_hit(int page, int x, int y);

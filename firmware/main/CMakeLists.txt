@@ -18,7 +18,7 @@ idf_component_register(
     EMBED_FILES ${PORTAL}.gz
     REQUIRES esp_lcd esp_driver_gpio esp_driver_ledc esp_driver_spi esp_driver_i2c esp_driver_i2s app_update
              nvs_flash esp_timer esp_wifi esp_netif esp_event esp_http_server esp_http_client esp-tls lwip
-             esp_adc esp_driver_usb_serial_jtag
+             esp_adc esp_driver_usb_serial_jtag esp_partition
 )
 
 # A tela da placa na compilação (PORT_DISPLAY_W e PORT_DISPLAY_WIDTH_UM, ports/include/board_info.h), lida do board.h da

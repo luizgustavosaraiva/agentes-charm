@@ -19,6 +19,13 @@ typedef enum {
   ICON_REMINDERS,  // Lembretes (os que os agentes marcaram)
   ICON_SETTINGS,   // Ajustes
   ICON_ABOUT,      // Sobre
+  ICON_SHORTCUT_1,  // os atalhos de anotar (o desenho, a cor e o nome vêm do servidor: icon_set_shortcut)
+  ICON_SHORTCUT_2,
+  ICON_SHORTCUT_3,
+  ICON_SHORTCUT_4,
+  ICON_SHORTCUT_5,
+  ICON_SHORTCUT_6,
+  ICON_REC,  // Gravador (de conversas)
   ICON_COUNT
 } icon_t;
 
@@ -29,6 +36,10 @@ typedef struct {
   bool badge;  // um ponto verde no canto (há uma versão nova)
 } icon_state_t;
 
+#define ICON_SHORTCUTS 6
 const char *icon_label(icon_t id);
+// O atalho `index` (0..ICON_SHORTCUTS-1): o desenho pelo nome do servidor ("coin", "cart"…; um desconhecido vira o
+// microfone), a cor dos agentes ("green"…) e o nome no menu.
+void icon_set_shortcut(int index, const char *glyph, const char *color, const char *label);
 // O ícone num quadrado de lado `size` com o canto de cima à esquerda em (x, y), tudo em unidades (screen.h).
 void icon_draw(uint16_t *fb, icon_t id, int x, int y, int size, const icon_state_t *state);

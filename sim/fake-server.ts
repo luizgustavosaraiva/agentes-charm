@@ -14,7 +14,12 @@
 // recusa uma), POST /_fake/reminder {op:"set"|"cancel"|"sync", …} (um lembrete marcado, cancelado, ou a lista do que
 // está aberto, como o servidor de verdade manda), POST /_fake/tz {tz} (o fuso do `ready`; null: um servidor antigo,
 // sem fuso nem lembretes), POST /_fake/status {agentId, text} (a linha de estado sob o agente, como o "Te chamo pelo
-// Charm" do servidor de verdade; texto vazio a tira), GET /_fake/state.
+// Charm" do servidor de verdade; texto vazio a tira), POST /_fake/offline {ms} (a internet cai: fecha as conexões e
+// recusa outras por `ms`), POST /_fake/rec-refuse {why} (a próxima gravação, ou a de agora, é recusada com o motivo,
+// como o servidor de verdade faz sem voz ou passadas as 2 horas), GET /_fake/state.
+// A captura (ADR 0308 do agentes.chat), como o servidor de verdade: os atalhos no `ready`, a fala guardada sem internet
+// (`talk.start` com `queued`, respondida com `sent{id}`) e o gravador (`rec.*`, os pedaços com `sent{rec,seq}` e a ata
+// em `rec.done` logo depois do `rec.stop`).
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -41,6 +46,14 @@ export const FAKE_AGENTS = [
 ];
 export const FAKE_HEARD = "Oi, me responde só com a palavra banana, por favor.";
 export const FAKE_REPLY = "banana 👍🙂 ✅ pronto";
+// Os atalhos do servidor de verdade (packages/engine/src/charm-shortcuts.ts).
+export const FAKE_SHORTCUTS = [
+  { id: "gastos", name: "Gastos", icon: "coin", color: "green" },
+  { id: "lista", name: "Lista", icon: "cart", color: "amber" },
+  { id: "treino", name: "Treino", icon: "dumbbell", color: "rose" },
+  { id: "nota", name: "Anotar", icon: "pencil", color: "indigo" },
+];
+export const FAKE_MINUTES = { title: "Conversa de teste", summary: "Combinaram revisar o orçamento na sexta." };
 
 type Socket = {
   send(data: string | Uint8Array): void;
@@ -53,6 +66,8 @@ type Socket = {
     speaking?: AbortController;
     // A despedida do agente: a fala acabou e, sem a pessoa falar de novo na espera, o servidor desliga.
     hangingUp?: ReturnType<typeof setTimeout>;
+    // O `talk.start` da fala que está chegando.
+    talk?: Record<string, unknown>;
   };
 };
 
@@ -80,6 +95,12 @@ export function startFakeServer(port: number) {
   let hangupNext = false;
   const callLog: Record<string, unknown>[] = [];
   const finds: { state: string; by?: string }[] = [];
+  // A captura: as falas que chegaram (com o `app` e se vieram guardadas), os pedidos e os pedaços do gravador.
+  const talks: Record<string, unknown>[] = [];
+  const recs: Record<string, unknown>[] = [];
+  const segments: { rec: string; seq: number; bytes: number }[] = [];
+  let offlineUntil = 0;
+  let recRefusal: string | null = null;
   // Os `decide` que o Charm mandou (a resposta a um pedido), do mais antigo ao mais novo.
   const decides: Record<string, unknown>[] = [];
   // O motivo com que a próxima anotação (`note`) é recusada, ou nada.
@@ -176,6 +197,7 @@ export function startFakeServer(port: number) {
       const body = async () => (await req.json().catch(() => ({}))) as Record<string, string>;
       switch (`${req.method} ${url.pathname}`) {
         case "GET /api/gadgets/connect":
+          if (Date.now() < offlineUntil) return new Response(null, { status: 503 });
           return srv.upgrade(req, { data: { talkBytes: 0 } }) ? undefined : new Response(null, { status: 400 });
         case "POST /api/gadgets/pair": {
           const b = await body();
@@ -342,6 +364,22 @@ export function startFakeServer(port: number) {
           tz = ((await req.json().catch(() => ({}))) as { tz?: typeof tz }).tz ?? null;
           return Response.json({ ok: true });
         }
+        case "POST /_fake/offline": {
+          offlineUntil = Date.now() + Number((await body()).ms ?? 20000);
+          for (const ws of sockets) ws.close();
+          return Response.json({ ok: true });
+        }
+        case "POST /_fake/rec-refuse": {
+          recRefusal = (await body()).why ?? "Recusada";
+          // Uma gravação aberta é recusada já (o que o servidor de verdade faz no próximo pedaço).
+          const open = recs.findLast((r) => r.type === "rec.start");
+          const ended = open && recs.some((r) => r.type === "rec.stop" && r.id === open.id);
+          if (open && !ended) {
+            for (const ws of sockets) send(ws, { type: "rec.state", id: open.id, state: "refused", why: recRefusal });
+            recRefusal = null;
+          }
+          return Response.json({ ok: true });
+        }
         case "GET /_fake/state":
           return Response.json({
             pairs: pairs.size,
@@ -353,6 +391,9 @@ export function startFakeServer(port: number) {
             decides,
             answers,
             reminders: [...reminders.values()],
+            talks,
+            recs,
+            segments,
           });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
@@ -385,8 +426,13 @@ export function startFakeServer(port: number) {
             agents: FAKE_AGENTS,
             listen: ["opus"],
             // Como o servidor de verdade: as anotações dos apps do Charm (`note`) e os lembretes, e o fuso da pessoa.
-            features: [...(tz ? ["note", "reminder"] : ["note"]), ...(calls ? ["call"] : [])],
+            features: [
+              ...(tz ? ["note", "reminder"] : ["note"]),
+              ...(calls ? ["call"] : []),
+              ...["shortcuts", "queue", "rec"].filter((x) => features.includes(x)),
+            ],
             ...(tz ? { tz } : {}),
+            ...(features.includes("shortcuts") ? { shortcuts: FAKE_SHORTCUTS } : {}),
           });
           if (tz && features.includes("reminder")) remindersTo(ws);
         } else if (f.type === "select") ws.data.agentId = f.agentId;
@@ -410,6 +456,7 @@ export function startFakeServer(port: number) {
           if (f.type === "call.end") ws.data.call = undefined;
         } else if (f.type === "talk.start") {
           ws.data.talkBytes = 0;
+          ws.data.talk = f;
           // A pessoa voltou a falar na espera da despedida: a ligação continua.
           if (ws.data.hangingUp) {
             clearTimeout(ws.data.hangingUp);
@@ -417,10 +464,41 @@ export function startFakeServer(port: number) {
             callLog.push({ type: "hangup-canceled" });
           }
           if ((f as unknown as { call?: boolean }).call) callLog.push(f);
+        } else if (f.type === "talk.end" && ws.data.talk?.rec) {
+          // Um pedaço do gravador: guardado (uma vez) e reconhecido; nada vira mensagem.
+          const t = ws.data.talk as { rec: string; seq: number };
+          if (!segments.some((x) => x.rec === t.rec && x.seq === t.seq))
+            segments.push({ rec: t.rec, seq: t.seq, bytes: ws.data.talkBytes });
+          send(ws, { type: "sent", rec: t.rec, seq: t.seq });
+          ws.data.talk = undefined;
+        } else if (f.type === "talk.end" && ws.data.talk?.queued && ws.data.agentId) {
+          // Uma fala guardada sem internet: entra uma vez, e a resposta vem só em texto (como o servidor de verdade).
+          const t = ws.data.talk as { id: string };
+          const fresh = !talks.some((x) => x.queued && x.id === t.id);
+          talks.push({ ...ws.data.talk, agentId: ws.data.agentId, bytes: ws.data.talkBytes });
+          send(ws, { type: "sent", agentId: ws.data.agentId, id: t.id });
+          ws.data.talk = undefined;
+          if (fresh) {
+            send(ws, { type: "reply", agentId: ws.data.agentId, kind: "reply", text: "Anotei o que você disse sem internet.", audio: 0, rate: 16000 });
+            send(ws, { type: "reply.end", agentId: ws.data.agentId });
+          }
+        } else if (f.type.startsWith("rec.")) {
+          recs.push(f);
+          if (f.type === "rec.start" && recRefusal) {
+            send(ws, { type: "rec.state", id: f.id, state: "refused", why: recRefusal });
+            recRefusal = null;
+          } else if (f.type === "rec.stop") {
+            send(ws, { type: "rec.state", id: f.id, state: "ended" });
+            setTimeout(() => send(ws, { type: "rec.done", id: f.id, ...FAKE_MINUTES }), 1500);
+          } else {
+            send(ws, { type: "rec.state", id: f.id, state: f.type === "rec.pause" ? "paused" : "live" });
+          }
         } else if (f.type === "talk.end" && ws.data.call) {
           send(ws, { type: "sent", agentId: ws.data.call });
           void callReply(ws, ws.data.call, ws.data.talkBytes);
         } else if (f.type === "talk.end" && ws.data.agentId) {
+          talks.push({ ...ws.data.talk, agentId: ws.data.agentId, bytes: ws.data.talkBytes });
+          ws.data.talk = undefined;
           send(ws, { type: "sent", agentId: ws.data.agentId });
           void reply(ws, ws.data.agentId);
         } else if (f.type === "decide") {

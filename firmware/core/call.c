@@ -32,6 +32,7 @@ static volatile bool turn_open;
 static os_lock_t done;
 static os_queue_t events;
 static echo_t *echo;
+static void (*volatile sink)(const int16_t *frame, int n);  // o gravador: cada quadro vai para ele, sem turnos
 
 // O que a tarefa usa, na PSRAM (só a CPU lê e escreve).
 BIG_STATIC static int16_t mic20[VAD_FRAME], ref20[VAD_FRAME];
@@ -129,6 +130,11 @@ static void frame_in(int16_t *f) {
   vad.strict = mic_mode == CALL_MIC_BARGE || strict_left > 0;
   if (strict_left > 0) strict_left--;
   vad_event_t ev = vad_step(&vad, f);
+  if (sink) {  // gravando: o VAD só mede o ruído (para o ganho); tudo o que o microfone ouve vai ao gravador
+    agc_frame(f, vad.floor_db);
+    sink(f, VAD_FRAME);
+    return;
+  }
   if (!turn_open) {
     memcpy(preroll[preroll_at], f, sizeof preroll[0]);
     preroll_at = (preroll_at + 1) % PREROLL_FRAMES;
@@ -320,6 +326,11 @@ bool call_audio_open(bool with_echo, char *why, size_t why_size) {
 }
 
 bool call_audio_echo(void) { return echo != NULL; }
+
+void call_audio_set_sink(void (*fn)(const int16_t *frame, int n)) {
+  sink = fn;
+  gain = 1, voice_rms = 0;
+}
 
 void call_audio_mic(call_mic_t mic) {
   if (mic == CALL_MIC_BARGE && !echo) mic = CALL_MIC_OFF;  // sem o eco, o microfone não fica aberto com o som

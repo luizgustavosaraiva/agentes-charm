@@ -33,8 +33,11 @@ static int agent_count, selected;
 static bool online;
 static bool server_opus;  // o servidor lê a fala em Opus ("listen" no ready)
 static volatile bool in_call;  // numa ligação: cada fala vai marcada com "call"
-BIG_STATIC static char server_features[96];  // o que o servidor sabe além do básico ("features" no ready), separado por espaços
+BIG_STATIC static char server_features[160];  // o que o servidor sabe além do básico ("features" no ready), separado por espaços
 BIG_STATIC static char server_zone[48], server_posix[48];  // o fuso do `ready` (`tz`); vazio: não veio
+static os_queue_t captures;  // o que responde à caixa de saída (link_capture_wait)
+BIG_STATIC static link_shortcut_t shortcuts[LINK_MAX_SHORTCUTS];
+static int shortcut_count = -1;  // -1: o servidor não sabe atalhos
 static os_lock_t send_lock;  // binário de um envio por vez (fala gravada, print da tela)
 static int64_t waiting_since;  // µs; 0: online ou parado
 static char last_error[64];
@@ -362,6 +365,40 @@ static void reply_reset(void) {
 
 static void screen_request(void);
 
+// Os atalhos do `ready` (só com "shortcuts" nas features do servidor; sem ela, -1: ele não os conhece).
+static void take_shortcuts(const cJSON *o) {
+  os_take(lock, OS_FOREVER);
+  shortcut_count = -1;
+  const cJSON *list = cJSON_GetObjectItemCaseSensitive(o, "shortcuts");
+  if (link_server_has("shortcuts") && cJSON_IsArray(list)) {
+    shortcut_count = 0;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, list) {
+      if (shortcut_count == LINK_MAX_SHORTCUTS) break;
+      link_shortcut_t *sc = &shortcuts[shortcut_count];
+      memset(sc, 0, sizeof *sc);
+      const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "id"));
+      const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "name"));
+      if (!id || !id[0] || !name || strlen(id) >= sizeof sc->id) continue;
+      strlcpy(sc->id, id, sizeof sc->id);
+      copy_utf8(sc->name, sizeof sc->name, name);
+      copy(it, "icon", sc->icon, sizeof sc->icon);
+      copy(it, "color", sc->color, sizeof sc->color);
+      shortcut_count++;
+    }
+  }
+  os_give(lock);
+}
+
+// O texto do campo `key`, ou "" sem ele.
+static const char *str_of(const cJSON *o, const char *key) {
+  const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, key));
+  return v ? v : "";
+}
+
+// Uma resposta à caixa de saída: vai à fila dela, não à da tela.
+static void post_capture(const link_capture_t *c) { os_queue_send(captures, c, 100); }
+
 static void on_text(const char *s) {
   cJSON *o = cJSON_Parse(s);
   if (!o) return;
@@ -380,6 +417,7 @@ static void on_text(const char *s) {
       strcat(server_features, f->valuestring);
     }
     if (server_features[0]) LOGI(TAG, "o servidor sabe:%s", server_features);
+    take_shortcuts(o);
     take_tz(o);
     online = true;
     waiting_since = 0;
@@ -390,7 +428,16 @@ static void on_text(const char *s) {
     take_agents(cJSON_GetObjectItemCaseSensitive(o, "agents"), false);
     post(LINK_AGENTS, NULL);
   } else if (strcmp(type, "sent") == 0) {
-    post_from(LINK_SENT, o, NULL);
+    // Com `id` (uma fala guardada) ou `rec` e `seq` (um pedaço do gravador): o servidor guardou, a caixa apaga.
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "id"));
+    const char *rec = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "rec"));
+    if (id || rec) {
+      link_capture_t c = {.type = LINK_CAP_SENT};
+      strlcpy(c.id, rec ? rec : id, sizeof c.id);
+      c.seq = rec ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "seq")) : 0;
+      post_capture(&c);
+    }
+    if (!rec && !id) post_from(LINK_SENT, o, NULL);
   } else if (strcmp(type, "heard") == 0) {
     post_from(LINK_HEARD, o, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text")));
   } else if (strcmp(type, "agent") == 0) {
@@ -529,10 +576,31 @@ static void on_text(const char *s) {
     e.live = by && strcmp(by, "agent") == 0;
     in_call = false;
     if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
+  } else if (strcmp(type, "rec.state") == 0) {
+    link_capture_t c = {.type = LINK_CAP_REC_STATE};
+    copy(o, "id", c.id, sizeof c.id);
+    copy(o, "state", c.state, sizeof c.state);
+    copy_utf8(c.text, sizeof c.text, str_of(o, "why"));
+    post_capture(&c);
+  } else if (strcmp(type, "rec.done") == 0) {
+    // A ata de uma gravação ficou pronta: o título na tela, o resumo para ler.
+    link_event_t e = {.type = LINK_REC_DONE};
+    copy(o, "id", e.id, sizeof e.id);
+    copy_utf8(e.text, sizeof e.text, str_of(o, "title"));
+    const char *summary = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "summary"));
+    e.reply.text = strdup(summary ? summary : "");
+    if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "error") == 0) {
     const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "code"));
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "id"));
     if (code && strcmp(code, "unauthorized") == 0) post(LINK_UNAUTHORIZED, NULL);
-    else post(LINK_ERROR, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "message")));
+    else if (code && strcmp(code, "voice_refused") == 0 && id) {  // uma fala guardada que o servidor não aceitou
+      link_capture_t c = {.type = LINK_CAP_REFUSED};
+      strlcpy(c.id, id, sizeof c.id);
+      c.retry = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "retry"));
+      copy_utf8(c.text, sizeof c.text, str_of(o, "message"));
+      post_capture(&c);
+    } else post(LINK_ERROR, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "message")));
   }
   cJSON_Delete(o);
 }
@@ -560,6 +628,9 @@ static void on_event(const ws_event_t *d) {
       cJSON_AddItemToArray(features, cJSON_CreateString("steps"));  // respostas rápidas: várias perguntas em sequência
       cJSON_AddItemToArray(features, cJSON_CreateString("reminder"));  // lembretes que os agentes marcam
       cJSON_AddItemToArray(features, cJSON_CreateString("call"));  // ligação: turnos falados sem segurar botão
+      cJSON_AddItemToArray(features, cJSON_CreateString("shortcuts"));  // atalhos de anotar no menu
+      cJSON_AddItemToArray(features, cJSON_CreateString("queue"));  // a fala dita sem internet vai depois
+      cJSON_AddItemToArray(features, cJSON_CreateString("rec"));  // o gravador de conversas
       send_json(o);
       break;
     }
@@ -616,6 +687,7 @@ void link_start(void) {
     lock = os_mutex_new();
     send_lock = os_mutex_new();
     events = os_queue_new(16, sizeof(link_event_t));
+    captures = os_queue_new(8, sizeof(link_capture_t));
     text_buf = os_big_alloc(TEXT_MAX + 1);
   }
   char base[160], uri[200];
@@ -753,7 +825,14 @@ static struct {
   size_t frames;
   bool ok;
   os_lock_t done;
+  bool (*sink)(const uint8_t *packet, size_t len, void *ctx);  // para onde vai cada pacote
+  void *ctx;
 } talk_job;
+
+static bool sink_ws(const uint8_t *packet, size_t len, void *ctx) {
+  (void)ctx;
+  return ws_send_bin(packet, len, 5000) >= 0;
+}
 
 static bool talk_encoder_ready(void) {
   if (talk_enc) return opus_encoder_ctl(talk_enc, OPUS_RESET_STATE) == OPUS_OK;
@@ -780,7 +859,7 @@ static void talk_opus_task(void *arg) {
     memset(frame, 0, sizeof frame);
     memcpy(frame, talk_job.pcm + at, n * 2);
     int len = opus_encode(talk_enc, frame, TALK_FRAME, packet, sizeof packet);
-    if (len <= 0 || ws_send_bin(packet, (size_t)len, 5000) < 0)
+    if (len <= 0 || !talk_job.sink(packet, (size_t)len, talk_job.ctx))
       talk_job.ok = false;
     else
       sent += (size_t)len;
@@ -791,8 +870,10 @@ static void talk_opus_task(void *arg) {
   os_task_exit();
 }
 
-static bool talk_opus(const int16_t *pcm, size_t frames) {
+static bool talk_opus(const int16_t *pcm, size_t frames, bool (*sink)(const uint8_t *, size_t, void *), void *ctx) {
   if (!talk_job.done) talk_job.done = os_signal_new();
+  talk_job.sink = sink;
+  talk_job.ctx = ctx;
   talk_job.pcm = pcm;
   talk_job.frames = frames;
   talk_job.ok = false;
@@ -819,7 +900,7 @@ bool link_talk(const int16_t *pcm, size_t frames, const char *app) {
   if (opus_up) cJSON_AddStringToObject(o, "format", "opus");
   send_json(o);
   if (opus_up) {
-    bool ok = talk_opus(pcm, frames);
+    bool ok = talk_opus(pcm, frames, sink_ws, NULL);
     o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "type", ok ? "talk.end" : "talk.cancel");
     send_json(o);
@@ -843,6 +924,89 @@ bool link_talk(const int16_t *pcm, size_t frames, const char *app) {
   send_json(o);
   os_give(send_lock);
   return true;
+}
+
+bool link_encode(const int16_t *pcm, size_t frames, bool (*sink)(const uint8_t *, size_t, void *), void *ctx) {
+  os_take(send_lock, OS_FOREVER);  // o codificador é o mesmo da fala enviada
+  bool ok = talk_encoder_ready() && talk_opus(pcm, frames, sink, ctx);
+  os_give(send_lock);
+  return ok;
+}
+
+// ---- O que a caixa de saída manda ----
+
+static bool relay_open, relay_ok;
+static char relay_restore[40];  // o agente escolhido antes de uma fala guardada para outro
+
+bool link_relay_begin(const char *fields, const char *agent) {
+  if (!online || !server_opus || relay_open) return false;
+  cJSON *o = cJSON_Parse(fields ? fields : "{}");
+  if (!cJSON_IsObject(o)) {
+    cJSON_Delete(o);
+    return false;
+  }
+  os_take(send_lock, OS_FOREVER);
+  relay_restore[0] = 0;
+  os_take(lock, OS_FOREVER);
+  const char *now = selected >= 0 && selected < agent_count ? agents[selected].id : "";
+  if (agent && agent[0] && strcmp(agent, now) != 0) strlcpy(relay_restore, now, sizeof relay_restore);
+  os_give(lock);
+  if (relay_restore[0]) {  // a fala vai para quem a pessoa escolheu quando falou
+    cJSON *sel = cJSON_CreateObject();
+    cJSON_AddStringToObject(sel, "type", "select");
+    cJSON_AddStringToObject(sel, "agentId", agent);
+    send_json(sel);
+  }
+  cJSON_DeleteItemFromObjectCaseSensitive(o, "type");
+  cJSON_DeleteItemFromObjectCaseSensitive(o, "format");
+  cJSON_AddStringToObject(o, "type", "talk.start");
+  cJSON_AddStringToObject(o, "format", "opus");
+  relay_open = relay_ok = send_json(o);
+  if (!relay_ok) os_give(send_lock);
+  return relay_ok;
+}
+
+bool link_relay_packet(const uint8_t *data, size_t len) {
+  if (!relay_open || !relay_ok) return false;
+  if (!online || ws_send_bin(data, len, 5000) < 0) relay_ok = false;
+  return relay_ok;
+}
+
+bool link_relay_end(bool send) {
+  if (!relay_open) return false;
+  bool ok = send && relay_ok && online;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", ok ? "talk.end" : "talk.cancel");
+  if (!send_json(o)) ok = false;
+  if (relay_restore[0]) {
+    cJSON *sel = cJSON_CreateObject();
+    cJSON_AddStringToObject(sel, "type", "select");
+    cJSON_AddStringToObject(sel, "agentId", relay_restore);
+    send_json(sel);
+  }
+  relay_open = false;
+  os_give(send_lock);
+  return ok;
+}
+
+bool link_send_frame(const char *json) {
+  if (!online) return false;
+  cJSON *o = cJSON_Parse(json);
+  if (!cJSON_IsObject(o)) {
+    cJSON_Delete(o);
+    return false;
+  }
+  return send_json(o);
+}
+
+bool link_capture_wait(link_capture_t *out) { return captures && os_queue_recv(captures, out, 0); }
+
+int link_shortcuts(link_shortcut_t *out, int max) {
+  os_take(lock, OS_FOREVER);
+  int n = shortcut_count < max ? shortcut_count : max;
+  if (n > 0) memcpy(out, shortcuts, (size_t)n * sizeof *out);
+  os_give(lock);
+  return n;
 }
 
 // ---- A ligação ----

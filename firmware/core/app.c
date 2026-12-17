@@ -49,6 +49,8 @@
 #include "ui_apps.h"
 #include "ui_call.h"
 #include "call.h"
+#include "capture.h"
+#include "rec.h"
 #include "wifi.h"
 
 static const char *TAG = "gadget";
@@ -623,9 +625,15 @@ static const char *talk_blocker(void) {
 // onde veio a fala (link_talk), NULL na conversa comum. true quando foi só um toque curto no BOOT, com a ligação à
 // mão: quem chama decide (um segundo toque liga) e diz na tela o que fazer.
 static bool talk_by(bool by_touch, const char *app) {
+  // Sem conexão, a fala pode ficar guardada para ir quando ela voltar (com um servidor que as recebe).
+  char keep_why[96];
+  bool keep = false;
   if (talk_blocker()) {
-    show_note(talk_blocker(), true, 2500);
-    return false;
+    keep = server_paired() && capture_can_keep(keep_why, sizeof keep_why);
+    if (!keep) {
+      show_note(talk_blocker(), true, 2500);
+      return false;
+    }
   }
   audio_stop();
   talking_now = true;
@@ -692,6 +700,23 @@ static bool talk_by(bool by_touch, const char *app) {
   }
   listen_level = 0;
   audio_normalize(voice, n);
+  if (keep) {
+    set_mood(MOOD_SENDING);
+    bool kept = capture_keep_talk(voice, n, app, agent_count ? agents[current].id : NULL);
+    LOGI(TAG, "sem conexão: fala de %.1f s %s", n / (float)AUDIO_RATE, kept ? "guardada" : "não coube");
+    if (kept) {
+      char line[96];
+      int w = capture_waiting();
+      if (w == 1) snprintf(line, sizeof line, "Guardada · vai com internet");
+      else snprintf(line, sizeof line, "%d falas guardadas", w);
+      show_note(line, false, 3500);
+      cue(SND_SEND);
+    } else {
+      show_note("Não deu para guardar a fala · a memória pode estar cheia", true, 3500);
+      cue(SND_ERROR);
+    }
+    return false;
+  }
   set_mood(MOOD_SENDING);
   LOGI(TAG, "enviando %.1f s para %s", n / (float)AUDIO_RATE, agents[current].name);
   turn = (typeof(turn)){.released = released};
@@ -1622,6 +1647,7 @@ static void handle_link(link_event_t *e) {
       }
       if (finding) link_find_status("ringing", NULL);  // a conexão caiu e voltou no meio da procura
       tz_online();
+      capture_online();  // os atalhos novos; o que estava guardado começa a ir (capture_tick)
       reminders_report();  // o que a pessoa escolheu (ou o que não tocou) sem conexão
       // O servidor manda de novo o que ainda espera; o que foi decidido no app enquanto estava fora some daqui.
       while (decision_count) decision_remove(0);
@@ -1762,6 +1788,14 @@ static void handle_link(link_event_t *e) {
     case LINK_CALL_READY:
     case LINK_CALL_END:
       break;  // fora da tela da ligação: de uma ligação que já acabou aqui
+    case LINK_REC_DONE: {
+      char line[200];
+      snprintf(line, sizeof line, "Ata na DM: %s", e->text[0] ? e->text : "a gravação");
+      LOGI(TAG, "%s", line);
+      cue(SND_SEND);
+      show_note(line, false, 6000);
+      break;
+    }
     case LINK_UPDATE:
       LOGI(TAG, "o app pediu a atualização para %s", e->text);
       update_flow(true);
@@ -2631,6 +2665,7 @@ static bool clocks_tick(void) {
   if (busy || finding || now_ms() - checked < 500) return false;
   checked = now_ms();
   busy = true;
+  if (!talking_now && !call_on) capture_tick();  // nas outras telas a caixa também anda
   bool rang = false;
   if (countdown_fired(now_ms())) {
     before_ringing();
@@ -3085,6 +3120,177 @@ static void about_screen(void) {
 }
 
 // O que cada ícone mostra do aparelho agora.
+// ---- Atalhos de anotar e o gravador (ADR 0308 do agentes.chat) ----
+
+// O que dizer num atalho conhecido; um atalho novo do servidor fica com o geral.
+static const char *shortcut_example(const char *id) {
+  if (!strcmp(id, "gastos")) return "“Almoço, 32 reais no débito”";
+  if (!strcmp(id, "lista")) return "“Acabou o café e o leite”";
+  if (!strcmp(id, "treino")) return "“Supino, 3 séries de 10 com 40 kg”";
+  if (!strcmp(id, "nota")) return "“Ligar para o contador amanhã cedo”";
+  return "“O que você quer anotar”";
+}
+
+// Um atalho de anotar: segurar e falar manda a fala ao agente dele, que guarda onde deve (a planilha de gastos, a
+// lista, o treino, as notas). Sem internet ela fica guardada. true: foi falar (a resposta chega na tela principal).
+static bool shortcut_app(int index) {
+  link_shortcut_t list[ICON_SHORTCUTS];
+  if (index >= capture_shortcuts(list, ICON_SHORTCUTS)) return false;
+  const link_shortcut_t *sc = &list[index];
+  const char *hint = board()->pwr ? "PWR volta" : "Deslize p/ baixo volta";
+  for (;;) {
+    char line[160] = "";
+    bool blocked = false;
+    int waiting = capture_waiting();
+    if (talk_blocker()) {
+      char why[96];
+      if (server_paired() && capture_can_keep(why, sizeof why))
+        snprintf(line, sizeof line, "Sem internet: a fala fica guardada e vai quando ela voltar");
+      else
+        snprintf(line, sizeof line, "%s%s%s", talk_blocker(), server_paired() ? " · " : "", server_paired() ? why : "");
+      blocked = !line[0] || strncmp(line, "Sem internet:", 13) != 0;
+    } else if (capture_holding()) {
+      snprintf(line, sizeof line, "%s", capture_holding());  // não dá para falar? dá: só as guardadas esperam
+    } else if (waiting) {
+      snprintf(line, sizeof line, waiting == 1 ? "1 fala guardada indo agora" : "%d falas guardadas indo agora",
+               waiting);
+    }
+    ui_draw_shortcut(fb, (icon_t)(ICON_SHORTCUT_1 + index), sc->name, shortcut_example(sc->id), line, blocked, hint);
+    present(fb);
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, 1000)) {
+      if (screen_idle()) return false;
+      continue;
+    }
+    if (app_back(&e, g)) return false;
+    if (pressed_button(&e, g, BTN_BOOT) || g == TOUCH_HOLD) {
+      if (blocked) continue;  // o motivo já está na tela
+      talk_by(g == TOUCH_HOLD, sc->id);
+      return true;
+    }
+  }
+}
+
+// O tempo gravado: "4:05" ou "1:04:05".
+static void rec_elapsed(int64_t ms, char *out, size_t size) {
+  int s = (int)(ms / 1000);
+  if (s >= 3600) snprintf(out, size, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+  else snprintf(out, size, "%d:%02d", s / 60, s % 60);
+}
+
+// O gravador de conversas: grava até Terminar, em pedaços que vão ao servidor (ou esperam a internet na caixa), e a
+// ata chega na DM do agente. Nada do que é dito vira mensagem ou resposta. Enquanto grava, voltar não sai (a gravação
+// é desta tela): a linha de baixo diz para terminar antes.
+static void rec_app(void) {
+  int focus = board()->plus ? 0 : -1;
+  char err[160] = "";
+  bool screen_was = screen_on;
+  for (;;) {
+    rec_status_t st;
+    rec_status(&st);
+    bool going = st.state == REC_LIVE || st.state == REC_PAUSED;
+    char elapsed[16], status[200], info1[96] = "", info2[96] = "";
+    rec_elapsed(st.ms, elapsed, sizeof elapsed);
+    const char *labels[2];
+    int nlabels = 0;
+    bool warn = false;
+    const char *hint = board()->pwr ? "PWR volta" : "Deslize p/ baixo volta";
+    switch (st.state) {
+      case REC_IDLE:
+        snprintf(status, sizeof status, "%s", err[0] ? err : "Grava a conversa e faz a ata na sua DM");
+        warn = err[0] != 0;
+        snprintf(info1, sizeof info1, "Nada do que for dito vira mensagem");
+        snprintf(info2, sizeof info2, "Sem internet, cabem %d min aqui", rec_minutes_left());
+        labels[nlabels++] = "Gravar";
+        break;
+      case REC_LIVE:
+      case REC_PAUSED:
+        if (st.warn && st.why[0]) snprintf(status, sizeof status, "%s", st.why), warn = true;
+        else if (st.state == REC_PAUSED) snprintf(status, sizeof status, "Pausado · nada está sendo gravado");
+        else if (link_online()) snprintf(status, sizeof status, "Gravando");
+        else snprintf(status, sizeof status, "Sem internet · gravando aqui");
+        if (st.waiting) snprintf(info1, sizeof info1, st.waiting == 1 ? "1 pedaço esperando para ir" : "%d pedaços esperando para ir", st.waiting);
+        else if (st.segments) snprintf(info1, sizeof info1, st.segments == 1 ? "1 pedaço já no servidor" : "%d pedaços já no servidor", st.segments);
+        else snprintf(info1, sizeof info1, "O 1º pedaço vai aos 30 s");
+        if (!link_online()) snprintf(info2, sizeof info2, "Ainda cabem %d min sem internet", rec_minutes_left());
+        labels[nlabels++] = st.state == REC_PAUSED ? "Continuar" : "Pausar";
+        labels[nlabels++] = "Terminar";
+        hint = "Termine para sair";
+        break;
+      case REC_ENDED:
+        snprintf(status, sizeof status, "%s", st.why[0] ? st.why : "Gravação terminada");
+        warn = st.warn;
+        if (st.waiting) {
+          snprintf(info1, sizeof info1, st.waiting == 1 ? "Falta enviar 1 pedaço" : "Faltam enviar %d pedaços", st.waiting);
+          snprintf(info2, sizeof info2, "Vão com a internet; a ata vem depois");
+        } else {
+          snprintf(info1, sizeof info1, "A ata chega na sua DM em alguns minutos");
+        }
+        labels[nlabels++] = "Ok";
+        break;
+    }
+    if (focus >= nlabels) focus = 0;
+    const char *info[2] = {info1, info2};
+    app_buttons_t bs;
+    if (screen_on) {
+      ui_draw_recorder(fb, elapsed, status, st.state == REC_LIVE, warn, info, info2[0] ? 2 : info1[0] ? 1 : 0,
+                       labels, nlabels, focus, hint, &bs);
+      present(fb);
+    }
+    button_event_t e;
+    touch_gesture_t g;
+    if (!input_wait(&e, &g, going ? 500 : 1000)) {
+      if (!screen_idle()) continue;
+      if (!going) break;
+      if (screen_on) set_screen(false);  // gravando com a tela apagada: a bateria dura mais
+      continue;
+    }
+    if (!screen_on) {  // o toque ou o botão só acende a tela
+      set_screen(true);
+      continue;
+    }
+    if (app_back(&e, g)) {
+      if (!going) break;
+      continue;  // a dica já diz: termine para sair
+    }
+    int hit = tapped(g, &bs);
+    if (hit < 0 && pressed_button(&e, g, BTN_PLUS) && nlabels) focus = (focus + 1) % nlabels;
+    if (hit < 0 && pressed_button(&e, g, BTN_BOOT)) hit = focus >= 0 ? focus : 0;
+    if (hit < 0 || hit >= nlabels) continue;
+    const char *what = labels[hit];
+    if (!strcmp(what, "Gravar")) {
+      err[0] = 0;
+      if (rec_start(agent_count ? agents[current].id : NULL, err, sizeof err)) cue(SND_RECORD);
+      else cue(SND_ERROR);
+    } else if (!strcmp(what, "Pausar") || !strcmp(what, "Continuar")) {
+      rec_pause(!strcmp(what, "Pausar"));
+    } else if (!strcmp(what, "Terminar")) {
+      rec_stop(NULL);
+      cue(SND_SEND);
+    } else {
+      break;  // Ok
+    }
+  }
+  rec_clear();  // terminada e vista: a próxima vez começa do zero
+  if (!screen_on && screen_was) set_screen(true);
+}
+
+// A ordem do menu: os atalhos de anotar e o gravador primeiro, depois o resto como sempre.
+static void launcher_order(void) {
+  icon_t ids[ICON_COUNT];
+  int n = 0;
+  link_shortcut_t list[ICON_SHORTCUTS];
+  int k = capture_shortcuts(list, ICON_SHORTCUTS);
+  for (int i = 0; i < k; i++) {
+    icon_set_shortcut(i, list[i].icon, list[i].color, list[i].name);
+    ids[n++] = (icon_t)(ICON_SHORTCUT_1 + i);
+  }
+  if (capture_recorder()) ids[n++] = ICON_REC;
+  for (int i = 0; i < ICON_SHORTCUT_1; i++) ids[n++] = (icon_t)i;
+  launcher_set_order(ids, n);
+}
+
 static void launcher_states(icon_state_t *st) {
   for (int i = 0; i < ICON_COUNT; i++) st[i] = (icon_state_t){.level = 100};
   wifi_status_t w = wifi_status();
@@ -3120,7 +3326,9 @@ static bool launcher_open(icon_t id) {
     case ICON_REMINDERS: reminders_app(); break;
     case ICON_SETTINGS: open_settings(); break;
     case ICON_ABOUT: about_screen(); break;
+    case ICON_REC: rec_app(); break;
     default:
+      if (id >= ICON_SHORTCUT_1 && id < ICON_SHORTCUT_1 + ICON_SHORTCUTS) talked = shortcut_app(id - ICON_SHORTCUT_1);
       break;
   }
   touch_set_hold_ms(700);
@@ -3147,11 +3355,19 @@ static void launcher_settle(int page, int from, int to, int focus, const icon_st
 // encosta, e as telas entram deslizando: o menu sobe de baixo, um app entra pela direita e volta pela esquerda.
 static void launcher(void) {
   launcher_plan_t plan;
+  launcher_order();
   launcher_plan(&plan);
   touch_set_hold_ms(700);
   touch_track(true);
   int page = 0, focus = board()->plus ? 0 : -1;
   const char *hint = board()->plus ? "PLUS próximo · BOOT abre · PWR volta" : "Toque abre · deslize p/ baixo volta";
+  char waiting_hint[64];
+  if (capture_waiting()) {  // o que está guardado aparece no alto, no lugar da dica
+    snprintf(waiting_hint, sizeof waiting_hint, capture_waiting() == 1 ? "1 fala esperando a internet"
+                                                                       : "%d falas esperando a internet",
+             capture_waiting());
+    hint = waiting_hint;
+  }
   LOGI(TAG, "menu de ícones aberto: %d×%d por página, %d páginas", plan.cols, plan.rows, plan.pages);
   const int step = screen()->frame.w;  // uma página, em pixels
   int band_y0, band_y1;
@@ -3232,7 +3448,7 @@ static void launcher(void) {
       touch_where(&x, &y);
       open = launcher_hit(page, x, y);
     } else if (pressed && e.button == BTN_PLUS) {
-      focus = (focus + 1) % ICON_COUNT;
+      focus = (focus + 1) % launcher_count();
       int to = focus / plan.per_page;
       if (to != page) motion_next_band(MOTION_FROM_RIGHT, band_y0, band_y1);
       page = to;
@@ -3246,7 +3462,7 @@ static void launcher(void) {
     if (open >= 0) {
       touch_track(false);  // os apps recebem só os gestos de sempre
       motion_next(MOTION_FROM_RIGHT);
-      bool talked = launcher_open((icon_t)open);
+      bool talked = launcher_open(launcher_icon(open));
       motion_cancel();  // um app que não desenhou com present() não deixa a transição para outra tela
       touch_track(true);
       if (talked) break;  // foi falar: a resposta chega na tela principal
@@ -3850,6 +4066,7 @@ void app_run(void) {
   power_init();
   tz_boot();  // o último fuso que o servidor mandou, ou o de Brasília
   reminders_init();
+  capture_init();  // a caixa de saída e os atalhos guardados
   has_touch = touch_init();
   pm_init();
   link_set_speak(settings.speak);
@@ -3899,6 +4116,12 @@ void app_run(void) {
     motion_policy();
     power_tick();
     find_tick();
+    if (!talking_now && !call_on) {  // o que ficou guardado vai, e a tela diz o que aconteceu com ele
+      capture_tick();
+      char said[160];
+      bool said_warn;
+      if (capture_note(said, sizeof said, &said_warn) && !reply_open) show_note(said, said_warn, 3500);
+    }
     reply_follow_tick();
     stats_tick();
     decisions_expire();

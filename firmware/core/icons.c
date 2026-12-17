@@ -161,7 +161,131 @@ static const char *const GLYPHS[ICON_COUNT][GRID] = {
                     "..########..",
                     "............",
                     "............"},
+    // O gravador: o ponto de gravar.
+    [ICON_REC] = {"............",
+                 "....####....",
+                 "..########..",
+                 "..########..",
+                 ".##########.",
+                 ".##########.",
+                 ".##########.",
+                 ".##########.",
+                 "..########..",
+                 "..########..",
+                 "....####....",
+                 "............"},
 };
+
+// Os desenhos dos atalhos, pelo nome que o servidor manda (`icon` de ready.shortcuts); um nome que não está aqui é
+// desenhado como o microfone.
+static const char *const SHORTCUT_NAMES[] = {"coin", "cart", "dumbbell", "pencil", "book", "pot", "star", "mic"};
+static const char *const SHORTCUT_GLYPHS[][GRID] = {
+    // coin
+    {"....####....",
+     "..##....##..",
+     ".#...##...#.",
+     ".#..#..#..#.",
+     "#...#......#",
+     "#....##....#",
+     "#......#...#",
+     "#...#..#...#",
+     ".#...##...#.",
+     ".#........#.",
+     "..##....##..",
+     "....####...."},
+    // cart
+    {"............",
+     "##..........",
+     ".#..........",
+     ".##########.",
+     "..#.#..#.##.",
+     "..#.#..#.#..",
+     "..########..",
+     "..#.........",
+     "..#########.",
+     "............",
+     "...##...##..",
+     "...##...##.."},
+    // dumbbell
+    {"............",
+     "............",
+     ".##......##.",
+     ".##......##.",
+     "###......###",
+     "############",
+     "############",
+     "###......###",
+     ".##......##.",
+     ".##......##.",
+     "............",
+     "............"},
+    // pencil
+    {".........##.",
+     "........####",
+     ".......#.###",
+     "......#.#.#.",
+     ".....#.#.#..",
+     "....#.#.#...",
+     "...#.#.#....",
+     "..#.#.#.....",
+     ".##..#......",
+     ".###.#......",
+     ".####.......",
+     "............"},
+    // book
+    {"............",
+     ".####..####.",
+     "#....##....#",
+     "#.##.##.##.#",
+     "#....##....#",
+     "#.##.##.##.#",
+     "#....##....#",
+     "#.##.##.##.#",
+     "#....##....#",
+     ".####..####.",
+     ".....##.....",
+     "............"},
+    // pot
+    {"............",
+     ".....##.....",
+     "...######...",
+     "............",
+     "############",
+     ".#........#.",
+     ".#........#.",
+     ".#........#.",
+     ".#........#.",
+     "..########..",
+     "............",
+     "............"},
+    // star
+    {".....##.....",
+     ".....##.....",
+     "....####....",
+     "....####....",
+     "############",
+     ".##########.",
+     "..########..",
+     "...######...",
+     "...######...",
+     "..###..###..",
+     "..##....##..",
+     ".#........#."},
+    // mic
+    {"....####....",
+     "...######...",
+     "...######...",
+     "...######...",
+     "...######...",
+     ".#.######.#.",
+     ".#..####..#.",
+     "..#......#..",
+     "...######...",
+     ".....##.....",
+     "....####....",
+     "............"},
+};
+#define SHORTCUT_KINDS ((int)(sizeof SHORTCUT_NAMES / sizeof SHORTCUT_NAMES[0]))
 
 // O "desligado", por cima do desenho: o Wi-Fi riscado, o alto-falante com um X no lugar das ondas.
 static const char *const OFF_WIFI[GRID] = {"#...........", ".#..........", "..#.........", "...#........",
@@ -171,15 +295,48 @@ static const char *const OFF_VOLUME[GRID] = {"............", "............", "..
                                              "......#...#.", ".......#.#..", "........#...", ".......#.#..",
                                              "......#...#.", "............", "............", "............"};
 
-static const char *const LABELS[ICON_COUNT] = {"Relógio", "Cronômetro", "Temporizador", "Calorias",
-                                               "Wi-Fi",   "Bateria",    "Volume",       "Atualizar",
-                                               "Encontrar", "Lembretes", "Ajustes",     "Sobre"};
+static const char *const LABELS[ICON_COUNT] = {
+    "Relógio",   "Cronômetro", "Temporizador", "Calorias", "Wi-Fi",  "Bateria", "Volume", "Atualizar",
+    "Encontrar", "Lembretes",  "Ajustes",      "Sobre",    "Atalho", "Atalho",  "Atalho", "Atalho",
+    "Atalho",    "Atalho",     "Gravador"};
 
 // A cor de cada ladrilho, entre as dos agentes do agentes.chat.
-static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green",
-                                               "violet", "teal", "amber", "rose",  "graphite", "sky"};
+static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green", "violet",
+                                               "teal",   "amber", "rose", "graphite", "sky", "teal", "teal",
+                                               "teal",   "teal",  "teal", "teal",     "rose"};
 
-const char *icon_label(icon_t id) { return id < ICON_COUNT ? LABELS[id] : ""; }
+// Os atalhos como o servidor os mandou.
+static struct {
+  int glyph;
+  char color[12];
+  char label[32];
+} shortcut[ICON_SHORTCUTS];
+
+static bool is_shortcut(icon_t id) { return id >= ICON_SHORTCUT_1 && id < ICON_SHORTCUT_1 + ICON_SHORTCUTS; }
+
+void icon_set_shortcut(int index, const char *glyph, const char *color, const char *label) {
+  if (index < 0 || index >= ICON_SHORTCUTS) return;
+  int g = SHORTCUT_KINDS - 1;  // o microfone
+  for (int i = 0; i < SHORTCUT_KINDS; i++)
+    if (glyph && strcmp(glyph, SHORTCUT_NAMES[i]) == 0) g = i;
+  shortcut[index].glyph = g;
+  strlcpy(shortcut[index].color, color && color[0] ? color : COLORS[ICON_SHORTCUT_1], sizeof shortcut[index].color);
+  strlcpy(shortcut[index].label, label && label[0] ? label : LABELS[ICON_SHORTCUT_1], sizeof shortcut[index].label);
+}
+
+const char *icon_label(icon_t id) {
+  if (is_shortcut(id) && shortcut[id - ICON_SHORTCUT_1].label[0]) return shortcut[id - ICON_SHORTCUT_1].label;
+  return id < ICON_COUNT ? LABELS[id] : "";
+}
+
+static const char *color_of(icon_t id) {
+  if (is_shortcut(id) && shortcut[id - ICON_SHORTCUT_1].color[0]) return shortcut[id - ICON_SHORTCUT_1].color;
+  return COLORS[id];
+}
+
+static const char *const *rows_of(icon_t id) {
+  return is_shortcut(id) ? SHORTCUT_GLYPHS[shortcut[id - ICON_SHORTCUT_1].glyph] : GLYPHS[id];
+}
 
 static const float BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
@@ -248,7 +405,7 @@ static void grid_pass(uint16_t *fb, icon_t id, const char *const *rows, int gx, 
     for (int c = 0; c < GRID; c++) {
       char ch = rows[r][c];
       if (ch == '.') continue;
-      bool now = rows != GLYPHS[id] || lit(id, ch, c, st);  // o desenho de OFF sempre acende
+      bool now = rows != rows_of(id) || lit(id, ch, c, st);  // o desenho de OFF sempre acende
       if (id == ICON_VOLUME && off(id, st) && (ch == '1' || ch == '2')) continue;  // sem som, sem ondas
       if (shadow && !now) continue;  // só o que acende faz sombra
       fill_rect(fb, gx + c * cell + shift, gy + r * cell + shift, cell, cell, shadow ? dim : now ? on : dim);
@@ -265,7 +422,7 @@ void icon_draw(uint16_t *fb, icon_t id, int x, int y, int size, const icon_state
   if (cell < 1) cell = 1;
   int dither = 2 * cell, n = (side + dither - 1) / dither;
   uint16_t tones[5];
-  tones_of(st && st->alert ? "amber" : COLORS[id], tones);
+  tones_of(st && st->alert ? "amber" : color_of(id), tones);
   int r = side * 28 / 100;
   for (int j = 0; j < side; j++) {
     int yy = py + j;
@@ -283,9 +440,10 @@ void icon_draw(uint16_t *fb, icon_t id, int x, int y, int size, const icon_state
   int shift = cell / 2 > 0 ? cell / 2 : 1;
   const char *const *over = !off(id, st) ? NULL : id == ICON_WIFI ? OFF_WIFI : OFF_VOLUME;
   // Primeiro a sombra (meia célula abaixo e à direita, no tom mais fundo), depois o desenho e o que vem por cima.
-  grid_pass(fb, id, GLYPHS[id], gx, gy, cell, shift, st, 0, tones[0], true);
+  const char *const *rows = rows_of(id);
+  grid_pass(fb, id, rows, gx, gy, cell, shift, st, 0, tones[0], true);
   if (over) grid_pass(fb, id, over, gx, gy, cell, shift, st, 0, tones[0], true);
-  grid_pass(fb, id, GLYPHS[id], gx, gy, cell, 0, st, rgb565(255, 255, 255), tones[1], false);
+  grid_pass(fb, id, rows, gx, gy, cell, 0, st, rgb565(255, 255, 255), tones[1], false);
   if (over) grid_pass(fb, id, over, gx, gy, cell, 0, st, rgb565(255, 255, 255), tones[1], false);
   if (st && st->badge) {  // versão nova: o ponto verde do app, no canto de cima
     int b = side / 4;
