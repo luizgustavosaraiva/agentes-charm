@@ -136,6 +136,19 @@ static const char *const GLYPHS[ICON_COUNT][GRID] = {
                         "............",
                         ".....##.....",
                         "............"},
+    // Um quadro de avisos com uma lista marcada.
+    [ICON_MURAL] = {"############",
+                    "#..........#",
+                    "#.##.#####.#",
+                    "#.##.......#",
+                    "#..........#",
+                    "#.##.####..#",
+                    "#.##.......#",
+                    "#..........#",
+                    "#.#..#####.#",
+                    "#..........#",
+                    "############",
+                    "............"},
     [ICON_SETTINGS] = {".....##.....",
                        "..#.####.#..",
                        ".##########.",
@@ -173,11 +186,12 @@ static const char *const OFF_VOLUME[GRID] = {"............", "............", "..
 
 static const char *const LABELS[ICON_COUNT] = {"Relógio", "Cronômetro", "Temporizador", "Calorias",
                                                "Wi-Fi",   "Bateria",    "Volume",       "Atualizar",
-                                               "Encontrar", "Lembretes", "Ajustes",     "Sobre"};
+                                               "Encontrar", "Lembretes", "Mural",       "Ajustes",
+                                               "Sobre"};
 
 // A cor de cada ladrilho, entre as dos agentes do agentes.chat.
-static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green",
-                                               "violet", "teal", "amber", "rose",  "graphite", "sky"};
+static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green", "violet",
+                                               "teal",   "amber", "rose", "indigo", "graphite", "sky"};
 
 const char *icon_label(icon_t id) { return id < ICON_COUNT ? LABELS[id] : ""; }
 

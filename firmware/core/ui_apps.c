@@ -8,8 +8,8 @@
 
 // Nas telas quadradas as medidas são as das de 240×240, com a dica presa ao pé do quadro e tudo centrado em UW / 2.
 // Na deitada (WIDE) cada app tem o seu arranjo: o número grande em cima, os botões mais baixos e a dica numa linha.
-#define HINT_Y (WIDE ? UH - 17 : UH - 26)  // 214 nas telas de 240
-#define BUTTON_H (WIDE ? 28 : 34)
+#define HINT_Y APP_HINT_Y
+#define BUTTON_H APP_BUTTON_H
 
 // Os alvos de toque que não são botões da lista (os botões são 0, 1, 2…).
 enum { ALARM_TOGGLE = 100, TIMER_MINUS, TIMER_PLUS };
@@ -35,9 +35,8 @@ static int grow_of(int h) {
   return grow < 4 ? 4 : grow;
 }
 
-// Uma fileira de até 3 botões lado a lado em `y`, com o alvo de toque crescendo para cima e para baixo até 7 mm.
-static void button_row(uint16_t *fb, int y, const char *const *labels, int count, int primary, int focus,
-                       app_buttons_t *out) {
+void ui_app_buttons(uint16_t *fb, int y, const char *const *labels, int count, int primary, int focus,
+                    app_buttons_t *out) {
   const int h = BUTTON_H, gap = 8, x0 = 12, w = (UW - 2 * x0 - (count - 1) * gap) / (count ? count : 1);
   int grow = grow_of(h);
   char line[40];
@@ -52,8 +51,7 @@ static void button_row(uint16_t *fb, int y, const char *const *labels, int count
   }
 }
 
-// A dica no pé da tela. `shorter`: a mesma dica, mais curta, usada quando `hint` não cabe (NULL: corta `hint`).
-static void hint_line_or(uint16_t *fb, const char *hint, const char *shorter) {
+void ui_app_hint(uint16_t *fb, const char *hint, const char *shorter) {
   char line[96];
   int left, right;
   screen_band(HINT_Y, HINT_Y + lh(F_SMALL), 8, &left, &right);
@@ -63,9 +61,9 @@ static void hint_line_or(uint16_t *fb, const char *hint, const char *shorter) {
   draw_text(fb, F_SMALL, UW / 2, HINT_Y, line, FAINT, ALIGN_CENTER);
 }
 
-static void hint_line(uint16_t *fb, const char *hint) { hint_line_or(fb, hint, NULL); }
+static void hint_line(uint16_t *fb, const char *hint) { ui_app_hint(fb, hint, NULL); }
 
-static void title_line(uint16_t *fb, const char *title) {
+void ui_app_title(uint16_t *fb, const char *title) {
   draw_text(fb, F_BODY, UW / 2, WIDE ? 2 : 8, title, MUTED, ALIGN_CENTER);
 }
 
@@ -79,7 +77,7 @@ void ui_draw_clock_app(uint16_t *fb, const char *clock, const char *date, const 
   if (WIDE) {
     big_y = 2, cell = 6, date_y = 46, y = 80, h = 34, warn_y = date_y;  // o aviso (2 linhas) no lugar da data
   } else {
-    title_line(fb, "Relógio");
+    ui_app_title(fb, "Relógio");
   }
   ui_draw_big(fb, UW / 2, big_y, cell, clock[0] ? clock : "--:--", INK, RAISED);
   draw_text(fb, F_BODY, UW / 2, date_y, date, MUTED, ALIGN_CENTER);
@@ -114,7 +112,7 @@ void ui_draw_alarm_edit(uint16_t *fb, int hour, int minute, bool on, int field, 
   const int plus_y = WIDE ? 2 : 30, minus_y = WIDE ? y + 7 * cell + 5 : 132;
   const int cols[2] = {WIDE ? 46 : UW / 2 - 54, WIDE ? 128 : UW / 2 + 54};
   const rect_t tg = alarm_toggle();
-  if (!WIDE) title_line(fb, "Alarme");
+  if (!WIDE) ui_app_title(fb, "Alarme");
   char text[4];
   for (int i = 0; i < 2; i++) {
     snprintf(text, sizeof text, "%02d", i == 0 ? hour : minute);
@@ -159,7 +157,7 @@ void ui_draw_stopwatch(uint16_t *fb, const char *elapsed, const char *const *lap
   if (WIDE) {
     row2 = HINT_Y - 3 - BUTTON_H, buttons_top = label_count > 2 ? row2 - 8 - BUTTON_H : row2, top = 2;
   } else {
-    title_line(fb, "Cronômetro");
+    ui_app_title(fb, "Cronômetro");
   }
   int cell = WIDE ? 5 : 6;
   while (cell > 3 && ui_big_width(elapsed, cell) > max_w) cell--;
@@ -172,8 +170,8 @@ void ui_draw_stopwatch(uint16_t *fb, const char *elapsed, const char *const *lap
     for (int i = 0; i < lap_count && i < room; i++, y += lh(F_SMALL))
       draw_text(fb, F_SMALL, UW / 2, y, laps[i], i ? FAINT : MUTED, ALIGN_CENTER);
   }
-  button_row(fb, buttons_top, labels, label_count < 2 ? label_count : 2, 0, focus, out);
-  if (label_count > 2) button_row(fb, row2, &labels[2], 1, -1, focus == 2 ? 0 : -1, out);
+  ui_app_buttons(fb, buttons_top, labels, label_count < 2 ? label_count : 2, 0, focus, out);
+  if (label_count > 2) ui_app_buttons(fb, row2, &labels[2], 1, -1, focus == 2 ? 0 : -1, out);
   hint_line(fb, hint);
 }
 
@@ -192,7 +190,7 @@ void ui_draw_timer(uint16_t *fb, const char *left, int done_pct, bool adjustable
   if (WIDE) {
     big_y = 4, bar_y = 52, row = HINT_Y - 3 - BUTTON_H;
   } else {
-    title_line(fb, "Temporizador");
+    ui_app_title(fb, "Temporizador");
   }
   ui_draw_big(fb, UW / 2, big_y, WIDE ? 5 : 6, left, INK, RAISED);
   if (adjustable) {  // − e + ao lado do tempo, só com ele parado
@@ -212,7 +210,7 @@ void ui_draw_timer(uint16_t *fb, const char *left, int done_pct, bool adjustable
   // A barra do quanto já passou, com o pontilhado dos agentes na parte cheia.
   rect(fb, 30, bar_y, UW - 60, 6, LINE);
   if (done_pct > 0) rect(fb, 30, bar_y, (UW - 60) * (done_pct > 100 ? 100 : done_pct) / 100, 6, WARN);
-  button_row(fb, row, labels, label_count, 0, focus, out);
+  ui_app_buttons(fb, row, labels, label_count, 0, focus, out);
   hint_line(fb, hint);
 }
 
@@ -227,7 +225,7 @@ void ui_draw_calories(uint16_t *fb, const agent_t *agent, const char *who, const
   snprintf(line, sizeof line, "Diga o que comeu para %s", who);
   static const char how[] = "Segure BOOT (ou o dedo na tela) e fale. Ele soma e guarda o dia na conversa.";
   if (WIDE) {  // o agente à esquerda e o que fazer ao lado
-    title_line(fb, "Calorias");
+    ui_app_title(fb, "Calorias");
     if (agent) ui_draw_mini(fb, agent, 6, 26, 64, UH - 26 - 22, 48, NULL);
     int x = 76, w = UW - 6 - x, cx = x + w / 2, y = 26;
     y += ui_draw_wrapped_center(fb, F_BODY, cx, y, w, line, INK, 2) * lh(F_BODY) + 2;
@@ -238,7 +236,7 @@ void ui_draw_calories(uint16_t *fb, const agent_t *agent, const char *who, const
     hint_line(fb, hint);
     return;
   }
-  title_line(fb, "Calorias");
+  ui_app_title(fb, "Calorias");
   if (agent) draw_agent(fb, agent, UW / 2 - 26, 42, 52, NULL);
   ui_draw_wrapped_center(fb, F_BODY, UW / 2, 104, UW - 28, line, INK, 2);
   // O como e o aviso até a dica, sem encostar nela (com as letras --hd as linhas são mais altas).
@@ -253,7 +251,7 @@ void ui_draw_calories(uint16_t *fb, const agent_t *agent, const char *who, const
 
 void ui_draw_say_instead(uint16_t *fb, const char *title, const char *why, const char *say, const char *hint) {
   clear(fb);
-  title_line(fb, title);
+  ui_app_title(fb, title);
   int y = WIDE ? 24 : 34;
   y += lh(F_SMALL) * ui_draw_wrapped_center(fb, F_SMALL, UW / 2, y, UW - 28, why, WARN, WIDE ? 2 : 4) + (WIDE ? 4 : 10);
   if (!WIDE) {  // na deitada a dica embaixo já diz para segurar BOOT
@@ -273,11 +271,15 @@ void ui_draw_ringing(uint16_t *fb, icon_t icon, const char *title, const char *d
   if (WIDE) {  // o ícone à esquerda, o título e o detalhe ao lado
     int side = UH - 50, x = 14, w = UW - 6 - (x + side + 12), cx = x + side + 12 + w / 2;
     icon_draw(fb, icon, x + wobble, 12, side, NULL);
-    draw_text(fb, F_TITLE, cx, 20, title, INK, ALIGN_CENTER);
+    char fit[120];  // um timer com nome (de uma tela de agente) pode ter um nome longo
+    ui_fit(F_TITLE, title, w, fit, sizeof fit);
+    draw_text(fb, F_TITLE, cx, 20, fit, INK, ALIGN_CENTER);
     ui_draw_wrapped_center(fb, F_BODY, cx, 20 + lh(F_TITLE) + 4, w, detail, MUTED, 2);
   } else {
     icon_draw(fb, icon, UW / 2 - 40 + wobble, 30, 80, NULL);
-    draw_text(fb, F_TITLE, UW / 2, 124, title, INK, ALIGN_CENTER);
+    char fit[120];
+    ui_fit(F_TITLE, title, UW - 28, fit, sizeof fit);
+    draw_text(fb, F_TITLE, UW / 2, 124, fit, INK, ALIGN_CENTER);
     ui_draw_wrapped_center(fb, F_BODY, UW / 2, 152, UW - 28, detail, MUTED, 2);
   }
   hint_line(fb, "Toque ou aperte um botão para parar");
@@ -321,14 +323,14 @@ void ui_draw_reminder(uint16_t *fb, const ui_reminder_t *r, app_buttons_t *out) 
   ui_draw_wrapped(fb, F_BODY, 16, text_y, UW - 32, r->text, INK, lines);
   if (note_lines) ui_draw_wrapped_center(fb, F_SMALL, UW / 2, note_y, UW - 28, note, note_color, note_lines);
   static const char *const LABELS[] = {"Adiar 10 min", "Ok"};
-  button_row(fb, row, LABELS, 2, 1, r->focus, out);
-  hint_line_or(fb, r->hint, r->hint_short);
+  ui_app_buttons(fb, row, LABELS, 2, 1, r->focus, out);
+  ui_app_hint(fb, r->hint, r->hint_short);
 }
 
 void ui_draw_reminder_list(uint16_t *fb, const ui_reminder_row_t *rows, int count, int max, int first, const char *warn,
                            const char *hint, int *shown) {
   clear(fb);
-  title_line(fb, "Lembretes");
+  ui_app_title(fb, "Lembretes");
   *shown = 0;
   char line[96];
   int y = WIDE ? 2 + lh(F_BODY) : 8 + lh(F_BODY) + 2;

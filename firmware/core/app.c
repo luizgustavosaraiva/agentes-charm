@@ -20,6 +20,7 @@
 #include "agent.h"
 #include "cJSON.h"
 #include "app.h"
+#include "app_ui.h"
 #include "config.h"
 #include "sound.h"
 #include "board_info.h"
@@ -36,6 +37,7 @@
 #include "kv.h"
 #include "link.h"
 #include "motion.h"
+#include "mural.h"
 #include "portal.h"
 #include "reminders.h"
 #include "screen.h"
@@ -76,10 +78,10 @@ typedef struct {
   bool done;          // terminou um trabalho que a pessoa ainda não leu (ponto verde)
 } agent_state_t;
 
-static uint16_t *fb;
+uint16_t *fb;
 static int16_t *rec;
 static bool screen_on = true;
-static int64_t last_activity;
+int64_t last_activity;
 #define DIZZY_MS 2500
 static int64_t dizzy_until;  // chacoalhado: tonto até aqui (na tela principal)
 BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
@@ -94,7 +96,7 @@ static int64_t note_until;
 static bool reply_open;
 BIG_STATIC static link_event_t reply_now;
 static agent_t reply_agent;
-static bool has_touch;
+bool has_touch;
 #define CLOCK_HOLD_MS 1500  // segurar o dedo no relógio abre os Ajustes
 #define TALK_HOLD_MS 450    // segurar o dedo no agente fala (se ligado nos Ajustes)
 static int home_hold_ms(void);
@@ -107,10 +109,9 @@ static int reply_queued;
 // Antes de conhecer os agentes: o braço direito com a cara padrão dele.
 static const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .eyes = "round", .accessory = "headset"};
 
-static int64_t now_ms(void) { return os_us() / 1000; }
+int64_t now_ms(void) { return os_us() / 1000; }
 static void reminder_event(const link_reminder_t *m);
 static void reminder_screen(const char *id, bool ringing);
-static void flush_changed(int y0, int y1);
 static int64_t wall_now(void);
 static void tz_online(void);
 static bool reminders_report(void);
@@ -146,6 +147,7 @@ static int dec_open = -1;  // qual está na tela
 static char dec_status[96];
 static bool dec_warn;
 static int64_t dec_sent_at;  // esperando o servidor confirmar
+static char dec_held[40];    // o pedido que chegou com uma tela de agente aberta: abre quando ela fechar
 
 // ---- Encontrar dispositivo ----
 // O app (Dispositivos › ⋯ › Encontrar dispositivo) manda o Charm tocar alto até a pessoa achá-lo (na mochila, numa
@@ -400,7 +402,7 @@ static void draw_home(void) {
 static bool call_on;  // a tela da ligação está aberta: ela desenha sozinha (o resto só guarda o estado)
 
 static void show_home(void) {
-  if (call_on) return;
+  if (call_on || mural_showing()) return;  // a tela de cima desenha sozinha; esta volta quando ela fechar
   if (finding) return show_find();
   if (dec_open >= 0) return show_decision();  // o pedido fica por cima da tela principal até ser fechado
   draw_home();
@@ -427,7 +429,7 @@ static void reply_face_pose(agent_pose_t *pose) {
 static bool reply_is_sticker(void) { return sticker_known(reply_now.sticker); }
 
 static void show_reply(void) {
-  if (call_on) return;
+  if (call_on || mural_showing()) return;
   if (finding) return show_find();
   if (reply_is_sticker()) {  // a figurinha ocupa a tela; embaixo, quem mandou e o que acompanha
     const char *hint = board()->pwr ? "PWR sai" : "Deslize p/ baixo sai";
@@ -449,7 +451,7 @@ static void show_reply(void) {
   present(fb);
 }
 
-static void redraw(void) {
+void redraw(void) {
   if (reply_open) show_reply();
   else show_home();
 }
@@ -466,7 +468,6 @@ static char update_failed[96];  // o motivo de uma atualização pedida pelo app
 #define TRIAL_MS (3 * 60 * 1000)
 static bool on_trial;
 
-static void show_note(const char *text, bool warn, int ms);
 
 static void trial_confirm(void) {
   if (!on_trial) return;
@@ -488,7 +489,7 @@ static void trial_tick(void) {
   on_trial = false;  // sem versão anterior para voltar: fica nesta
 }
 
-static void show_note(const char *text, bool warn, int ms) {
+void show_note(const char *text, bool warn, int ms) {
   strlcpy(note, text, sizeof note);
   note_warn = warn;
   note_until = now_ms() + ms;
@@ -562,7 +563,7 @@ static void set_doze(bool on) {
   }
 }
 
-static void set_screen(bool on) {
+void set_screen(bool on) {
   if (on == screen_on) {
     if (on) display_backlight(settings.brightness);
     return;
@@ -584,7 +585,7 @@ static void set_screen(bool on) {
 // Um som do app (sounds.h), só com volume e nunca por cima de uma fala. Sempre acompanha algo dito na tela.
 // Um som do app, no volume dos Ajustes. Enquanto o Charm toca para ser encontrado, nenhum outro som entra no meio
 // (o volume está no máximo e o que chega espera na tela).
-static void cue(sound_id_t id) {
+void cue(sound_id_t id) {
   if (settings.volume && !finding) audio_cue(id);
 }
 
@@ -728,8 +729,9 @@ static int home_hold_ms(void) { return settings.touch_talk ? TALK_HOLD_MS : CLOC
 
 // Abre a próxima resposta da fila, se houver.
 static void open_next_reply(void) {
-  if (finding || call_on) return;  // as respostas esperam: nada toca por cima do som de quem procura o Charm, nem
-                                   // por cima da ligação
+  if (finding || call_on || mural_showing()) return;  // as respostas esperam: nada toca por cima do som de quem
+                                                     // procura o Charm, nem por cima da ligação ou de uma tela de
+                                                     // agente aberta
   if (reply_open || !reply_queued) return;
   reply_now = reply_queue[0];
   memmove(reply_queue, reply_queue + 1, (reply_queued - 1) * sizeof(link_event_t));
@@ -801,6 +803,16 @@ static void close_decision(void) {
   dec_open = -1;
   dec_sent_at = 0;
   show_home();
+}
+
+void app_overlay_closed(void) {
+  int held = -1;
+  for (int k = 0; k < decision_count; k++)
+    if (dec_held[0] && strcmp(decisions[k].id, dec_held) == 0) held = k;
+  dec_held[0] = 0;
+  if (reply_queued && !reply_open) open_next_reply();  // e o pedido abre quando ela fechar (close_reply)
+  else if (held >= 0 && !reply_open && dec_open < 0 && !finding) open_decision(held);
+  else redraw();
 }
 
 // Manda a resposta ao servidor (e diz na tela que mandou). `choice` só vale com LINK_ANSWER_CHOICE.
@@ -1034,7 +1046,7 @@ static bool clocks_tick(void);
 
 // Espera um botão ou um gesto (até `ms`). Devolve false se nada aconteceu, ou se o alarme ou o temporizador tocou no
 // meio (a tela de quem chamou precisa ser desenhada de novo).
-static bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
+bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
   *g = TOUCH_NONE;
   motion_policy();
   int64_t until = now_ms() + ms;
@@ -1605,7 +1617,7 @@ static void reply_enqueue(link_event_t *e) {
   e->reply.stream = NULL;  // e com a fala em fluxo (liberar aqui apagava a fala enquanto tocava)
 }
 
-static void handle_link(link_event_t *e) {
+void handle_link(link_event_t *e) {
   int i = link_agent_index(e->agent);
   agent_state_t *st = i >= 0 ? &states[i] : NULL;
   switch (e->type) {
@@ -1623,6 +1635,7 @@ static void handle_link(link_event_t *e) {
       if (finding) link_find_status("ringing", NULL);  // a conexão caiu e voltou no meio da procura
       tz_online();
       reminders_report();  // o que a pessoa escolheu (ou o que não tocou) sem conexão
+      mural_online();      // e o que marcou nas telas dos agentes
       // O servidor manda de novo o que ainda espera; o que foi decidido no app enquanto estava fora some daqui.
       while (decision_count) decision_remove(0);
       refresh_agents();
@@ -1746,7 +1759,8 @@ static void handle_link(link_event_t *e) {
       }
       LOGI(TAG, "pedido: %s", decisions[at].title);
       cue(SND_ATTENTION);
-      if (!reply_open && dec_open < 0 && !finding && !call_on) open_decision(at);
+      if (!reply_open && dec_open < 0 && !finding && !call_on && !mural_showing()) open_decision(at);
+      else if (mural_showing()) strlcpy(dec_held, decisions[at].id, sizeof dec_held);
       else if (!screen_on) set_screen(true);
       break;
     }
@@ -1758,6 +1772,11 @@ static void handle_link(link_event_t *e) {
       break;
     case LINK_REMINDER:
       reminder_event(e->rem);
+      break;
+    case LINK_VIEW:
+    case LINK_VIEW_CLOSE:
+      // Por cima da tela principal ou de uma resposta, a tela nova abre; por cima do resto, espera no Mural.
+      mural_event(e, !call_on && !finding && dec_open < 0 && !mural_showing());
       break;
     case LINK_CALL_READY:
     case LINK_CALL_END:
@@ -2124,7 +2143,7 @@ static int64_t stat_px;  // pixels enviados ao painel pela animação (só os re
 
 // A animação envia só o retângulo que mudou desde o último quadro, nas linhas y0..y1-1 (piscar: só os olhos; nada
 // mudou: nada). A cópia do que o painel mostra perde a validade quando a tela inteira é enviada de novo.
-static void flush_changed(int y0, int y1) {
+void flush_changed(int y0, int y1) {
   static uint16_t *shown;
   static uint32_t shown_gen = UINT32_MAX;
   const int W = screen()->w;
@@ -2203,7 +2222,7 @@ static void stats_tick(void) {
 // sempre: a fala marcada com o app, ou uma anotação escrita quando o servidor sabe ("note").
 
 // Sem uso pelo tempo dos Ajustes: a tela de app fecha e a principal apaga como sempre.
-static bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
+bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
 
 #define RING_MS 60000  // tocando sem ninguém parar: desiste depois de 1 minuto e avisa na tela
 #define ALARM_MIN_VOLUME 60  // o alarme toca alto mesmo com o volume baixo nos Ajustes
@@ -2258,7 +2277,6 @@ static void ring(icon_t icon, const char *title, const char *detail) {
 }
 
 static int tapped(touch_gesture_t g, const app_buttons_t *bs);
-static bool app_back(const button_event_t *e, touch_gesture_t g);
 
 // ---- Lembretes ----
 // Os que os agentes marcam ("me lembra às 15h de ligar pro médico"): guardados no Charm (reminders.c), tocam pelo
@@ -2639,6 +2657,14 @@ static bool clocks_tick(void) {
     ring(ICON_TIMER, "Temporizador", set);
     rang = true;
   }
+  // Os timers com nome das telas dos agentes: cada um toca com o nome dele.
+  for (int k; (k = named_timer_fired(now_ms())) >= 0;) {
+    before_ringing();
+    char set[16];
+    format_duration(named_timers[k].set_s * 1000LL, false, set, sizeof set);
+    ring(ICON_TIMER, named_timers[k].label, set);
+    rang = true;
+  }
   time_t now = time(NULL);
   struct tm tm;
   localtime_r(&now, &tm);
@@ -2672,7 +2698,7 @@ static bool clocks_tick(void) {
 }
 
 // Voltar de um app: PWR, ou deslizar para baixo ou para a direita.
-static bool app_back(const button_event_t *e, touch_gesture_t g) {
+bool app_back(const button_event_t *e, touch_gesture_t g) {
   return g == TOUCH_DOWN || g == TOUCH_RIGHT || (g == TOUCH_NONE && e->pressed && e->button == BTN_PWR);
 }
 
@@ -3101,6 +3127,7 @@ static void launcher_states(icon_state_t *st) {
   st[ICON_TIMER].badge = countdown_running();
   st[ICON_REMINDERS].badge = reminders_visible() > 0;  // o ponto: há lembrete guardado
   st[ICON_REMINDERS].alert = reminders_missed() >= 0;  // âmbar: um perdido espera a pessoa
+  st[ICON_MURAL].badge = mural_count() > 0 || named_timers_running() > 0;  // há tela guardada, ou um timer contando
 }
 
 // Abre o ícone; true se ele levou a pessoa a falar com o agente (o menu fecha, e a resposta chega na tela principal).
@@ -3118,6 +3145,7 @@ static bool launcher_open(icon_t id) {
     case ICON_UPDATE: update_flow(false); break;
     case ICON_FIND: find_info_screen(); break;
     case ICON_REMINDERS: reminders_app(); break;
+    case ICON_MURAL: talked = mural_app(); break;
     case ICON_SETTINGS: open_settings(); break;
     case ICON_ABOUT: about_screen(); break;
     default:
@@ -3259,7 +3287,7 @@ static void launcher(void) {
   touch_set_hold_ms(home_hold_ms());
   last_activity = now_ms();
   motion_next(MOTION_FROM_TOP);
-  show_home();
+  redraw();  // a principal, ou a resposta que o Mural abriu ao fechar o menu
 }
 
 // ---- A ligação ----------------------------------------------------------------------------------------------------
@@ -3850,6 +3878,7 @@ void app_run(void) {
   power_init();
   tz_boot();  // o último fuso que o servidor mandou, ou o de Brasília
   reminders_init();
+  mural_init();
   has_touch = touch_init();
   pm_init();
   link_set_speak(settings.speak);

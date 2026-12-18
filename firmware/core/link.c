@@ -516,6 +516,23 @@ static void on_text(const char *s) {
     link_event_t e = {.type = LINK_REMINDER, .rem = take_reminder(o)};
     if (!e.rem) LOGW(TAG, "lembrete que não deu para ler");
     else if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
+  } else if (strcmp(type, "view") == 0) {
+    // A tela vai inteira para quem a guarda e desenha (views.c): aqui só a cópia, fora da RAM interna.
+    link_event_t e = {.type = LINK_VIEW};
+    size_t len = strlen(s) + 1;
+    copy(o, "agentId", e.agent, sizeof e.agent);
+    copy(o, "id", e.id, sizeof e.id);
+    if ((e.view = os_big_alloc(len))) memcpy(e.view, s, len);
+    if (!e.view || !e.id[0]) {
+      LOGW(TAG, "tela de agente que não deu para ler");
+      link_event_free(&e);
+    } else if (os_queue_send(events, &e, 100) != true) {
+      link_event_free(&e);
+    }
+  } else if (strcmp(type, "view.close") == 0) {
+    link_event_t e = {.type = LINK_VIEW_CLOSE};
+    copy(o, "id", e.id, sizeof e.id);
+    if (e.id[0]) os_queue_send(events, &e, 100);
   } else if (strcmp(type, "call.ready") == 0) {
     post_from(LINK_CALL_READY, o, NULL);
   } else if (strcmp(type, "call.end") == 0) {
@@ -560,6 +577,7 @@ static void on_event(const ws_event_t *d) {
       cJSON_AddItemToArray(features, cJSON_CreateString("steps"));  // respostas rápidas: várias perguntas em sequência
       cJSON_AddItemToArray(features, cJSON_CreateString("reminder"));  // lembretes que os agentes marcam
       cJSON_AddItemToArray(features, cJSON_CreateString("call"));  // ligação: turnos falados sem segurar botão
+      cJSON_AddItemToArray(features, cJSON_CreateString("views"));  // telas que os agentes mostram (o Mural)
       send_json(o);
       break;
     }
@@ -661,6 +679,8 @@ void link_event_free(link_event_t *e) {
   e->dec = NULL;
   os_big_free(e->rem);
   e->rem = NULL;
+  os_big_free(e->view);
+  e->view = NULL;
   os_big_free(e->reply.pcm);
   audio_stream_release(e->reply.stream);
   e->reply.stream = NULL;
@@ -1042,6 +1062,22 @@ bool link_note(const char *app, const char *text) {
   cJSON_AddStringToObject(o, "text", text);
   send_json(o);
   return true;
+}
+
+bool link_view_done(const char *id, const char *const *items, const bool *done, int count, int step) {
+  if (!online || !link_server_has("views")) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "view.done");
+  cJSON_AddStringToObject(o, "id", id);
+  cJSON *changes = cJSON_AddArrayToObject(o, "changes");
+  for (int k = 0; k < count; k++) {
+    cJSON *c = cJSON_CreateObject();
+    cJSON_AddStringToObject(c, "item", items[k]);
+    cJSON_AddBoolToObject(c, "done", done[k]);
+    cJSON_AddItemToArray(changes, c);
+  }
+  if (step >= 0) cJSON_AddNumberToObject(o, "step", step);
+  return send_json(o);
 }
 
 void link_decide_steps(const char *id, const int *picks, int count) {
