@@ -292,7 +292,8 @@ void ui_draw_reminder(uint16_t *fb, const ui_reminder_t *r, app_buttons_t *out) 
   ui_fit(WIDE ? F_BODY : F_TITLE, r->who->name, UW - name_x - 10, line, sizeof line);
   int name_y = top + (WIDE ? 1 : 4);
   draw_text(fb, WIDE ? F_BODY : F_TITLE, name_x, name_y, line, INK, ALIGN_LEFT);
-  snprintf(sub, sizeof sub, r->missed ? "Era às %s" : "Lembrete · %s", r->when);
+  if (r->place && !r->missed) snprintf(sub, sizeof sub, "Ao chegar em %s", r->place);
+  else snprintf(sub, sizeof sub, r->missed ? "Era às %s" : "Lembrete · %s", r->when);
   int sub_y = name_y + lh(WIDE ? F_BODY : F_TITLE);
   ui_fit(F_SMALL, sub, UW - name_x - 10, line, sizeof line);
   draw_text(fb, F_SMALL, name_x, sub_y, line, r->missed ? WARN : MUTED, ALIGN_LEFT);

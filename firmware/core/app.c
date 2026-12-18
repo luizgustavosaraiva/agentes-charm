@@ -228,7 +228,7 @@ static const char *caption(char *buf, size_t size, bool *warn) {
                             : "Ouvindo · solte envia · toque cancela";
   if (mood == MOOD_SENDING) return "Enviando…";
   if (!agent_count) return "";
-  if (decision_of_agent(current) >= 0) {
+  if (decision_of_agent(current) >= 0 && !focus_active()) {  // em foco o pedido espera, sem chamar
     *warn = true;
     return "Precisa de você · toque para ver";
   }
@@ -2400,6 +2400,7 @@ static void reminder_screen(const char *id_in, bool ringing) {
     reminder_label(r, wall, when, sizeof when);
     ui_reminder_t v = {.who = &who,
                        .when = when,
+                       .place = r->place ? place_label((place_t)r->place) : NULL,
                        .text = r->text,
                        .why = reminder_why_text(r->why),
                        .why_short = reminder_why_short(r->why),
@@ -2483,7 +2484,8 @@ static void reminder_screen(const char *id_in, bool ringing) {
     char when[32];
     if (r->place) reminder_label(r, wall_now(), when, sizeof when);
     else reminder_when(r->set_at, wall_now() ? wall_now() : r->set_at, when, sizeof when);
-    ui_reminder_t v = {.who = &who, .when = when, .text = r->text, .why = reminder_why_text(r->why),
+    ui_reminder_t v = {.who = &who, .when = when, .place = r->place ? place_label((place_t)r->place) : NULL,
+                       .text = r->text, .why = reminder_why_text(r->why),
                        .why_short = reminder_why_short(r->why), .status = unanswered ? NULL : status,
                        .status_short = unanswered ? NULL : status_short, .warn = warn, .hint = "",
                        .missed = r->state == REM_MISSED, .focus = -1};

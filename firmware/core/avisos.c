@@ -259,7 +259,9 @@ const char *avisos_caption(char *buf, size_t size) {
   char since[8], waiting[48];
   focus_since_text(since, sizeof since);
   waiting_text(waiting, sizeof waiting);
-  snprintf(buf, size, "Em foco%s%s%s%s", since[0] ? " desde " : "", since, waiting[0] ? " · " : "", waiting);
+  // Numa linha: o que espera, se algo espera (o "desde" fica na tela do Foco); senão, desde quando.
+  if (waiting[0]) snprintf(buf, size, "Em foco · %s", waiting);
+  else snprintf(buf, size, "Em foco%s%s", since[0] ? " desde " : "", since);
   return buf;
 }
 

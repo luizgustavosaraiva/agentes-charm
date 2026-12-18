@@ -31,5 +31,6 @@ bool avisos_focus_app(void);
 bool avisos_turned(bool down);
 // Ajustes › Wi-Fi › uma rede › Lugar: escolher Casa, Trabalho ou Nenhum. `connected`: é a rede de agora.
 void avisos_place_menu(const char *ssid, bool connected);
-// A legenda da tela principal em foco ("Em foco desde 14:05 · 2 esperando"), ou NULL fora dele.
+// A legenda da tela principal em foco ("Em foco · 1 aviso, 1 pedido", ou "Em foco desde 14:05" se nada espera), ou
+// NULL fora dele.
 const char *avisos_caption(char *buf, size_t size);

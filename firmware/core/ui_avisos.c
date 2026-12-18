@@ -65,7 +65,7 @@ void ui_draw_focus(uint16_t *fb, const ui_focus_t *v, app_buttons_t *out) {
   int room = (ROW_Y - 4 - y) / lh(F_SMALL);
   if (room > 0)
     ui_draw_wrapped_center(fb, F_SMALL, UW / 2, y, UW - 28,
-                           "Só avisos urgentes tocam. Lembretes, alarme e temporizador tocam como sempre.", FAINT,
+                           "Só avisos urgentes tocam. Lembretes e alarmes, como sempre.", FAINT,
                            room > 2 ? 2 : room);
   static const char *const LABELS[] = {"Sair do foco"};
   button_row(fb, ROW_Y, LABELS, 1, 0, v->focus, out);
