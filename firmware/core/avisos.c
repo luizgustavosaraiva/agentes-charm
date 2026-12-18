@@ -244,11 +244,10 @@ void avisos_place_menu(const char *ssid, bool connected) {
   place_t p = ORDER[sel];
   places_mark(ssid, p, connected, mono_ms());
   avisos_prefs();
-  char line[120];
-  if (p == PLACE_NONE) snprintf(line, sizeof line, "%s não marca lugar", ssid);
-  else
-    snprintf(line, sizeof line, "Lembretes \"ao chegar em %s\" tocam ao conectar aqui depois de 10 min fora",
-             p == PLACE_HOME ? "casa" : "trabalho");
+  // Numa linha só (ui_draw_message não quebra; a mais longa tem 193 px): o que a escolha faz.
+  const char *line = p == PLACE_HOME   ? "Lembretes de casa tocam aqui"
+                     : p == PLACE_WORK ? "Lembretes do trabalho tocam aqui"
+                                       : "Esta rede não marca lugar";
   ui_draw_message(fb, place_label(p), line);
   present(fb);
   os_delay_ms(2500);
