@@ -22,9 +22,13 @@ typedef struct {
                         // o microfone fecha enquanto o agente fala, e interromper é pelo toque ou pelo BOOT
   uint8_t lift_wake;    // pegar ou chacoalhar o Charm acende a tela (só com o acelerômetro); 0, o padrão: o sensor
                         // dorme com a tela apagada
+  uint8_t notices;      // os avisos que os agentes mandam sozinhos (settings_notices_t); 0, o padrão: nenhum
+  uint8_t morning;      // o resumo ao acordar: o Charm conta ao servidor a primeira tela do dia; 0, o padrão: não
 } settings_t;
 
-typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_HOME, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_LIFT_WAKE, SET_SPEAK, SET_BARGE, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
+typedef enum { NOTICES_OFF, NOTICES_URGENT, NOTICES_ALL } settings_notices_t;
+
+typedef enum { SET_WIFI, SET_SERVER, SET_VOLUME, SET_BRIGHTNESS, SET_SCREEN, SET_HOME, SET_POWER, SET_POWER_SAVE, SET_TOUCH_TALK, SET_LIFT_WAKE, SET_SPEAK, SET_BARGE, SET_NOTICES, SET_MORNING, SET_UPDATE, SET_SELFTEST, SET_SHUTDOWN, SET_COUNT } setting_id_t;
 
 extern settings_t settings;
 

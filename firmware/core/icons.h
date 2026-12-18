@@ -27,6 +27,7 @@ typedef enum {
   ICON_SHORTCUT_5,
   ICON_SHORTCUT_6,
   ICON_REC,  // Gravador (de conversas)
+  ICON_FOCUS,      // Foco (os avisos esperam)
   ICON_COUNT
 } icon_t;
 

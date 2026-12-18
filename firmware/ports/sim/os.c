@@ -12,14 +12,17 @@
 #include "sim.h"
 
 static int64_t start_us;
+static volatile int64_t advanced_us;  // o tempo que o hospedeiro fez passar (agsim_advance)
 
 int64_t os_us(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   int64_t us = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
   if (!start_us) start_us = us;
-  return us - start_us;
+  return us - start_us + advanced_us;
 }
+
+void agsim_advance(int seconds) { advanced_us += (int64_t)seconds * 1000000; }
 
 void os_delay_ms(int ms) {
   struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000};

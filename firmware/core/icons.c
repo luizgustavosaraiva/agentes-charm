@@ -187,6 +187,19 @@ static const char *const GLYPHS[ICON_COUNT][GRID] = {
                  "..########..",
                  "....####....",
                  "............"},
+    // Foco: uma lua crescente, o Charm quieto.
+    [ICON_FOCUS] = {"............",
+                    "....####....",
+                    "...###......",
+                    "..###.......",
+                    ".###........",
+                    ".###........",
+                    ".###........",
+                    ".###........",
+                    "..###.......",
+                    "...###......",
+                    "....####....",
+                    "............"},
 };
 
 // Os desenhos dos atalhos, pelo nome que o servidor manda (`icon` de ready.shortcuts); um nome que não está aqui é
@@ -311,12 +324,12 @@ static const char *const OFF_VOLUME[GRID] = {"............", "............", "..
 static const char *const LABELS[ICON_COUNT] = {
     "Relógio",   "Cronômetro", "Temporizador", "Calorias", "Wi-Fi",  "Bateria", "Volume", "Atualizar",
     "Encontrar", "Lembretes",  "Mural",        "Ajustes",  "Sobre",  "Atalho",  "Atalho", "Atalho",
-    "Atalho",    "Atalho",     "Atalho",       "Gravador"};
+    "Atalho",    "Atalho",     "Atalho",       "Gravador", "Foco"};
 
 // A cor de cada ladrilho, entre as dos agentes do agentes.chat.
 static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber",  "green",    "sky",  "green", "violet",
                                                "teal",   "amber", "rose", "indigo",   "graphite", "sky", "teal",
-                                               "teal",   "teal",  "teal", "teal",     "teal", "rose"};
+                                               "teal",   "teal",  "teal", "teal",     "teal", "rose", "violet"};
 
 // Os atalhos como o servidor os mandou.
 static struct {

@@ -37,6 +37,8 @@ void agsim_touch(int down, int x, int y);
 void agsim_button(int button, int pressed);  // 0 BOOT, 1 PLUS, 2 PWR
 void agsim_mic(const int16_t *pcm, int frames);  // entra na fila do microfone
 void agsim_wifi(int connected);
+void agsim_wifi_ssid(const char *ssid);  // a rede em que o Charm está (salva como numa placa)
+void agsim_advance(int seconds);         // o relógio interno anda (os 10 min longe de um lugar, as 4 h apagada)
 void agsim_power(int mv, int percent, int charging, int usb);
 // O acelerômetro (imu.h): antes de ligar, se a placa tem (o perfil diz); depois, a aceleração em mili-g, na ordem da
 // tela. Sem a placa ter, as leituras não chegam ao núcleo.

@@ -305,7 +305,7 @@ void ui_draw_recorder(uint16_t *fb, const char *elapsed, const char *status, boo
   if (WIDE) {
     top = 2, buttons_top = HINT_Y - 3 - BUTTON_H;
   } else {
-    title_line(fb, "Gravador");
+    ui_app_title(fb, "Gravador");
   }
   int cell = WIDE ? 5 : 6;
   while (cell > 3 && ui_big_width(elapsed, cell) > UW - 24) cell--;
@@ -329,7 +329,7 @@ void ui_draw_recorder(uint16_t *fb, const char *elapsed, const char *status, boo
     ui_fit(F_SMALL, info[i], UW - 28, line, sizeof line);
     draw_text(fb, F_SMALL, UW / 2, y, line, FAINT, ALIGN_CENTER);
   }
-  button_row(fb, buttons_top, labels, label_count < 2 ? label_count : 2, 0, focus, out);
+  ui_app_buttons(fb, buttons_top, labels, label_count < 2 ? label_count : 2, 0, focus, out);
   hint_line(fb, hint);
 }
 
@@ -368,7 +368,8 @@ void ui_draw_reminder(uint16_t *fb, const ui_reminder_t *r, app_buttons_t *out) 
   ui_fit(WIDE ? F_BODY : F_TITLE, r->who->name, UW - name_x - 10, line, sizeof line);
   int name_y = top + (WIDE ? 1 : 4);
   draw_text(fb, WIDE ? F_BODY : F_TITLE, name_x, name_y, line, INK, ALIGN_LEFT);
-  snprintf(sub, sizeof sub, r->missed ? "Era às %s" : "Lembrete · %s", r->when);
+  if (r->place && !r->missed) snprintf(sub, sizeof sub, "Ao chegar em %s", r->place);
+  else snprintf(sub, sizeof sub, r->missed ? "Era às %s" : "Lembrete · %s", r->when);
   int sub_y = name_y + lh(WIDE ? F_BODY : F_TITLE);
   ui_fit(F_SMALL, sub, UW - name_x - 10, line, sizeof line);
   draw_text(fb, F_SMALL, name_x, sub_y, line, r->missed ? WARN : MUTED, ALIGN_LEFT);

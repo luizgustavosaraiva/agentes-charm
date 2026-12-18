@@ -18,7 +18,9 @@
 // recusa outras por `ms`), POST /_fake/rec-refuse {why} (a próxima gravação, ou a de agora, é recusada com o motivo,
 // como o servidor de verdade faz sem voz ou passadas as 2 horas), POST /_fake/view {frame} (uma tela de agente, como o
 // `charm_show`: lista, cartão, passo a passo ou timers; `id`, `agentId` e `agentName` têm padrão),
-// POST /_fake/view-close {id} (o agente fechou a tela), GET /_fake/state.
+// POST /_fake/view-close {id} (o agente fechou a tela), POST /_fake/notice {text, urgent?, agentId?} (um aviso de um agente,
+// a ferramenta charm_notify), POST /_fake/avisos {on} (se o `ready` anuncia "notices", "focus" e "places"),
+// GET /_fake/state.
 // A captura (ADR 0308 do agentes.chat), como o servidor de verdade: os atalhos no `ready`, a fala guardada sem internet
 // (`talk.start` com `queued`, respondida com `sent{id}`) e o gravador (`rec.*`, os pedaços com `sent{rec,seq}` e a ata
 // em `rec.done` logo depois do `rec.stop`).
@@ -116,11 +118,19 @@ export function startFakeServer(port: number) {
   const closedViews = new Set<string>();
   const viewDones: Record<string, unknown>[] = [];
   let viewSeq = 0;
+  // Os avisos, o foco e os lugares (ADR 0310 do agentes.chat): se o servidor os anuncia, e o que o Charm mandou (o
+  // último `prefs`, os `notice.seen` e os `event`), para os testes conferirem.
+  let avisos = true;
+  let prefs: Record<string, unknown> | null = null;
+  const seen: string[] = [];
+  const events: Record<string, unknown>[] = [];
   // O fuso do `ready`, como o servidor de verdade manda (o da pessoa no workspace); null: um servidor antigo, que não
   // manda fuso nem sabe de lembretes.
   let tz: { zone: string; posix: string } | null = { zone: "America/Sao_Paulo", posix: "<-03>3" };
   const remindersTo = (ws: Socket) => {
-    const open = [...reminders.values()].sort((a, b) => Date.parse(String(a.at)) - Date.parse(String(b.at))).slice(0, 8);
+    // Os de lugar (sem hora) vão por último, como no servidor de verdade.
+    const when = (r: Record<string, unknown>) => (r.at ? Date.parse(String(r.at)) : Number.MAX_SAFE_INTEGER);
+    const open = [...reminders.values()].sort((a, b) => when(a) - when(b)).slice(0, 8);
     send(ws, { type: "reminder", op: "sync", ids: open.map((r) => r.id) });
     for (const r of open) send(ws, { type: "reminder", op: "set", ...r });
   };
@@ -389,6 +399,24 @@ export function startFakeServer(port: number) {
             }
           return Response.json({ ok: true });
         }
+        case "POST /_fake/avisos": {
+          avisos = ((await req.json().catch(() => ({}))) as { on?: boolean }).on !== false;
+          return Response.json({ ok: true });
+        }
+        case "POST /_fake/notice": {
+          // Um aviso de um agente (a ferramenta charm_notify): {text, urgent?, agentId?}.
+          const f = (await req.json().catch(() => ({}))) as { text?: string; urgent?: boolean; agentId?: string };
+          const frame = {
+            type: "notice",
+            id: `n${++seq}`,
+            agentId: f.agentId ?? FAKE_AGENTS[0].id,
+            text: f.text ?? "Um aviso",
+            urgent: !!f.urgent,
+            at: Math.floor(Date.now() / 1000),
+          };
+          for (const ws of sockets) send(ws, frame);
+          return Response.json({ ok: true, id: frame.id, sockets: sockets.size });
+        }
         case "POST /_fake/tz": {
           tz = ((await req.json().catch(() => ({}))) as { tz?: typeof tz }).tz ?? null;
           return Response.json({ ok: true });
@@ -425,6 +453,9 @@ export function startFakeServer(port: number) {
             segments,
             views: [...views.values()],
             viewDones,
+            prefs,
+            seen,
+            events,
           });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
@@ -461,6 +492,7 @@ export function startFakeServer(port: number) {
               ...(tz ? ["note", "reminder", "views"] : ["note"]),
               ...(calls ? ["call"] : []),
               ...["shortcuts", "queue", "rec"].filter((x) => features.includes(x)),
+              ...(avisos ? ["notices", "focus", "places"] : []),
             ],
             ...(tz ? { tz } : {}),
             ...(features.includes("shortcuts") ? { shortcuts: FAKE_SHORTCUTS } : {}),
@@ -579,7 +611,10 @@ export function startFakeServer(port: number) {
             send(ws, view);
             send(ws, { type: "sent", agentId: view.agentId });
           }
-        } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
+        } else if (f.type === "prefs") prefs = f;
+        else if (f.type === "notice.seen") seen.push(f.id ?? "");
+        else if (f.type === "event") events.push(f);
+        else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
         else if (f.type === "ping") send(ws, { type: "pong" });
       },
     },

@@ -56,6 +56,8 @@ const { symbols: sim } = dlopen(libPath, {
   agsim_button: { args: [FFIType.i32, FFIType.i32], returns: FFIType.void },
   agsim_mic: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.void },
   agsim_wifi: { args: [FFIType.i32], returns: FFIType.void },
+  agsim_wifi_ssid: { args: [FFIType.ptr], returns: FFIType.void },
+  agsim_advance: { args: [FFIType.i32], returns: FFIType.void },
   agsim_power: { args: [FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
   agsim_imu_present: { args: [FFIType.i32], returns: FFIType.void },
   agsim_accel: { args: [FFIType.i32, FFIType.i32, FFIType.i32], returns: FFIType.void },
@@ -468,8 +470,9 @@ servers.push(Bun.serve({
       case "/api/echo":  // o cancelamento de eco não começa na próxima ligação (como sem RAM interna na placa)
         sim.agsim_echo_fail(body.fail ? 1 : 0);
         return Response.json({ ok: true });
-      case "/api/wifi":
+      case "/api/wifi":  // {up, ssid?}: liga ou desliga o Wi-Fi; `ssid` leva o Charm a outra rede (casa, trabalho)
         netUp = body.up !== false;
+        if (typeof body.ssid === "string" && body.ssid) sim.agsim_wifi_ssid(cstr(body.ssid));
         sim.agsim_wifi(netUp ? 1 : 0);
         if (!netUp) socket?.close();
         else connect();
@@ -483,6 +486,9 @@ servers.push(Bun.serve({
         const [state, code] = buf.toString("utf8", 0, buf.indexOf(0)).split("\t");
         return Response.json({ ready: true, state, code });
       }
+      case "/api/advance":  // {seconds}: o relógio interno anda (a hora certa não muda)
+        sim.agsim_advance(Math.max(0, Math.round(Number(body.seconds) || 0)));
+        return Response.json({ ok: true });
       case "/api/accel": {  // a aceleração em g, na ordem da tela (z saindo da tela): {x, y, z}
         const mg = (v: unknown, d: number) => Math.round(Number(v ?? d) * 1000);
         sim.agsim_accel(mg(body.x, 0), mg(body.y, 0), mg(body.z, 1));
