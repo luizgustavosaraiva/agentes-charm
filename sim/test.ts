@@ -1704,7 +1704,7 @@ try {
     await back();
     await sleep(500);
     since = Date.now();
-    await viewOpens(
+    const fogao = await viewOpens(
       {
         kind: "timers",
         title: "Fogão",
@@ -1775,7 +1775,11 @@ try {
     since = Date.now();
     await fetch(`${server}/_fake/view-close`, { method: "POST", body: JSON.stringify({ id: feira }) });
     await noteSince(since, "«Feira» fechada pelo agente");
-    done.push("fechada pelo agente");
+    // E o Fogão: fechado, os timers dele param (senão tocariam no meio dos passos seguintes).
+    since = Date.now();
+    await fetch(`${server}/_fake/view-close`, { method: "POST", body: JSON.stringify({ id: fogao }) });
+    await noteSince(since, "«Fogão» fechada pelo agente");
+    done.push("fechadas pelo agente, com os timers");
     return done.join("; ");
   });
 
