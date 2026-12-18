@@ -1789,7 +1789,7 @@ static void handle_link(link_event_t *e) {
     case LINK_CALL_END:
       break;  // fora da tela da ligação: de uma ligação que já acabou aqui
     case LINK_REC_DONE: {
-      char line[200];
+      char line[sizeof e->text + 16];
       snprintf(line, sizeof line, "Ata na DM: %s", e->text[0] ? e->text : "a gravação");
       LOGI(TAG, "%s", line);
       cue(SND_SEND);
