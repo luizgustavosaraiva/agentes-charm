@@ -315,7 +315,7 @@ void ui_draw_recorder(uint16_t *fb, const char *elapsed, const char *status, boo
   y = top + 7 * cell + (WIDE ? 3 : 8);
   // A situação, com o ponto vermelho de gravando à esquerda dela.
   char line[96];
-  int room = buttons_top - 4 - y, status_n = room / lh(F_SMALL) > 1 && !WIDE ? 2 : 1;
+  int room = buttons_top - 4 - y, status_n = room / lh(F_SMALL) > 1 && (!WIDE || warn) ? 2 : 1;  // o motivo de um erro nunca é cortado
   int dot = live ? 8 : 0, w = UW - 28 - (dot ? dot + 6 : 0);
   int n = ui_count_lines(F_SMALL, status, w, status_n);
   if (n == 1) {
