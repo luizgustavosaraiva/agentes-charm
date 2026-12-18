@@ -65,6 +65,7 @@ passos (`--only pair,talk,…` para escolher; os outros dependem de `pair`):
 | `wifi` | sem rede, a tela diz por quê; com rede, volta a conversar |
 | `selftest` | abre Ajustes › Testar a placa e faz o que a tela pede (cores, botões do perfil, toque, fala, som); confere a linha `AUTOTESTE` sem nenhuma falha |
 | `home-info` | (servidor falso) Ajustes › Tela principal pelo toque (segurando a hora): a tela com relógio sem e com lembretes, texto longo, "Te chamo pelo Charm", terminou, lembrete perdido, Sem IA, sem Wi-Fi, bateria fraca, ouvindo e falando; confere que o agente continua animado e volta ao agente grande segurando a hora grande |
+| `telas` | (servidor falso) as telas dos agentes e o Mural: o Mural vazio pelo menu; uma lista abre sozinha, o toque marca e, ao sair, o `view.done` chega e a tela volta confirmada; a lista longa em páginas, a toda marcada, cartões de 4 e 6 linhas; o passo a passo passa deslizando e o timer do passo toca com o nome; timers com nome (1 e 4), um tocando, calado virando para baixo (ou pelo toque); o Mural cheio com as 3 mais novas; sem internet a tela abre do Mural, marca, e o que mudou vai quando a conexão volta; o agente fecha uma tela |
 | `ota` | o app pede a atualização, o Charm baixa a imagem da sua placa, confere e grava, reinicia e volta |
 
 Os passos tocam nos botões **pelo nome**: cada tela do núcleo registra os botões que desenhou (o nome e a área, em

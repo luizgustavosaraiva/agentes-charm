@@ -14,7 +14,9 @@
 // recusa uma), POST /_fake/reminder {op:"set"|"cancel"|"sync", …} (um lembrete marcado, cancelado, ou a lista do que
 // está aberto, como o servidor de verdade manda), POST /_fake/tz {tz} (o fuso do `ready`; null: um servidor antigo,
 // sem fuso nem lembretes), POST /_fake/status {agentId, text} (a linha de estado sob o agente, como o "Te chamo pelo
-// Charm" do servidor de verdade; texto vazio a tira), GET /_fake/state.
+// Charm" do servidor de verdade; texto vazio a tira), POST /_fake/view {frame} (uma tela de agente, como o
+// `charm_show`: lista, cartão, passo a passo ou timers; `id`, `agentId` e `agentName` têm padrão),
+// POST /_fake/view-close {id} (o agente fechou a tela), GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -50,6 +52,7 @@ type Socket = {
     agentId?: string;
     talkBytes: number;
     call?: string;
+    views?: boolean;  // o firmware sabe das telas dos agentes
     speaking?: AbortController;
     // A despedida do agente: a fala acabou e, sem a pessoa falar de novo na espera, o servidor desliga.
     hangingUp?: ReturnType<typeof setTimeout>;
@@ -87,6 +90,11 @@ export function startFakeServer(port: number) {
   // Os lembretes abertos (como `charm_reminders` no servidor de verdade) e os `reminder.answer` que o Charm mandou.
   const reminders = new Map<string, Record<string, unknown>>();
   const answers: Record<string, unknown>[] = [];
+  // As telas dos agentes (como `charm_views` no servidor de verdade) e os `view.done` que o Charm mandou.
+  const views = new Map<string, Record<string, unknown>>();
+  const closedViews = new Set<string>();
+  const viewDones: Record<string, unknown>[] = [];
+  let viewSeq = 0;
   // O fuso do `ready`, como o servidor de verdade manda (o da pessoa no workspace); null: um servidor antigo, que não
   // manda fuso nem sabe de lembretes.
   let tz: { zone: string; posix: string } | null = { zone: "America/Sao_Paulo", posix: "<-03>3" };
@@ -316,6 +324,27 @@ export function startFakeServer(port: number) {
           }
           return Response.json({ ok: true, sockets: sockets.size });
         }
+        case "POST /_fake/view": {
+          const { frame } = (await req.json().catch(() => ({}))) as { frame?: Record<string, unknown> };
+          const id = String(frame?.id ?? `view-${++viewSeq}`);
+          const view = { agentId: FAKE_AGENTS[0].id, agentName: FAKE_AGENTS[0].name, ...frame, type: "view", id };
+          views.set(id, view);
+          closedViews.delete(id);
+          let shown = 0;
+          for (const ws of sockets)
+            if (ws.data.views) {
+              send(ws, view);
+              shown++;
+            }
+          return Response.json({ ok: true, id, shown });
+        }
+        case "POST /_fake/view-close": {
+          const { id } = (await req.json().catch(() => ({}))) as { id?: string };
+          views.delete(id ?? "");
+          closedViews.add(id ?? "");
+          for (const ws of sockets) if (ws.data.views) send(ws, { type: "view.close", id });
+          return Response.json({ ok: true });
+        }
         case "POST /_fake/status": {
           const { agentId, text } = (await req.json().catch(() => ({}))) as { agentId?: string; text?: string };
           for (const ws of sockets) send(ws, { type: "status", agentId: agentId ?? FAKE_AGENTS[0].id, text: text ?? "" });
@@ -353,6 +382,8 @@ export function startFakeServer(port: number) {
             decides,
             answers,
             reminders: [...reminders.values()],
+            views: [...views.values()],
+            viewDones,
           });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
@@ -385,10 +416,13 @@ export function startFakeServer(port: number) {
             agents: FAKE_AGENTS,
             listen: ["opus"],
             // Como o servidor de verdade: as anotações dos apps do Charm (`note`) e os lembretes, e o fuso da pessoa.
-            features: [...(tz ? ["note", "reminder"] : ["note"]), ...(calls ? ["call"] : [])],
+            features: [...(tz ? ["note", "reminder", "views"] : ["note"]), ...(calls ? ["call"] : [])],
             ...(tz ? { tz } : {}),
           });
           if (tz && features.includes("reminder")) remindersTo(ws);
+          // As telas: só um Charm que as sabe; as fechadas enquanto ele estava fora saem dele ao conectar.
+          ws.data.views = Boolean(tz) && features.includes("views");
+          if (ws.data.views) for (const id of closedViews) send(ws, { type: "view.close", id });
         } else if (f.type === "select") ws.data.agentId = f.agentId;
         else if (f.type === "call.start") {
           // Como o servidor de verdade: atende quem tem IA; quem não tem encerra com o motivo.
@@ -451,6 +485,21 @@ export function startFakeServer(port: number) {
               delete r.missed;
             } else r.missed = f.why ?? "unanswered";
             send(ws, { type: "reminder", op: "set", ...r });
+          }
+        } else if (f.type === "view.done") {
+          // Como o servidor de verdade: aplica o que a pessoa mudou (valores absolutos), manda a tela de volta como
+          // confirmação e a nota entra na conversa (aqui, só o `sent`).
+          viewDones.push(f);
+          const view = views.get(f.id ?? "");
+          if (view) {
+            const done = f as unknown as { changes?: { item: string; done: boolean }[]; step?: number };
+            for (const c of done.changes ?? []) {
+              const item = (view.items as { id: string; done: boolean }[] | undefined)?.find((i) => i.id === c.item);
+              if (item) item.done = c.done;
+            }
+            if (typeof done.step === "number") view.current = done.step;
+            send(ws, view);
+            send(ws, { type: "sent", agentId: view.agentId });
           }
         } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
         else if (f.type === "ping") send(ws, { type: "pong" });
