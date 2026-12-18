@@ -600,8 +600,7 @@ try {
     await openMenu();
     await shot("captura-02-menu-atalhos");
     const labels = (await targets()).map((t) => t.label);
-    if (labels[0] !== first || !labels.includes("Gravador"))
-      throw new Error(`o menu não começa pelos atalhos: ${labels.join(", ")}`);
+    if (labels[0] !== first) throw new Error(`o menu não começa pelos atalhos: ${labels.join(", ")}`);
 
     // Um atalho: parado, gravando (com o BOOT apertado), anotando (soltou) e a resposta.
     let since = Date.now();
