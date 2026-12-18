@@ -47,6 +47,11 @@ jobs:
         run: |
           cc -Ifirmware/core -Ifirmware/ports/include sim/gesture-test.c firmware/core/gesture.c -lm -o firmware/build/sim/gesture-test
           firmware/build/sim/gesture-test
+      - name: Avisos, foco, lugares e a primeira tela do dia
+        run: |
+          cc -Ifirmware/core -Ifirmware/ports/include sim/avisos-test.c firmware/core/places.c firmware/core/wake.c \
+            firmware/core/focus.c firmware/core/notices.c firmware/core/reminders.c -lm -o firmware/build/sim/avisos-test
+          firmware/build/sim/avisos-test
       - name: Testes de cada placa e de cada perfil de teste (sim/perfis)
         run: |
           for b in $(ls firmware/boards) $(ls sim/perfis | sed 's/\.h$//'); do

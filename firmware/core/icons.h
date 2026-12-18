@@ -19,6 +19,7 @@ typedef enum {
   ICON_REMINDERS,  // Lembretes (os que os agentes marcaram)
   ICON_SETTINGS,   // Ajustes
   ICON_ABOUT,      // Sobre
+  ICON_FOCUS,      // Foco (os avisos esperam)
   ICON_COUNT
 } icon_t;
 

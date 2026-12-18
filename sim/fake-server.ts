@@ -14,7 +14,9 @@
 // recusa uma), POST /_fake/reminder {op:"set"|"cancel"|"sync", …} (um lembrete marcado, cancelado, ou a lista do que
 // está aberto, como o servidor de verdade manda), POST /_fake/tz {tz} (o fuso do `ready`; null: um servidor antigo,
 // sem fuso nem lembretes), POST /_fake/status {agentId, text} (a linha de estado sob o agente, como o "Te chamo pelo
-// Charm" do servidor de verdade; texto vazio a tira), GET /_fake/state.
+// Charm" do servidor de verdade; texto vazio a tira), POST /_fake/notice {text, urgent?, agentId?} (um aviso de um
+// agente, a ferramenta charm_notify), POST /_fake/avisos {on} (se o `ready` anuncia "notices", "focus" e "places"),
+// GET /_fake/state.
 // Agentes: um que responde ("Lodi") e um sem IA ("Sem IA").
 import { createHash } from "node:crypto";
 
@@ -87,11 +89,19 @@ export function startFakeServer(port: number) {
   // Os lembretes abertos (como `charm_reminders` no servidor de verdade) e os `reminder.answer` que o Charm mandou.
   const reminders = new Map<string, Record<string, unknown>>();
   const answers: Record<string, unknown>[] = [];
+  // Os avisos, o foco e os lugares (ADR 0310 do agentes.chat): se o servidor os anuncia, e o que o Charm mandou (o
+  // último `prefs`, os `notice.seen` e os `event`), para os testes conferirem.
+  let avisos = true;
+  let prefs: Record<string, unknown> | null = null;
+  const seen: string[] = [];
+  const events: Record<string, unknown>[] = [];
   // O fuso do `ready`, como o servidor de verdade manda (o da pessoa no workspace); null: um servidor antigo, que não
   // manda fuso nem sabe de lembretes.
   let tz: { zone: string; posix: string } | null = { zone: "America/Sao_Paulo", posix: "<-03>3" };
   const remindersTo = (ws: Socket) => {
-    const open = [...reminders.values()].sort((a, b) => Date.parse(String(a.at)) - Date.parse(String(b.at))).slice(0, 8);
+    // Os de lugar (sem hora) vão por último, como no servidor de verdade.
+    const when = (r: Record<string, unknown>) => (r.at ? Date.parse(String(r.at)) : Number.MAX_SAFE_INTEGER);
+    const open = [...reminders.values()].sort((a, b) => when(a) - when(b)).slice(0, 8);
     send(ws, { type: "reminder", op: "sync", ids: open.map((r) => r.id) });
     for (const r of open) send(ws, { type: "reminder", op: "set", ...r });
   };
@@ -338,6 +348,24 @@ export function startFakeServer(port: number) {
             }
           return Response.json({ ok: true });
         }
+        case "POST /_fake/avisos": {
+          avisos = ((await req.json().catch(() => ({}))) as { on?: boolean }).on !== false;
+          return Response.json({ ok: true });
+        }
+        case "POST /_fake/notice": {
+          // Um aviso de um agente (a ferramenta charm_notify): {text, urgent?, agentId?}.
+          const f = (await req.json().catch(() => ({}))) as { text?: string; urgent?: boolean; agentId?: string };
+          const frame = {
+            type: "notice",
+            id: `n${++seq}`,
+            agentId: f.agentId ?? FAKE_AGENTS[0].id,
+            text: f.text ?? "Um aviso",
+            urgent: !!f.urgent,
+            at: Math.floor(Date.now() / 1000),
+          };
+          for (const ws of sockets) send(ws, frame);
+          return Response.json({ ok: true, id: frame.id, sockets: sockets.size });
+        }
         case "POST /_fake/tz": {
           tz = ((await req.json().catch(() => ({}))) as { tz?: typeof tz }).tz ?? null;
           return Response.json({ ok: true });
@@ -353,6 +381,9 @@ export function startFakeServer(port: number) {
             decides,
             answers,
             reminders: [...reminders.values()],
+            prefs,
+            seen,
+            events,
           });
       }
       return new Response("não existe no servidor de teste", { status: 404 });
@@ -385,7 +416,11 @@ export function startFakeServer(port: number) {
             agents: FAKE_AGENTS,
             listen: ["opus"],
             // Como o servidor de verdade: as anotações dos apps do Charm (`note`) e os lembretes, e o fuso da pessoa.
-            features: [...(tz ? ["note", "reminder"] : ["note"]), ...(calls ? ["call"] : [])],
+            features: [
+              ...(tz ? ["note", "reminder"] : ["note"]),
+              ...(calls ? ["call"] : []),
+              ...(avisos ? ["notices", "focus", "places"] : []),
+            ],
             ...(tz ? { tz } : {}),
           });
           if (tz && features.includes("reminder")) remindersTo(ws);
@@ -452,7 +487,10 @@ export function startFakeServer(port: number) {
             } else r.missed = f.why ?? "unanswered";
             send(ws, { type: "reminder", op: "set", ...r });
           }
-        } else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
+        } else if (f.type === "prefs") prefs = f;
+        else if (f.type === "notice.seen") seen.push(f.id ?? "");
+        else if (f.type === "event") events.push(f);
+        else if (f.type === "find.status") finds.push({ state: f.state ?? "", by: f.by });
         else if (f.type === "ping") send(ws, { type: "pong" });
       },
     },

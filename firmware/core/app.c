@@ -20,6 +20,8 @@
 #include "agent.h"
 #include "cJSON.h"
 #include "app.h"
+#include "app_ui.h"
+#include "avisos.h"
 #include "config.h"
 #include "sound.h"
 #include "board_info.h"
@@ -31,6 +33,8 @@
 #include "os.h"
 #include <time.h>
 #include "face.h"
+#include "focus.h"
+#include "places.h"
 #include "gestures.h"
 #include "launcher.h"
 #include "kv.h"
@@ -76,10 +80,10 @@ typedef struct {
   bool done;          // terminou um trabalho que a pessoa ainda não leu (ponto verde)
 } agent_state_t;
 
-static uint16_t *fb;
+uint16_t *fb;
 static int16_t *rec;
 static bool screen_on = true;
-static int64_t last_activity;
+int64_t last_activity;
 #define DIZZY_MS 2500
 static int64_t dizzy_until;  // chacoalhado: tonto até aqui (na tela principal)
 BIG_STATIC static agent_t agents[LINK_MAX_AGENTS];
@@ -105,13 +109,13 @@ BIG_STATIC static link_event_t reply_queue[REPLY_QUEUE];
 static int reply_queued;
 
 // Antes de conhecer os agentes: o braço direito com a cara padrão dele.
-static const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .eyes = "round", .accessory = "headset"};
+const agent_t PLACEHOLDER = {.name = "agentes.chat", .color = "teal", .eyes = "round", .accessory = "headset"};
 
 static int64_t now_ms(void) { return os_us() / 1000; }
 static void reminder_event(const link_reminder_t *m);
 static void reminder_screen(const char *id, bool ringing);
 static void flush_changed(int y0, int y1);
-static int64_t wall_now(void);
+int64_t wall_now(void);
 static void tz_online(void);
 static bool reminders_report(void);
 
@@ -242,6 +246,8 @@ static const char *caption(char *buf, size_t size, bool *warn) {
     else snprintf(buf, size, "Em segundo plano: %s", st->work);
     return buf;
   }
+  const char *quiet = avisos_caption(buf, size);  // em foco, a tela diz desde quando e o que espera
+  if (quiet) return quiet;
   // Com ligação, a legenda ensina os dois jeitos do BOOT (o botão verde tem a palavra "Ligar" embaixo).
   return call_available() ? "Segure BOOT p/ falar · 2× p/ ligar" : "Segure BOOT para falar";
 }
@@ -373,7 +379,7 @@ static void home_info_update(void) {
       const reminder_t *r = reminders_at(i);
       if (r->state != REM_WAITING) continue;  // o perdido aparece na legenda; o já visto, em nenhum lugar
       int n = info.reminder_count++;
-      reminder_when(r->at, wall ? wall : r->at, info.reminders[n].when, sizeof info.reminders[n].when);
+      reminder_label(r, wall, info.reminders[n].when, sizeof info.reminders[n].when);
       strlcpy(info.reminders[n].text, r->text, sizeof info.reminders[n].text);
     }
   }
@@ -562,7 +568,7 @@ static void set_doze(bool on) {
   }
 }
 
-static void set_screen(bool on) {
+void set_screen(bool on) {
   if (on == screen_on) {
     if (on) display_backlight(settings.brightness);
     return;
@@ -584,7 +590,7 @@ static void set_screen(bool on) {
 // Um som do app (sounds.h), só com volume e nunca por cima de uma fala. Sempre acompanha algo dito na tela.
 // Um som do app, no volume dos Ajustes. Enquanto o Charm toca para ser encontrado, nenhum outro som entra no meio
 // (o volume está no máximo e o que chega espera na tela).
-static void cue(sound_id_t id) {
+void cue(sound_id_t id) {
   if (settings.volume && !finding) audio_cue(id);
 }
 
@@ -771,7 +777,7 @@ static void close_reply(void) {
   link_event_free(&reply_now);
   reply_open = false;
   last_activity = now_ms();
-  if (!reply_queued && dec_open < 0 && decision_count) {  // o pedido que esperava, sem o status de outro
+  if (!reply_queued && dec_open < 0 && decision_count && !focus_active()) {  // o pedido que esperava (em foco, espera)
     dec_open = decision_count - 1;
     dec_status[0] = 0;
     dec_warn = false;
@@ -801,6 +807,11 @@ static void close_decision(void) {
   dec_open = -1;
   dec_sent_at = 0;
   show_home();
+}
+
+bool decisions_show_waiting(void) {
+  if (dec_open < 0 && decision_count && !reply_open) open_decision(0);
+  return dec_open >= 0;
 }
 
 // Manda a resposta ao servidor (e diz na tela que mandou). `choice` só vale com LINK_ANSWER_CHOICE.
@@ -1027,6 +1038,8 @@ static void settings_changed(int sel) {
     touch_set_hold_ms(700);  // dentro dos Ajustes; na tela principal vale home_hold_ms()
   } else if (sel == SET_HOME) {
     LOGI(TAG, "tela principal: %s", settings.home_info ? "agente menor com relógio" : "agente grande");
+  } else if (sel == SET_NOTICES || sel == SET_MORNING) {
+    avisos_prefs();
   }
 }
 
@@ -1034,7 +1047,7 @@ static bool clocks_tick(void);
 
 // Espera um botão ou um gesto (até `ms`). Devolve false se nada aconteceu, ou se o alarme ou o temporizador tocou no
 // meio (a tela de quem chamou precisa ser desenhada de novo).
-static bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
+bool input_wait(button_event_t *e, touch_gesture_t *g, int ms) {
   *g = TOUCH_NONE;
   motion_policy();
   int64_t until = now_ms() + ms;
@@ -1316,31 +1329,41 @@ static void wifi_menu(void) {
       // Uma rede: conectar agora ou esquecer.
       char ssid[33];
       strlcpy(ssid, nets[sel].ssid, sizeof ssid);
-      const char *opts[] = {"Conectar agora", "Esquecer esta rede", "Voltar"};
+      // O lugar da rede (avisos.c): os lembretes "ao chegar em casa" tocam ao conectar a ela.
+      enum { NET_CONNECT, NET_PLACE, NET_FORGET, NET_BACK, NET_OPTS };
+      const char *opts[NET_OPTS] = {"Conectar agora", "Lugar", "Esquecer esta rede", "Voltar"};
+      bool connected = w.state == WIFI_CONNECTED && strcmp(w.ssid, ssid) == 0;
       int o = 0;
       for (;;) {
-        ui_draw_menu(fb, ssid, opts, NULL, 3, o,
+        const char *net_values[NET_OPTS] = {"", place_label(places_of(ssid)), "", ""};
+        ui_draw_menu(fb, ssid, opts, net_values, NET_OPTS, o,
                      has_touch ? "Deslize · toque escolhe · direita volta" : "PLUS próximo · BOOT escolhe · PWR volta");
         present(fb);
         if (!input_wait(&e, &g, 30000)) break;
         pressed = g == TOUCH_NONE && e.pressed;
         if ((pressed && e.button == BTN_PWR) || g == TOUCH_RIGHT) break;
-        if (pressed && e.button == BTN_PLUS) o = (o + 1) % 3;
-        else if (g == TOUCH_DOWN) o = o < 2 ? o + 1 : o;
+        if (pressed && e.button == BTN_PLUS) o = (o + 1) % NET_OPTS;
+        else if (g == TOUCH_DOWN) o = o < NET_OPTS - 1 ? o + 1 : o;
         else if (g == TOUCH_UP) o = o > 0 ? o - 1 : 0;
         else if ((pressed && e.button == BTN_BOOT) || g == TOUCH_TAP) {
+          if (o == NET_PLACE) {
+            avisos_place_menu(ssid, connected);
+            continue;
+          }
           char line[80];
-          if (o == 0) {
+          if (o == NET_CONNECT) {
             wifi_connect_to(ssid);
             snprintf(line, sizeof line, "Entrando em %s", ssid);
             ui_draw_message(fb, "Conectando", line);
-          } else if (o == 1) {
+          } else if (o == NET_FORGET) {
             wifi_forget_network(ssid);
-            if (w.state == WIFI_CONNECTED && strcmp(w.ssid, ssid) == 0) wifi_reconnect();
+            places_forget(ssid);
+            avisos_prefs();
+            if (connected) wifi_reconnect();
             snprintf(line, sizeof line, "%s foi esquecida", ssid);
             ui_draw_message(fb, "Rede esquecida", line);
           }
-          if (o < 2) {
+          if (o != NET_BACK) {
             present(fb);
             os_delay_ms(1500);
           }
@@ -1623,6 +1646,7 @@ static void handle_link(link_event_t *e) {
       if (finding) link_find_status("ringing", NULL);  // a conexão caiu e voltou no meio da procura
       tz_online();
       reminders_report();  // o que a pessoa escolheu (ou o que não tocou) sem conexão
+      avisos_online();     // os avisos vistos, as chegadas e saídas e a primeira tela do dia, sem conexão
       // O servidor manda de novo o que ainda espera; o que foi decidido no app enquanto estava fora some daqui.
       while (decision_count) decision_remove(0);
       refresh_agents();
@@ -1745,6 +1769,7 @@ static void handle_link(link_event_t *e) {
         d->pages = ui_decision_pages(&v);
       }
       LOGI(TAG, "pedido: %s", decisions[at].title);
+      if (avisos_hold_decision()) break;  // em foco: espera em silêncio, e aparece no resumo ao sair
       cue(SND_ATTENTION);
       if (!reply_open && dec_open < 0 && !finding && !call_on) open_decision(at);
       else if (!screen_on) set_screen(true);
@@ -1758,6 +1783,9 @@ static void handle_link(link_event_t *e) {
       break;
     case LINK_REMINDER:
       reminder_event(e->rem);
+      break;
+    case LINK_NOTICE:
+      avisos_notice(e->notice);  // aparece pela volta do relógio (clocks_tick), quando a tela pode
       break;
     case LINK_CALL_READY:
     case LINK_CALL_END:
@@ -2203,7 +2231,7 @@ static void stats_tick(void) {
 // sempre: a fala marcada com o app, ou uma anotação escrita quando o servidor sabe ("note").
 
 // Sem uso pelo tempo dos Ajustes: a tela de app fecha e a principal apaga como sempre.
-static bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
+bool screen_idle(void) { return settings.screen_s && now_ms() - last_activity > settings.screen_s * 1000LL; }
 
 #define RING_MS 60000  // tocando sem ninguém parar: desiste depois de 1 minuto e avisa na tela
 #define ALARM_MIN_VOLUME 60  // o alarme toca alto mesmo com o volume baixo nos Ajustes
@@ -2257,8 +2285,6 @@ static void ring(icon_t icon, const char *title, const char *detail) {
   while (has_touch && touch_down_now()) os_delay_ms(30);  // o dedo que parou não vira outro gesto
 }
 
-static int tapped(touch_gesture_t g, const app_buttons_t *bs);
-static bool app_back(const button_event_t *e, touch_gesture_t g);
 
 // ---- Lembretes ----
 // Os que os agentes marcam ("me lembra às 15h de ligar pro médico"): guardados no Charm (reminders.c), tocam pelo
@@ -2267,7 +2293,7 @@ static bool app_back(const button_event_t *e, touch_gesture_t g);
 
 // A hora certa agora, em segundos desde 1970, ou 0 se o Charm ainda não pegou a hora pelo Wi-Fi (o relógio do chip
 // recomeça em 1970 quando a energia é cortada).
-static int64_t wall_now(void) {
+int64_t wall_now(void) {
   time_t now = time(NULL);
   struct tm tm;
   localtime_r(&now, &tm);
@@ -2371,7 +2397,7 @@ static void reminder_screen(const char *id_in, bool ringing) {
     reminder_agent(r, &who);
     char when[32];
     int64_t wall = wall_now();
-    reminder_when(r->at, wall ? wall : r->at, when, sizeof when);
+    reminder_label(r, wall, when, sizeof when);
     ui_reminder_t v = {.who = &who,
                        .when = when,
                        .text = r->text,
@@ -2455,7 +2481,8 @@ static void reminder_screen(const char *id_in, bool ringing) {
     agent_t who;
     reminder_agent(r, &who);
     char when[32];
-    reminder_when(r->set_at, wall_now() ? wall_now() : r->set_at, when, sizeof when);
+    if (r->place) reminder_label(r, wall_now(), when, sizeof when);
+    else reminder_when(r->set_at, wall_now() ? wall_now() : r->set_at, when, sizeof when);
     ui_reminder_t v = {.who = &who, .when = when, .text = r->text, .why = reminder_why_text(r->why),
                        .why_short = reminder_why_short(r->why), .status = unanswered ? NULL : status,
                        .status_short = unanswered ? NULL : status_short, .warn = warn, .hint = "",
@@ -2482,6 +2509,7 @@ static void reminder_event(const link_reminder_t *m) {
     strlcpy(r.agent_name, m->agent_name, sizeof r.agent_name);
     strlcpy(r.text, m->text, sizeof r.text);
     r.at = r.set_at = m->at;
+    r.place = m->place;
     int a = link_agent_index(m->agent);
     if (a >= 0) {  // a aparência de agora, para a tela sem a lista (o Charm ligou sem conexão)
       strlcpy(r.agent_name, agents[a].name, sizeof r.agent_name);
@@ -2496,7 +2524,7 @@ static void reminder_event(const link_reminder_t *m) {
                                                                    : REM_WHY_NONE;
     char when[32];
     int64_t wall = wall_now();
-    reminder_when(r.at, wall ? wall : r.at, when, sizeof when);
+    reminder_label(&r, wall, when, sizeof when);
     switch (reminders_set(&r, missed, wall)) {
       case REM_SET_ADDED: LOGI(TAG, "lembrete de %s para %s: %s", r.agent_name, when, r.text); break;
       case REM_SET_UPDATED: LOGI(TAG, "lembrete mudado, %s: %s", when, r.text); break;
@@ -2540,7 +2568,7 @@ static void reminders_app(void) {
       if (r->state == REM_DONE) continue;
       agent_t who;
       reminder_agent(r, &who);
-      reminder_when(r->at, wall ? wall : r->at, whens[n], sizeof whens[n]);
+      reminder_label(r, wall, whens[n], sizeof whens[n]);
       strlcpy(whos[n], who.name, sizeof whos[n]);
       rows[n] = (ui_reminder_row_t){.when = whens[n], .who = whos[n], .text = r->text, .missed = r->state == REM_MISSED};
       index_of[n++] = i;
@@ -2649,8 +2677,11 @@ static bool clocks_tick(void) {
     ring(ICON_CLOCK, "Alarme", at);
     rang = true;
   }
+  // Os avisos, os lugares e a primeira tela do dia (avisos.c): um aviso espera a ligação, a fala e a resposta aberta.
+  bool can_show = !call_on && !talking_now && !reply_open && mood != MOOD_LISTEN && mood != MOOD_SENDING;
+  if (avisos_tick(screen_on, can_show)) rang = true;
   // Os lembretes: na primeira vez que o relógio fica certo, os que passaram com o Charm desligado viram perdidos;
-  // depois, o primeiro que chegou à hora toca.
+  // depois, o primeiro que chegou à hora (ou ao lugar) toca.
   static bool clock_seen;
   int64_t wall = wall_now();
   if (wall && !clock_seen) {
@@ -2661,7 +2692,7 @@ static bool clocks_tick(void) {
       reminders_report();
     }
   }
-  int due = wall ? reminders_due(wall) : -1;
+  int due = reminders_due(wall);
   if (due >= 0) {
     before_ringing();
     reminder_screen(reminders_at(due)->id, true);
@@ -2672,7 +2703,7 @@ static bool clocks_tick(void) {
 }
 
 // Voltar de um app: PWR, ou deslizar para baixo ou para a direita.
-static bool app_back(const button_event_t *e, touch_gesture_t g) {
+bool app_back(const button_event_t *e, touch_gesture_t g) {
   return g == TOUCH_DOWN || g == TOUCH_RIGHT || (g == TOUCH_NONE && e->pressed && e->button == BTN_PWR);
 }
 
@@ -2681,7 +2712,7 @@ static bool pressed_button(const button_event_t *e, touch_gesture_t g, button_t 
 }
 
 // O botão de tela tocado (TOUCH_TAP), ou -1.
-static int tapped(touch_gesture_t g, const app_buttons_t *bs) {
+int tapped(touch_gesture_t g, const app_buttons_t *bs) {
   if (g != TOUCH_TAP) return -1;
   int x, y;
   touch_where(&x, &y);
@@ -3101,6 +3132,7 @@ static void launcher_states(icon_state_t *st) {
   st[ICON_TIMER].badge = countdown_running();
   st[ICON_REMINDERS].badge = reminders_visible() > 0;  // o ponto: há lembrete guardado
   st[ICON_REMINDERS].alert = reminders_missed() >= 0;  // âmbar: um perdido espera a pessoa
+  st[ICON_FOCUS].badge = focus_active();               // o ponto: em foco
 }
 
 // Abre o ícone; true se ele levou a pessoa a falar com o agente (o menu fecha, e a resposta chega na tela principal).
@@ -3120,6 +3152,7 @@ static bool launcher_open(icon_t id) {
     case ICON_REMINDERS: reminders_app(); break;
     case ICON_SETTINGS: open_settings(); break;
     case ICON_ABOUT: about_screen(); break;
+    case ICON_FOCUS: talked = avisos_focus_app(); break;  // um pedido que esperou abre na tela principal
     default:
       break;
   }
@@ -3820,6 +3853,12 @@ static void call_screen(void) {
 // com "Acender ao pegar"). Acesa: chacoalhar deixa o agente tonto por um instante, e qualquer movimento conta como uso
 // (a tela não apaga na mão de alguém).
 static void home_gesture(gesture_t g) {
+  // Virar para baixo na tela principal acesa entra em foco; desvirar mostra a saída (avisos.c).
+  if ((g == GESTURE_FACE_DOWN || g == GESTURE_FACE_UP) && screen_on && !reply_open && dec_open < 0 && !finding &&
+      !call_on && mood == MOOD_IDLE) {
+    if (avisos_turned(g == GESTURE_FACE_DOWN)) redraw();
+    return;
+  }
   if (g != GESTURE_SHAKE && g != GESTURE_PICKUP) return;  // virar para baixo só vale tocando (o alarme, o lembrete)
   last_activity = now_ms();
   if (!screen_on) {
@@ -3850,6 +3889,7 @@ void app_run(void) {
   power_init();
   tz_boot();  // o último fuso que o servidor mandou, ou o de Brasília
   reminders_init();
+  avisos_init();  // o foco, os lugares e o que o `prefs` diz ao servidor
   has_touch = touch_init();
   pm_init();
   link_set_speak(settings.speak);

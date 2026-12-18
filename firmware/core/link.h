@@ -34,6 +34,7 @@ typedef enum {
   LINK_REMINDER,      // um lembrete que um agente marcou (ou cancelou): `rem`
   LINK_CALL_READY,    // o servidor atendeu a ligação com o agente `agent`
   LINK_CALL_END,      // o servidor encerrou a ligação: `text` o motivo, nas palavras da tela; `live` = foi o agente
+  LINK_NOTICE,        // um aviso que um agente mandou sozinho: `notice` (só com "notices" no hello)
 } link_event_type_t;
 
 // Um lembrete do servidor (o frame `reminder`, só para quem anuncia "reminder" no hello): marcar ou mudar (`set`),
@@ -46,7 +47,8 @@ typedef struct {
   char id[40];
   char agent[40], agent_name[40];  // quem marcou (o nome, para quando o agente não está na lista do Charm)
   char text[LINK_REM_TEXT];
-  int64_t at;      // quando toca (segundos desde 1970, UTC); 0 se não veio
+  int64_t at;      // quando toca (segundos desde 1970, UTC); 0 se não veio (um de lugar)
+  uint8_t place;   // ou o lugar onde toca (place_t de places.h), sem hora: só com "places" no hello
   char missed[12];  // o servidor já o sabe perdido: "off", "late" ou "unanswered"; vazio se não
   char ids[LINK_REM_SYNC][40];
   int id_count;
@@ -111,6 +113,7 @@ typedef struct {
   link_reply_t reply;
   link_decision_t *dec;  // LINK_DECISION: os campos de decisions2 (os_big_alloc; link_event_free libera; pode ser NULL)
   link_reminder_t *rem;  // LINK_REMINDER (os_big_alloc; link_event_free libera)
+  struct link_notice *notice;  // LINK_NOTICE (os_big_alloc; link_event_free libera)
 } link_event_t;
 
 void link_start(void);
@@ -193,3 +196,31 @@ void link_update_status(const char *state, const char *text);
 // Diz ao app como vai o Encontrar dispositivo: `state` "ringing" (começou a tocar) ou "stopped" (`by`: "touch",
 // "button", "timeout" ou "app"). Devolve false se não deu para dizer (sem conexão): quem chama tenta de novo ao voltar.
 bool link_find_status(const char *state, const char *by);
+
+// ---- Avisos, foco e lugares (só com um servidor que anuncia "notices" e "places" no `ready`) ----
+// Um aviso que um agente mandou sozinho (o frame `notice`), para quem ligou "Avisos dos agentes" nos Ajustes.
+#define LINK_NOTICE_TEXT 404  // até 200 caracteres, com folga para o UTF-8
+typedef struct link_notice {
+  char id[40];
+  char agent[40];
+  char text[LINK_NOTICE_TEXT];
+  bool urgent;
+  int64_t at;  // quando o agente mandou (segundos desde 1970); 0 se não veio
+} link_notice_t;
+
+// O que os Ajustes dizem ao servidor no `prefs`, além de falar as respostas: quais avisos tocam, se está em foco, se
+// quer o resumo ao acordar e os lugares com alguma rede marcada (um bit por lugar, places.h). Vai ao conectar e
+// sempre que muda; um servidor sem "notices" recebe só o `speak`, e sem "places" fica sem os lugares.
+typedef struct {
+  uint8_t notices;  // settings_notices_t: 0 desligado, 1 só urgentes, 2 todos
+  bool focus, morning;
+  unsigned places;
+} link_prefs_t;
+void link_set_prefs(const link_prefs_t *p);
+// A pessoa viu o aviso `id` (Ok). false sem conexão (quem chama tenta de novo ao voltar).
+bool link_notice_seen(const char *id);
+// Chegou a um lugar ou saiu dele ("casa", "trabalho"), em `at` (segundos desde 1970; 0: agora). false sem conexão ou
+// num servidor sem "places" (quem chama guarda e tenta de novo).
+bool link_place_event(const char *place, bool arrived, int64_t at);
+// A primeira tela do dia, em `at`. false sem conexão ou num servidor sem "notices".
+bool link_wake_event(int64_t at);

@@ -4,12 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ui_apps_kit.h"
 #include "ui_kit.h"
-
-// Nas telas quadradas as medidas são as das de 240×240, com a dica presa ao pé do quadro e tudo centrado em UW / 2.
-// Na deitada (WIDE) cada app tem o seu arranjo: o número grande em cima, os botões mais baixos e a dica numa linha.
-#define HINT_Y (WIDE ? UH - 17 : UH - 26)  // 214 nas telas de 240
-#define BUTTON_H (WIDE ? 28 : 34)
 
 // Os alvos de toque que não são botões da lista (os botões são 0, 1, 2…).
 enum { ALARM_TOGGLE = 100, TIMER_MINUS, TIMER_PLUS };
@@ -35,9 +31,8 @@ static int grow_of(int h) {
   return grow < 4 ? 4 : grow;
 }
 
-// Uma fileira de até 3 botões lado a lado em `y`, com o alvo de toque crescendo para cima e para baixo até 7 mm.
-static void button_row(uint16_t *fb, int y, const char *const *labels, int count, int primary, int focus,
-                       app_buttons_t *out) {
+void button_row(uint16_t *fb, int y, const char *const *labels, int count, int primary, int focus,
+                app_buttons_t *out) {
   const int h = BUTTON_H, gap = 8, x0 = 12, w = (UW - 2 * x0 - (count - 1) * gap) / (count ? count : 1);
   int grow = grow_of(h);
   char line[40];
@@ -52,8 +47,7 @@ static void button_row(uint16_t *fb, int y, const char *const *labels, int count
   }
 }
 
-// A dica no pé da tela. `shorter`: a mesma dica, mais curta, usada quando `hint` não cabe (NULL: corta `hint`).
-static void hint_line_or(uint16_t *fb, const char *hint, const char *shorter) {
+void hint_line_or(uint16_t *fb, const char *hint, const char *shorter) {
   char line[96];
   int left, right;
   screen_band(HINT_Y, HINT_Y + lh(F_SMALL), 8, &left, &right);
@@ -63,9 +57,9 @@ static void hint_line_or(uint16_t *fb, const char *hint, const char *shorter) {
   draw_text(fb, F_SMALL, UW / 2, HINT_Y, line, FAINT, ALIGN_CENTER);
 }
 
-static void hint_line(uint16_t *fb, const char *hint) { hint_line_or(fb, hint, NULL); }
+void hint_line(uint16_t *fb, const char *hint) { hint_line_or(fb, hint, NULL); }
 
-static void title_line(uint16_t *fb, const char *title) {
+void title_line(uint16_t *fb, const char *title) {
   draw_text(fb, F_BODY, UW / 2, WIDE ? 2 : 8, title, MUTED, ALIGN_CENTER);
 }
 

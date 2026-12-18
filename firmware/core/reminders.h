@@ -48,6 +48,8 @@ typedef struct {
   uint8_t why;      // reminder_why_t
   uint8_t report;   // reminder_report_t
   uint8_t snoozes;  // quantas vezes foi adiado
+  uint8_t place;    // place_t: toca ao chegar a este lugar (places.h), sem hora (`at` 0); PLACE_NONE: na hora `at`
+  uint8_t due;      // o de lugar: o Charm chegou lá e ele espera tocar
 } reminder_t;
 
 // Lê o que está guardado (na partida).
@@ -77,8 +79,10 @@ void reminders_sync(const char (*ids)[40], int count);
 // O relógio ficou certo pela primeira vez desde que ligou (`now`): o que passou com o Charm desligado vira perdido.
 // Devolve quantos.
 int reminders_clock_known(int64_t now);
-// O primeiro que chegou à hora (`now`) e deve tocar, ou -1.
+// O primeiro que chegou à hora (`now`; 0 sem hora certa: só os de lugar) ou ao lugar, e deve tocar, ou -1.
 int reminders_due(int64_t now);
+// O Charm chegou ao lugar `place`: os lembretes dele vão tocar. Devolve quantos.
+int reminders_arrived(uint8_t place);
 // O primeiro perdido que a pessoa ainda não viu, ou -1.
 int reminders_missed(void);
 // A pessoa deu Ok (some), adiou (toca de novo em REMINDER_SNOOZE_MIN) ou ninguém parou (perdido): `id`, em `now`.
@@ -90,3 +94,5 @@ int reminders_next_report(int after);
 
 // "15:00" hoje, "amanhã 9:30", "ontem 15:00" ou "sex 12/12 15:00", na hora local (o fuso do Charm), vista de `now`.
 void reminder_when(int64_t at, int64_t now, char *out, int size);
+// Para quando é o lembrete: reminder_when da hora dele, ou "ao chegar em Casa" num de lugar. `now` 0: sem hora certa.
+void reminder_label(const reminder_t *r, int64_t now, char *out, int size);

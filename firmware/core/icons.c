@@ -161,6 +161,19 @@ static const char *const GLYPHS[ICON_COUNT][GRID] = {
                     "..########..",
                     "............",
                     "............"},
+    // Foco: uma lua crescente, o Charm quieto.
+    [ICON_FOCUS] = {"............",
+                    "....####....",
+                    "...###......",
+                    "..###.......",
+                    ".###........",
+                    ".###........",
+                    ".###........",
+                    ".###........",
+                    "..###.......",
+                    "...###......",
+                    "....####....",
+                    "............"},
 };
 
 // O "desligado", por cima do desenho: o Wi-Fi riscado, o alto-falante com um X no lugar das ondas.
@@ -173,11 +186,13 @@ static const char *const OFF_VOLUME[GRID] = {"............", "............", "..
 
 static const char *const LABELS[ICON_COUNT] = {"Relógio", "Cronômetro", "Temporizador", "Calorias",
                                                "Wi-Fi",   "Bateria",    "Volume",       "Atualizar",
-                                               "Encontrar", "Lembretes", "Ajustes",     "Sobre"};
+                                               "Encontrar", "Lembretes", "Ajustes",     "Sobre",
+                                               "Foco"};
 
 // A cor de cada ladrilho, entre as dos agentes do agentes.chat.
 static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green",
-                                               "violet", "teal", "amber", "rose",  "graphite", "sky"};
+                                               "violet", "teal", "amber", "rose",  "graphite", "sky",
+                                               "indigo"};
 
 const char *icon_label(icon_t id) { return id < ICON_COUNT ? LABELS[id] : ""; }
 

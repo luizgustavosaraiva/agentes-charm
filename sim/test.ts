@@ -1131,6 +1131,10 @@ try {
       answers: Record<string, any>[];
       reminders: Record<string, any>[];
       features: string[];
+      prefs: Record<string, any> | null;
+      seen: string[];
+      events: Record<string, any>[];
+      decides: Record<string, any>[];
     };
   const fakeReminder = (frame: Record<string, unknown>) =>
     fetch(`${server}/_fake/reminder`, { method: "POST", body: JSON.stringify(frame) });
@@ -1728,6 +1732,213 @@ try {
     done.push("voltou ao agente grande pela hora grande");
     await fetch(`${server}/_fake/call`, { method: "POST", body: JSON.stringify({ on: false }) });
     await reconnect();
+    return done.join("; ");
+  });
+
+  await step("avisos", async () => {
+    // Os avisos dos agentes, o modo foco, os lugares e a primeira tela do dia (ADR 0310 do agentes.chat): os Ajustes
+    // que o servidor fica sabendo, um aviso e um urgente, o foco pelo app (só o urgente passa; o resto espera e
+    // aparece no resumo ao sair), o foco virando o Charm, o lugar de uma rede e o lembrete que toca ao chegar.
+    if (!fake) return "só no servidor falso (ele manda avisos sob comando)";
+    const st = await fakeState();
+    for (const f of ["notices", "focus", "places"])
+      if (!st.features.includes(f)) throw new Error(`o hello não anuncia "${f}"`);
+    const done: string[] = [];
+    const prefs = async () => (await fakeState()).prefs ?? {};
+    const prefsBecome = (what: string, ok: (p: Record<string, any>) => boolean) =>
+      until(`o prefs com ${what}`, 8000, async () => ok(await prefs()) || undefined);
+    const fakeNotice = async (frame: Record<string, unknown>) =>
+      (await (await fetch(`${server}/_fake/notice`, { method: "POST", body: JSON.stringify(frame) })).json()) as { id: string };
+    const seenBy = (id: string) => until(`o Charm avisar que ${id} foi visto`, 8000, async () => (await fakeState()).seen.includes(id));
+    const noNote = async (since: number, text: string, ms: number) => {
+      await sleep(ms);
+      if ((await notes()).some((n) => n.at >= since && n.text.includes(text))) throw new Error(`"${text}" não devia aparecer`);
+    };
+    const right = () => swipe(40, 120, 200, 120);
+    const down = () => swipe(120, 70, 120, 200, 200);
+    const hold = async () => {
+      await touch(true, 120, 140);
+      await sleep(1200);
+      await touch(false, 120, 140);
+      await sleep(300);
+    };
+    // 1. Os Ajustes: de fábrica, desligados (e o servidor sabe); "Todos" e "Resumo ao acordar: Sim".
+    await prefsBecome("os avisos desligados", (p) => p.notices === "off" && p.morning === false && p.focus === false);
+    await swipe(120, 60, 120, 210, 300); // fecha o que estiver aberto
+    let since = Date.now();
+    await tapOn("Ajustes");
+    await sleep(300);
+    for (let i = 0; i < 12; i++) await down(); // Avisos dos agentes
+    await tap(120, 140);
+    await right();
+    await right();
+    await hold();
+    await down(); // Resumo ao acordar
+    await tap(120, 140);
+    await right();
+    await hold();
+    await shot("40-ajustes-avisos");
+    await right();
+    await noteSince(since, "ajustes salvos", 3000);
+    await prefsBecome("todos os avisos e o resumo", (p) => p.notices === "all" && p.morning === true);
+    done.push("Ajustes vão no prefs");
+    // 2. Um aviso: o som de resposta, o rosto, o texto e Ok; Ok é visto.
+    await sleep(800);
+    since = Date.now();
+    const n1 = await fakeNotice({ text: "A reunião das 15h mudou para a sala 3. Levo o projetor." });
+    await noteSince(since, "aviso na tela");
+    await heardSound("reply", since);
+    await sleep(800);
+    await shot("40-aviso");
+    await tapOn("Ok");
+    await seenBy(n1.id);
+    // ... o mesmo de novo (o servidor ainda não sabia): não volta à tela.
+    since = Date.now();
+    await fetch(`${server}/_fake/notice`, { method: "POST", body: JSON.stringify({ text: "outro" }) });
+    await noteSince(since, "aviso na tela");
+    await tapOn("Ok");
+    done.push("aviso, Ok é visto");
+    // 3. Um urgente: o som de atenção; deslizar para baixo fecha e é visto.
+    since = Date.now();
+    const n2 = await fakeNotice({ text: "O servidor de produção caiu. Preciso que você olhe agora.", urgent: true });
+    await noteSince(since, "aviso na tela");
+    await heardSound("attention", since);
+    await sleep(800);
+    await shot("40-aviso-urgente");
+    await swipe(120, 60, 120, 210, 300);
+    await seenBy(n2.id);
+    done.push("urgente com o som de atenção");
+    // 4. O foco pelo app: o servidor sabe; um aviso e um pedido esperam em silêncio, o urgente passa.
+    await sleep(500);
+    since = Date.now();
+    await openApp("Foco");
+    await noteSince(since, "em foco (pelo app)");
+    await prefsBecome("o foco ligado", (p) => p.focus === true);
+    await sleep(500);
+    await shot("41-foco");
+    await back();
+    await closeMenu();
+    await sleep(500);
+    await shot("41-foco-principal");
+    since = Date.now();
+    await fakeNotice({ text: "Terminei o resumo da reunião de ontem." });
+    const d1 = (await (
+      await fetch(`${server}/_fake/decision`, { method: "POST", body: JSON.stringify({ title: "Enviar o relatório?" }) })
+    ).json()) as { id: string };
+    await noteSince(since, "pedido em foco");
+    await noNote(since, "aviso na tela", 2500);
+    const n3 = await fakeNotice({ text: "A Ana ligou duas vezes. Disse que é urgente.", urgent: true });
+    await noteSince(since, "aviso na tela");
+    await heardSound("attention", since);
+    await tapOn("Ok");
+    await seenBy(n3.id);
+    await sleep(500);
+    await shot("41-foco-principal-esperando");
+    done.push("em foco: o aviso e o pedido esperam, o urgente passa");
+    // 5. Sair do foco: o resumo, e o que esperou aparece (o aviso e depois o pedido).
+    since = Date.now();
+    await openApp("Foco");
+    await sleep(1200);
+    await shot("41-foco-esperando");
+    await tapOn("Sair do foco");
+    await noteSince(since, "saiu do foco: 1 aviso, 1 pedido");
+    await sleep(400);
+    await shot("42-saiu-do-foco");
+    await tapOn("Ver");
+    await prefsBecome("o foco desligado", (p) => p.focus === false);
+    await noteSince(since, "aviso na tela");
+    await tapOn("Ok");
+    await until("o pedido que esperou", 8000, async () => (await targets()).find((t) => t.label === "Sim"));
+    await tapOn("Não");
+    await until("o pedido respondido", 8000, async () => (await fakeState()).decides.find((d) => d.id === d1.id));
+    done.push("saiu: resumo, o aviso e o pedido");
+    // 6. Virar o Charm para baixo entra em foco; de volta para cima, "Sair do foco".
+    const accel = (x: number, y: number, z: number) => api("/api/accel", { x, y, z }) as Promise<{ present: boolean }>;
+    if ((await accel(0, 0, 1)).present) {
+      await sleep(2500);
+      since = Date.now();
+      for (const a of [[0, 0.7, 0.7], [0, 1, 0], [0, 0.7, -0.7]] as [number, number, number][]) {
+        await accel(...a);
+        await sleep(80);
+      }
+      await accel(0, 0, -1);
+      await noteSince(since, "em foco (virado para baixo)", 4000);
+      await accel(0, 0.7, 0.7);
+      await sleep(300);
+      await accel(0, 0, 1);
+      await sleep(500);
+      await tapOn("Sair do foco");
+      await noteSince(since, "saiu do foco: nada esperou");
+      await sleep(300);
+      await shot("42-saiu-do-foco-vazio");
+      await tapOn("Ok");
+      done.push("virar para baixo entra em foco");
+    }
+    // 7. O lugar de uma rede: Ajustes › Wi-Fi › Simulador › Lugar › Casa. O servidor sabe que há "casa", não a rede.
+    await sleep(800);
+    since = Date.now();
+    await tapOn("Ajustes");
+    await sleep(300);
+    await tap(120, 140); // Wi-Fi
+    await sleep(500);
+    await tap(120, 140); // Simulador
+    await sleep(500);
+    await down(); // Lugar
+    await shot("43-rede");
+    await tap(120, 140);
+    await sleep(400);
+    await swipe(120, 200, 120, 70, 200); // de Nenhum para Trabalho
+    await swipe(120, 200, 120, 70, 200); // para Casa
+    await shot("43-lugar-escolha");
+    await tap(120, 140);
+    await sleep(300);
+    await shot("43-lugar-casa");
+    await noteSince(since, "uma rede agora é de: Casa");
+    await prefsBecome("o lugar casa", (p) => JSON.stringify(p.places) === '["casa"]');
+    if (JSON.stringify(await prefs()).includes("Simulador")) throw new Error("o nome da rede foi ao servidor");
+    await sleep(2800);
+    await right();
+    await right();
+    await sleep(500);
+    done.push("lugar da rede, sem o nome dela");
+    // 8. O lembrete "ao chegar em casa": sai de casa (outra rede por 11 min) e volta; toca, e o servidor fica sabendo
+    // da saída e da chegada.
+    since = Date.now();
+    await fakeReminder({ op: "set", id: "p1", place: "casa", text: "Tirar o lixo" });
+    await noteSince(since, "ao chegar em Casa");
+    await api("/api/wifi", { up: true, ssid: "Padaria" });
+    await sleep(1500);
+    await api("/api/advance", { seconds: 660 });
+    await until("a saída de casa", 8000, async () =>
+      (await fakeState()).events.find((e) => e.kind === "place" && e.place === "casa" && e.arrived === false),
+    );
+    since = Date.now();
+    await api("/api/wifi", { up: true, ssid: "Simulador" });
+    await noteSince(since, "chegou em Casa");
+    await ringingOnPanel(since, 10000);
+    await sleep(500);
+    await shot("44-lembrete-lugar");
+    await tapOn("Ok");
+    await answered("p1", "ok");
+    await until("a chegada em casa", 8000, async () =>
+      (await fakeState()).events.find((e) => e.kind === "place" && e.place === "casa" && e.arrived === true),
+    );
+    done.push("lembrete ao chegar em casa");
+    // 9. A primeira tela do dia: apagada por mais de 4 h, acender avisa o servidor (uma vez).
+    // O tempo anda até a tela apagar sozinha (duas leituras apagada, 1 s uma da outra), e então mais 4 h.
+    const dark = async () => ((await api("/api/state")) as { backlight: number }).backlight === 0;
+    await until("a tela apagar", 20000, async () => {
+      await api("/api/advance", { seconds: 60 });
+      await sleep(1000);
+      return ((await dark()) && (await sleep(1000), await dark())) || undefined;
+    });
+    await api("/api/advance", { seconds: 4 * 3600 + 60 });
+    await sleep(800);
+    await pressBoot(120); // com a tela apagada, o primeiro aperto só acende
+    await until("a primeira tela do dia", 8000, async () =>
+      (await fakeState()).events.find((e) => e.kind === "wake" && e.first === true),
+    );
+    done.push("primeira tela do dia");
     return done.join("; ");
   });
 

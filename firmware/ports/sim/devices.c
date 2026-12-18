@@ -149,10 +149,14 @@ bool imu_read(float a[3]) {
 void agsim_imu_present(int present) { imu_present = present != 0; }
 void agsim_accel(int x_mg, int y_mg, int z_mg) { accel_mg[0] = x_mg, accel_mg[1] = y_mg, accel_mg[2] = z_mg; }
 
-// ---- Wi-Fi: uma rede "Simulador" sempre salva; o hospedeiro liga e desliga --------------------------------
+// ---- Wi-Fi: a rede "Simulador" salva de fábrica; o hospedeiro liga e desliga, e pode levar o Charm a outra rede ---
+// (agsim_wifi_ssid: a casa, o trabalho), que fica salva como numa placa.
 
 static int drops;
 static volatile bool wifi_off_by_host;
+static char saved[WIFI_MAX_NETWORKS][33] = {"Simulador"};
+static int saved_count = 1;
+static char current[33] = "Simulador";
 // Como na placa: o rádio entra na rede um instante depois do boot (é essa mudança que o núcleo acompanha).
 static void join_task(void *arg) {
   (void)arg;
@@ -163,18 +167,34 @@ static void join_task(void *arg) {
 void wifi_init(void) { os_task_start(join_task, "wifi", 4096, 3, NULL, 0); }
 wifi_status_t wifi_status(void) {
   wifi_status_t s = {.state = sim.wifi_up ? WIFI_CONNECTED : WIFI_SEARCHING, .rssi = sim.wifi_up ? -50 : 0};
-  strcpy(s.ssid, "Simulador");
+  strcpy(s.ssid, current);
   strcpy(s.ip, sim.wifi_up ? "127.0.0.1" : "");
   if (!sim.wifi_up) strcpy(s.why, "Wi-Fi desligado no simulador");
   return s;
 }
 int wifi_networks(wifi_network_t out[WIFI_MAX_NETWORKS]) {
-  memset(out, 0, sizeof(wifi_network_t));
-  strcpy(out[0].ssid, "Simulador");
-  return 1;
+  memset(out, 0, WIFI_MAX_NETWORKS * sizeof(wifi_network_t));
+  for (int i = 0; i < saved_count; i++) strcpy(out[i].ssid, saved[i]);
+  return saved_count;
 }
-bool wifi_save_network(const char *ssid, const char *pass) { return (void)ssid, (void)pass, true; }
-void wifi_forget_network(const char *ssid) { (void)ssid; }
+static int saved_index(const char *ssid) {
+  for (int i = 0; i < saved_count; i++)
+    if (strcmp(saved[i], ssid) == 0) return i;
+  return -1;
+}
+bool wifi_save_network(const char *ssid, const char *pass) {
+  (void)pass;
+  if (saved_index(ssid) >= 0) return true;
+  if (saved_count == WIFI_MAX_NETWORKS) return false;
+  snprintf(saved[saved_count++], sizeof saved[0], "%s", ssid);
+  return true;
+}
+void wifi_forget_network(const char *ssid) {
+  int i = saved_index(ssid);
+  if (i < 0) return;
+  memmove(saved[i], saved[i + 1], (size_t)(saved_count - i - 1) * sizeof saved[0]);
+  saved_count--;
+}
 void wifi_reconnect(void) {}
 void wifi_setup_start(void) {}
 void wifi_setup_stop(void) {}
@@ -193,6 +213,11 @@ int wifi_rssi(void) { return sim.wifi_up ? -50 : 0; }
 void wifi_connect_to(const char *ssid) { (void)ssid; }
 int wifi_drops(void) { return drops; }
 int wifi_last_reason(void) { return 0; }
+void agsim_wifi_ssid(const char *ssid) {
+  if (!ssid || !ssid[0]) return;
+  wifi_save_network(ssid, "");
+  snprintf(current, sizeof current, "%s", ssid);
+}
 void agsim_wifi(int up) {
   if (sim.wifi_up && !up) drops++;
   wifi_off_by_host = !up;

@@ -38,6 +38,7 @@ void settings_load(void) {
   // Versões novas acrescentam campos no fim: um registro mais curto mantém o padrão dos que faltam. Sem registro
   // (primeira vez): os valores padrão.
   if (kv_get_blob("ajustes", "v2", &s, &len) && len <= sizeof s) memcpy(&settings, &s, len);
+  if (settings.notices > NOTICES_ALL) settings.notices = NOTICES_OFF;
   LOGI(TAG, "volume %u%%, brilho %u%%, tela %us, desligar %us, economia %u", settings.volume,
            settings.brightness, settings.screen_s, settings.power_s, settings.power_save);
 }
@@ -47,7 +48,7 @@ void settings_save(void) {
 }
 
 const char *settings_label(setting_id_t id) {
-  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Tela principal", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Acender ao pegar", "Falar respostas", "Interromper falando", "Atualizar", "Testar a placa", "Desligar agora"};
+  static const char *labels[] = {"Wi-Fi", "agentes.chat", "Volume", "Brilho", "Tela acesa", "Tela principal", "Desligar sozinho", "Poupar bateria", "Segurar tela fala", "Acender ao pegar", "Falar respostas", "Interromper falando", "Avisos dos agentes", "Resumo ao acordar", "Atualizar", "Testar a placa", "Desligar agora"};
   return id < SET_COUNT ? labels[id] : "";
 }
 
@@ -78,6 +79,12 @@ void settings_value_text(setting_id_t id, char *out, int size) {
       break;
     case SET_SPEAK: snprintf(out, size, settings.speak ? "Sim" : "Só texto"); break;
     case SET_BARGE: snprintf(out, size, settings.barge ? "Sim · teste" : "Não"); break;
+    case SET_NOTICES:
+      snprintf(out, size, "%s", settings.notices == NOTICES_ALL      ? "Todos"
+                                : settings.notices == NOTICES_URGENT ? "Só urgentes"
+                                                                     : "Desligado");
+      break;
+    case SET_MORNING: snprintf(out, size, settings.morning ? "Sim" : "Não"); break;
     case SET_UPDATE:
       if (update_pending()) snprintf(out, size, "%s nova", update_pending());
       else snprintf(out, size, "versão " CHARM_FIRMWARE);
@@ -116,6 +123,12 @@ void settings_step(setting_id_t id, int dir) {
     case SET_LIFT_WAKE: settings.lift_wake = gestures_present() && dir > 0; break;
     case SET_SPEAK: settings.speak = dir > 0; break;
     case SET_BARGE: settings.barge = dir > 0; break;
+    case SET_NOTICES: {
+      int v = settings.notices + dir;
+      settings.notices = v < NOTICES_OFF ? NOTICES_OFF : v > NOTICES_ALL ? NOTICES_ALL : v;
+      break;
+    }
+    case SET_MORNING: settings.morning = dir > 0; break;
     default: break;
   }
 }

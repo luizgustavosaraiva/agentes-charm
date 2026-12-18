@@ -17,6 +17,7 @@
 #include "kv.h"
 #include "screen.h"
 #include "net.h"
+#include "places.h"
 
 static const char *TAG = "conversa";
 
@@ -290,12 +291,32 @@ static link_reminder_t *take_reminder(const cJSON *o) {
   copy_utf8(r->text, sizeof r->text, text ? text : "");
   copy(o, "missed", r->missed, sizeof r->missed);
   r->at = iso_epoch(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "at")));
-  if (!r->at || !r->text[0]) {  // sem hora ou sem texto não há o que tocar
+  if (!r->at) r->place = place_of_key(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "place")));
+  if ((!r->at && !r->place) || !r->text[0]) {  // sem hora (nem lugar) ou sem texto não há o que tocar
     os_big_free(r);
     return NULL;
   }
   return r;
 }
+
+// O frame `notice`. NULL se não der para ler (ou faltar memória): o servidor manda de novo na próxima conexão.
+static link_notice_t *take_notice(const cJSON *o) {
+  const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text"));
+  const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "id"));
+  if (!text || !text[0] || !id || !id[0]) return NULL;
+  link_notice_t *n = os_big_alloc(sizeof *n);
+  if (!n) return NULL;
+  memset(n, 0, sizeof *n);
+  strlcpy(n->id, id, sizeof n->id);
+  copy(o, "agentId", n->agent, sizeof n->agent);
+  copy_utf8(n->text, sizeof n->text, text);
+  n->urgent = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "urgent"));
+  const cJSON *at = cJSON_GetObjectItemCaseSensitive(o, "at");
+  n->at = cJSON_IsNumber(at) && at->valuedouble > 0 ? (int64_t)at->valuedouble : 0;
+  return n;
+}
+
+static void send_prefs(void);
 
 static void saved_agent(char *out, size_t size) {
   out[0] = 0;
@@ -385,6 +406,7 @@ static void on_text(const char *s) {
     waiting_since = 0;
     last_error[0] = 0;
     send_select();
+    if (link_server_has("notices")) send_prefs();  // o que os Ajustes dizem dos avisos, antes de eles chegarem
     post(LINK_ONLINE, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "org")));
   } else if (strcmp(type, "agents") == 0) {
     take_agents(cJSON_GetObjectItemCaseSensitive(o, "agents"), false);
@@ -516,6 +538,10 @@ static void on_text(const char *s) {
     link_event_t e = {.type = LINK_REMINDER, .rem = take_reminder(o)};
     if (!e.rem) LOGW(TAG, "lembrete que não deu para ler");
     else if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
+  } else if (strcmp(type, "notice") == 0) {
+    link_event_t e = {.type = LINK_NOTICE, .notice = take_notice(o)};
+    if (!e.notice) LOGW(TAG, "aviso que não deu para ler");
+    else if (os_queue_send(events, &e, 100) != true) link_event_free(&e);
   } else if (strcmp(type, "call.ready") == 0) {
     post_from(LINK_CALL_READY, o, NULL);
   } else if (strcmp(type, "call.end") == 0) {
@@ -560,6 +586,9 @@ static void on_event(const ws_event_t *d) {
       cJSON_AddItemToArray(features, cJSON_CreateString("steps"));  // respostas rápidas: várias perguntas em sequência
       cJSON_AddItemToArray(features, cJSON_CreateString("reminder"));  // lembretes que os agentes marcam
       cJSON_AddItemToArray(features, cJSON_CreateString("call"));  // ligação: turnos falados sem segurar botão
+      cJSON_AddItemToArray(features, cJSON_CreateString("notices"));  // avisos dos agentes, com os Ajustes no `prefs`
+      cJSON_AddItemToArray(features, cJSON_CreateString("focus"));  // o modo foco segura os avisos e os pedidos
+      cJSON_AddItemToArray(features, cJSON_CreateString("places"));  // lembretes de lugar e os eventos de chegada
       send_json(o);
       break;
     }
@@ -661,6 +690,8 @@ void link_event_free(link_event_t *e) {
   e->dec = NULL;
   os_big_free(e->rem);
   e->rem = NULL;
+  os_big_free(e->notice);
+  e->notice = NULL;
   os_big_free(e->reply.pcm);
   audio_stream_release(e->reply.stream);
   e->reply.stream = NULL;
@@ -964,13 +995,66 @@ bool link_stream_end(bool send) {
   return ok;
 }
 
-void link_set_speak(bool speak) {
-  speak_on = speak;
+static link_prefs_t prefs;
+
+// O `prefs` inteiro: o que o servidor sabe ler dele.
+static void send_prefs(void) {
   if (!online) return;
   cJSON *o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "type", "prefs");
-  cJSON_AddBoolToObject(o, "speak", speak);
+  cJSON_AddBoolToObject(o, "speak", speak_on);
+  if (link_server_has("notices")) {
+    static const char *const NOTICES[] = {"off", "urgent", "all"};
+    cJSON_AddStringToObject(o, "notices", NOTICES[prefs.notices <= 2 ? prefs.notices : 0]);
+    cJSON_AddBoolToObject(o, "focus", prefs.focus);
+    cJSON_AddBoolToObject(o, "morning", prefs.morning);
+  }
+  if (link_server_has("places")) {
+    cJSON *list = cJSON_AddArrayToObject(o, "places");
+    for (int p = PLACE_NONE + 1; p < PLACE_COUNT; p++)
+      if (prefs.places & (1u << p)) cJSON_AddItemToArray(list, cJSON_CreateString(place_key((place_t)p)));
+  }
   send_json(o);
+}
+
+void link_set_speak(bool speak) {
+  speak_on = speak;
+  send_prefs();
+}
+
+void link_set_prefs(const link_prefs_t *p) {
+  bool same = memcmp(&prefs, p, sizeof prefs) == 0;
+  prefs = *p;
+  if (!same && link_server_has("notices")) send_prefs();
+}
+
+bool link_notice_seen(const char *id) {
+  if (!online || !link_server_has("notices")) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "notice.seen");
+  cJSON_AddStringToObject(o, "id", id);
+  return send_json(o);
+}
+
+bool link_place_event(const char *place, bool arrived, int64_t at) {
+  if (!online || !link_server_has("places")) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "event");
+  cJSON_AddStringToObject(o, "kind", "place");
+  cJSON_AddStringToObject(o, "place", place);
+  cJSON_AddBoolToObject(o, "arrived", arrived);
+  cJSON_AddNumberToObject(o, "at", (double)at);
+  return send_json(o);
+}
+
+bool link_wake_event(int64_t at) {
+  if (!online || !link_server_has("notices")) return false;
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "type", "event");
+  cJSON_AddStringToObject(o, "kind", "wake");
+  cJSON_AddBoolToObject(o, "first", true);
+  cJSON_AddNumberToObject(o, "at", (double)at);
+  return send_json(o);
 }
 
 void link_last(int index) {

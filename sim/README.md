@@ -78,7 +78,9 @@ mesma conta pode ter aparelhos de verdade, que não recebem nada. Telas de cada 
 
 A API do hospedeiro (para outros roteiros): `GET /api/state` (com `plan` e `targets`), `/api/targets`, `/api/screen.png`, `/api/frames` (quadros de texto do
 servidor e os enviados), `/api/http`, `/api/notes`; `POST /api/touch {down,x,y}`, `/api/button {button,pressed}`,
-`/api/mic {wav}`, `/api/wifi {up}`, `/api/power {mv,percent,charging,usb}`, `/api/quit`.
+`/api/mic {wav}`, `/api/wifi {up, ssid?}` (`ssid` leva o Charm a outra rede, que fica salva, para os lugares),
+`/api/advance {seconds}` (o relógio interno anda: os 10 min longe de um lugar, as 4 h de tela apagada; a hora certa
+não muda), `/api/power {mv,percent,charging,usb}`, `/api/quit`.
 
 ## Como funciona
 

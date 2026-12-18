@@ -7,12 +7,14 @@
 
 #include "kv.h"
 #include "os.h"
+#include "places.h"
 
 static const char *TAG = "lembretes";
 
 // O que vai à flash: a versão do registro e a lista, do mais cedo para o mais tarde. Um registro de outra versão (ou de
-// outro tamanho) é deixado de lado: os lembretes voltam do servidor na próxima conexão.
-#define STORE_VERSION 1
+// outro tamanho) é deixado de lado: os lembretes voltam do servidor na próxima conexão. A versão 2 trouxe o lugar
+// (`place`, `due`), no espaço que sobrava no fim de cada lembrete: um registro da 1 vale, com eles zerados.
+#define STORE_VERSION 2
 typedef struct {
   uint8_t version, count;
   reminder_t items[REMINDERS_MAX];
@@ -27,10 +29,12 @@ static void save(void) {
 void reminders_init(void) {
   size_t len = sizeof store;
   memset(&store, 0, sizeof store);
-  if (!kv_get_blob("gadget", "reminders", &store, &len) || store.version != STORE_VERSION ||
+  if (!kv_get_blob("gadget", "reminders", &store, &len) || (store.version != STORE_VERSION && store.version != 1) ||
       store.count > REMINDERS_MAX || len != offsetof(store_t, items) + store.count * sizeof(reminder_t)) {
     memset(&store, 0, sizeof store);
   }
+  if (store.version == 1)  // o fim de cada lembrete era só preenchimento: lugar nenhum
+    for (int i = 0; i < store.count; i++) store.items[i].place = store.items[i].due = 0;
   store.version = STORE_VERSION;
   if (store.count) LOGI(TAG, "%d guardados", store.count);
 }
@@ -86,9 +90,11 @@ reminder_set_t reminders_set(const reminder_t *in, reminder_why_t missed, int64_
   reminder_t r = *in;
   r.state = REM_WAITING, r.why = REM_WHY_NONE, r.report = REM_REPORT_NONE;
   if (i >= 0) r.snoozes = store.items[i].snoozes;
+  // Mandado de novo (o sync de cada conexão) depois de o Charm chegar ao lugar: segue esperando tocar.
+  if (i >= 0 && r.place && r.place == store.items[i].place) r.due = store.items[i].due;
   if (missed != REM_WHY_NONE) {
     r.state = REM_MISSED, r.why = (uint8_t)missed;
-  } else if (now && r.at < now - REMINDER_GRACE_S) {
+  } else if (now && !r.place && r.at < now - REMINDER_GRACE_S) {
     // Passou da hora antes de chegar: o Charm estava desligado ou sem conexão. A pessoa vê, e o servidor fica sabendo.
     r.state = REM_MISSED, r.why = REM_WHY_LATE, r.report = REM_REPORT_MISSED;
   }
@@ -143,7 +149,7 @@ int reminders_clock_known(int64_t now) {
   int n = 0;
   for (int i = 0; i < store.count; i++) {
     reminder_t *r = &store.items[i];
-    if (r->state != REM_WAITING || r->at >= now - REMINDER_GRACE_S) continue;
+    if (r->state != REM_WAITING || r->place || r->at >= now - REMINDER_GRACE_S) continue;
     r->state = REM_MISSED, r->why = REM_WHY_OFF, r->report = REM_REPORT_MISSED;
     n++;
   }
@@ -152,9 +158,23 @@ int reminders_clock_known(int64_t now) {
 }
 
 int reminders_due(int64_t now) {
-  for (int i = 0; i < store.count; i++)
-    if (store.items[i].state == REM_WAITING && store.items[i].at <= now) return i;
+  for (int i = 0; i < store.count; i++) {
+    const reminder_t *r = &store.items[i];
+    if (r->state == REM_WAITING && (r->place ? r->due : now && r->at <= now)) return i;
+  }
   return -1;
+}
+
+int reminders_arrived(uint8_t place) {
+  int n = 0;
+  for (int i = 0; i < store.count; i++) {
+    reminder_t *r = &store.items[i];
+    if (r->state != REM_WAITING || r->place != place || r->due) continue;
+    r->due = 1;
+    n++;
+  }
+  if (n) save();
+  return n;
 }
 
 int reminders_missed(void) {
@@ -176,6 +196,7 @@ void reminders_snooze(const char *id, int64_t now) {
   if (i < 0) return;
   reminder_t *r = &store.items[i];
   r->at = now + REMINDER_SNOOZE_MIN * 60;
+  r->place = r->due = 0;  // o de lugar, adiado, vira um de hora (o servidor confirma mandando-o com a hora)
   r->state = REM_WAITING, r->why = REM_WHY_NONE, r->report = REM_REPORT_SNOOZE;
   if (r->snoozes < 255) r->snoozes++;
   resort(i);
@@ -219,4 +240,9 @@ void reminder_when(int64_t at, int64_t now, char *out, int size) {
   else if (days == 1) snprintf(out, size, "amanhã %s", hm);
   else if (days == -1) snprintf(out, size, "ontem %s", hm);
   else snprintf(out, size, "%s %02d/%02d %s", DAYS[ta.tm_wday], ta.tm_mday, ta.tm_mon + 1, hm);
+}
+
+void reminder_label(const reminder_t *r, int64_t now, char *out, int size) {
+  if (r->place) snprintf(out, size, "ao chegar em %s", place_label((place_t)r->place));
+  else reminder_when(r->at, now ? now : r->at, out, size);
 }
