@@ -102,8 +102,10 @@ async function tapOn(label: string, optional = false) {
     : await until(`o botão "${label}"`, 3000, async () => (await targets()).find((t) => t.label === label));
   if (!t) return false;
   const x = t.x + Math.floor(t.w / 2), y = t.y + Math.floor(t.h / 2);
+  // Um toque de dedo de verdade dura 100 a 150 ms. O painel é lido quando a tela pergunta, e um quadro de animação
+  // pode levar mais que 60 ms numa máquina ocupada: um toque mais curto que isso cairia entre duas leituras.
   await touchPx(true, x, y);
-  await sleep(60);
+  await sleep(120);
   await touchPx(false, x, y);
   await sleep(400);
   return true;
