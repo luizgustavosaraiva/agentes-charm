@@ -7,8 +7,12 @@
 
 #include "agent.h"
 #include "icons.h"
+#include "screen.h"
 
 #define APP_MAX_BUTTONS 4
+// O pé dos apps: a linha da dica (214 nas telas de 240), e a altura dos botões.
+#define APP_HINT_Y (WIDE ? UH - 17 : UH - 26)
+#define APP_BUTTON_H (WIDE ? 28 : 34)
 
 // Um botão de tela de app, em unidades. O alvo de toque é maior que o desenho (pelo menos 7 mm de altura).
 typedef struct {
@@ -25,6 +29,14 @@ typedef struct {
 
 // O botão no ponto (x, y), ou -1.
 int app_button_hit(const app_buttons_t *bs, int x, int y);
+
+// O que as telas de app têm em comum: o título no alto; a dica no pé (`shorter`: a mesma, mais curta, usada quando
+// `hint` não cabe; NULL: corta `hint`); uma fileira de até 3 botões lado a lado em `y` (`primary` o cheio, `focus` o
+// realçado pelos botões físicos), com o alvo de toque crescendo para cima e para baixo até 7 mm.
+void ui_app_title(uint16_t *fb, const char *title);
+void ui_app_hint(uint16_t *fb, const char *hint, const char *shorter);
+void ui_app_buttons(uint16_t *fb, int y, const char *const *labels, int count, int primary, int focus,
+                    app_buttons_t *out);
 
 // Relógio: a hora grande (`clock` "14:32", vazio sem hora certa), a data, o cartão do alarme (`alarm`: "07:30 ·
 // ligado" ou "Desligado") e o aviso (`warn`, vazio sem aviso). `focus`: o botão realçado pelos botões físicos, -1.

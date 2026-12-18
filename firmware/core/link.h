@@ -35,6 +35,8 @@ typedef enum {
   LINK_CALL_READY,    // o servidor atendeu a ligação com o agente `agent`
   LINK_CALL_END,      // o servidor encerrou a ligação: `text` o motivo, nas palavras da tela; `live` = foi o agente
   LINK_REC_DONE,      // a ata de uma gravação ficou pronta: `id` a gravação, `text` o título, `reply.text` o resumo
+  LINK_VIEW,          // uma tela que um agente mostra (lista, cartão, passo a passo, timers): `view` o frame, `agent`
+  LINK_VIEW_CLOSE,    // o agente fechou a tela `id`
 } link_event_type_t;
 
 // Um lembrete do servidor (o frame `reminder`, só para quem anuncia "reminder" no hello): marcar ou mudar (`set`),
@@ -137,6 +139,7 @@ typedef struct {
   link_reply_t reply;
   link_decision_t *dec;  // LINK_DECISION: os campos de decisions2 (os_big_alloc; link_event_free libera; pode ser NULL)
   link_reminder_t *rem;  // LINK_REMINDER (os_big_alloc; link_event_free libera)
+  char *view;            // LINK_VIEW: o frame inteiro, em JSON (os_big_alloc; link_event_free libera)
 } link_event_t;
 
 void link_start(void);
@@ -197,6 +200,10 @@ bool link_reminder_answer(const char *id, const char *answer, int64_t at, const 
 // Uma anotação de um app do Charm na conversa com o agente escolhido, como uma mensagem escrita (`text`), para ele
 // guardar e responder. Só com um servidor que tem "note"; false sem conexão ou sem isso.
 bool link_note(const char *app, const char *text);
+// O que a pessoa mudou numa tela de agente (`view.done`): cada item `items[k]` como ela deixou (`done[k]`) e, num
+// passo a passo, o passo onde parou (`step`; o número de passos: terminou; -1: não é passo a passo). Valores
+// absolutos: mandar de novo não muda nada. false sem conexão ou num servidor sem telas (fica para a próxima).
+bool link_view_done(const char *id, const char *const *items, const bool *done, int count, int step);
 
 // Falar as respostas (true) ou só mostrar o texto: vale já e nas próximas conexões.
 void link_set_speak(bool speak);

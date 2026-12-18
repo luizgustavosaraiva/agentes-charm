@@ -17,6 +17,7 @@ typedef enum {
   ICON_UPDATE,
   ICON_FIND,       // Encontrar
   ICON_REMINDERS,  // Lembretes (os que os agentes marcaram)
+  ICON_MURAL,      // Mural (as telas que os agentes mostraram: listas, cartões, passo a passo, timers)
   ICON_SETTINGS,   // Ajustes
   ICON_ABOUT,      // Sobre
   ICON_SHORTCUT_1,  // os atalhos de anotar (o desenho, a cor e o nome vêm do servidor: icon_set_shortcut)

@@ -136,6 +136,19 @@ static const char *const GLYPHS[ICON_COUNT][GRID] = {
                         "............",
                         ".....##.....",
                         "............"},
+    // Um quadro de avisos com uma lista marcada.
+    [ICON_MURAL] = {"############",
+                    "#..........#",
+                    "#.##.#####.#",
+                    "#.##.......#",
+                    "#..........#",
+                    "#.##.####..#",
+                    "#.##.......#",
+                    "#..........#",
+                    "#.#..#####.#",
+                    "#..........#",
+                    "############",
+                    "............"},
     [ICON_SETTINGS] = {".....##.....",
                        "..#.####.#..",
                        ".##########.",
@@ -297,13 +310,13 @@ static const char *const OFF_VOLUME[GRID] = {"............", "............", "..
 
 static const char *const LABELS[ICON_COUNT] = {
     "Relógio",   "Cronômetro", "Temporizador", "Calorias", "Wi-Fi",  "Bateria", "Volume", "Atualizar",
-    "Encontrar", "Lembretes",  "Ajustes",      "Sobre",    "Atalho", "Atalho",  "Atalho", "Atalho",
-    "Atalho",    "Atalho",     "Gravador"};
+    "Encontrar", "Lembretes",  "Mural",        "Ajustes",  "Sobre",  "Atalho",  "Atalho", "Atalho",
+    "Atalho",    "Atalho",     "Atalho",       "Gravador"};
 
 // A cor de cada ladrilho, entre as dos agentes do agentes.chat.
-static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber", "green", "sky",      "green", "violet",
-                                               "teal",   "amber", "rose", "graphite", "sky", "teal", "teal",
-                                               "teal",   "teal",  "teal", "teal",     "rose"};
+static const char *const COLORS[ICON_COUNT] = {"indigo", "rose", "amber",  "green",    "sky",  "green", "violet",
+                                               "teal",   "amber", "rose", "indigo",   "graphite", "sky", "teal",
+                                               "teal",   "teal",  "teal", "teal",     "teal", "rose"};
 
 // Os atalhos como o servidor os mandou.
 static struct {

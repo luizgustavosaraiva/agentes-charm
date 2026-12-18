@@ -1560,6 +1560,221 @@ try {
     return done.join("; ");
   });
 
+  // ---- As telas dos agentes e o Mural (ADR 0309 do agentes.chat) ----
+  const fakeView = async (frame: Record<string, unknown>) =>
+    (await (await fetch(`${server}/_fake/view`, { method: "POST", body: JSON.stringify({ frame }) })).json()) as {
+      id: string;
+      shown: number;
+    };
+  const viewDones = async () =>
+    ((await (await fetch(`${server}/_fake/state`)).json()) as { viewDones: Record<string, any>[] }).viewDones;
+  const items = (texts: string[], done: number[] = []) =>
+    texts.map((text, i) => ({ id: `i${i + 1}`, text, done: done.includes(i) }));
+  // Uma tela que chega abre sozinha; o print espera a transição terminar.
+  const viewOpens = async (frame: Record<string, unknown>, shotName?: string) => {
+    const since = Date.now();
+    const { id } = await fakeView(frame);
+    await noteSince(since, `«${frame.title}» aberta`);
+    await sleep(900);
+    if (shotName) await shot(shotName);
+    return id;
+  };
+
+  await step("telas", async () => {
+    if (!fake) return "só no servidor falso (ele mostra telas sob comando)";
+    if (!(await fakeState()).features.includes("views")) throw new Error('o hello não anuncia "views"');
+    await swipe(120, 60, 120, 210, 300); // fecha o que estiver aberto
+    const done: string[] = [];
+    // 1. O Mural vazio, pelo menu.
+    await openApp("Mural");
+    await shot("30-mural-vazio");
+    await back();
+    await closeMenu();
+    // 2. A lista curta abre sozinha; tocar marca; ao sair o que mudou vai ao servidor, e a tela volta confirmada.
+    let since = Date.now();
+    const mercado = await viewOpens(
+      { kind: "list", title: "Mercado", check: true, items: items(["Café", "Leite", "Pão de forma", "Bananas"], [2]) },
+      "31-lista-curta",
+    );
+    await tapOn("Café");
+    await tapOn("Leite");
+    await noteSince(since, "Leite marcado");
+    await shot("31-lista-curta-marcada");
+    since = Date.now();
+    await back();
+    const sent = await until("o view.done do Mercado", 5000, async () =>
+      (await viewDones()).find((d) => d.id === mercado && d.changes?.length === 2),
+    );
+    if (!sent.changes.every((c: { done: boolean }) => c.done)) throw new Error(`view.done ${JSON.stringify(sent)}`);
+    await noteSince(since, "«Mercado» de Lodi: confirmada pelo servidor");
+    done.push("lista: marcou 2, o servidor recebeu e confirmou");
+    // 3. A lista longa rola em páginas de itens de 7 mm.
+    const long = [
+      "Arroz integral", "Feijão carioca", "Azeite", "Tomates", "Cebolas", "Alho", "Ovos (uma dúzia)",
+      "Queijo minas", "Iogurte natural sem açúcar", "Maçãs", "Detergente", "Papel-toalha",
+    ];
+    await viewOpens({ kind: "list", title: "Compras do mês", check: true, items: items(long, [0, 1]) }, "32-lista-longa");
+    await swipe(120, 200, 120, 60, 300);
+    await sleep(700);
+    await shot("32-lista-longa-pagina-2");
+    await back();
+    await sleep(500);
+    done.push("lista longa em páginas");
+    // 4. Toda marcada.
+    await viewOpens(
+      { kind: "list", title: "Mala da viagem", check: true, items: items(["Carregador", "Documentos", "Escova de dentes"], [0, 1, 2]) },
+      "33-lista-toda-marcada",
+    );
+    await back();
+    await sleep(500);
+    // 5. Os cartões: 4 e 6 linhas (o resumo da manhã das Avisos vem assim).
+    await viewOpens(
+      {
+        kind: "card",
+        title: "Bom dia",
+        lines: [
+          { icon: "sun", text: "Sol, 27 °C, chuva só à noite" },
+          { icon: "calendar", text: "10h reunião com a Ana" },
+          { icon: "check", text: "3 tarefas para hoje" },
+          { icon: "alert", text: "Conta de luz vence amanhã" },
+        ],
+        footer: "Lodi · 7:30",
+      },
+      "34-cartao-4-linhas",
+    );
+    await back();
+    await sleep(500);
+    await viewOpens(
+      {
+        kind: "card",
+        title: "Resumo da manhã",
+        lines: [
+          { icon: "cloud", text: "Nublado, 22 °C; leve um casaco" },
+          { icon: "calendar", text: "9h30 dentista, Rua Augusta 1200" },
+          { icon: "clock", text: "14h entrega do relatório trimestral" },
+          { icon: "check", text: "Pagar o condomínio pelo app do banco" },
+          { icon: "agent", text: "A Bia respondeu sobre a viagem de sábado" },
+          { icon: "rain", text: "Chuva forte prevista a partir das 18h" },
+        ],
+        footer: "Atualizado às 7:30",
+      },
+      "35-cartao-6-linhas",
+    );
+    await back();
+    await sleep(500);
+    done.push("cartões de 4 e 6 linhas");
+    // 6. O passo a passo: deslizar passa; o passo com timer mostra "Iniciar timer", que toca com o nome do passo.
+    since = Date.now();
+    const bolo = await viewOpens(
+      {
+        kind: "steps",
+        title: "Bolo de cenoura",
+        current: 0,
+        steps: [
+          { text: "Bata no liquidificador 3 cenouras, 3 ovos e 1 xícara de óleo." },
+          { text: "Misture com 2 xícaras de açúcar e 2 de farinha; por fim, 1 colher de fermento.", timer_s: 3 },
+          { text: "Asse em forno médio, preaquecido, por 40 minutos.", timer_s: 2400 },
+          { text: "Cubra com a calda de chocolate ainda quente." },
+        ],
+      },
+      "36-passos",
+    );
+    await swipe(200, 120, 40, 120, 250);
+    await sleep(700);
+    await shot("36-passos-com-timer");
+    since = Date.now();
+    await tapOn("Timer");
+    await noteSince(since, "tocando: Passo 2 · Bolo de cenoura", 8000);
+    await sleep(800);
+    await shot("37-timer-do-passo-tocando");
+    await tap(120, 120);
+    await noteSince(since, "Passo 2 · Bolo de cenoura: parado", 3000);
+    await sleep(500);
+    since = Date.now();
+    await back();
+    const steps = await until("o view.done do bolo", 5000, async () => (await viewDones()).find((d) => d.id === bolo));
+    if (steps.step !== 1) throw new Error(`o passo foi ${steps.step}, não 1`);
+    done.push("passos: deslizar, timer do passo tocou com o nome, o passo foi ao servidor");
+    // 7. Timers com nome: 1, 4, e um tocando (virar para baixo cala, nas placas com acelerômetro).
+    await viewOpens({ kind: "timers", title: "Chá", timers: [{ id: "t1", label: "Chá verde", seconds: 180 }] }, "38-timers-1");
+    await back();
+    await sleep(500);
+    since = Date.now();
+    await viewOpens(
+      {
+        kind: "timers",
+        title: "Fogão",
+        timers: [
+          { id: "f1", label: "Arroz", seconds: 1080 },
+          { id: "f2", label: "Feijão", seconds: 2400 },
+          { id: "f3", label: "Ovo cozido", seconds: 3 },
+          { id: "f4", label: "Brócolis", seconds: 300 },
+        ],
+      },
+      "39-timers-4",
+    );
+    await noteSince(since, "tocando: Ovo cozido", 8000);
+    await sleep(800);
+    await shot("40-timer-tocando");
+    const accel = (x: number, y: number, z: number) => api("/api/accel", { x, y, z }) as Promise<{ present: boolean }>;
+    if ((await accel(0, 0, 1)).present) {
+      await sleep(2500);
+      for (const a of [[0, 0.7, 0.7], [0, 1, 0], [0, 0.7, -0.7]] as [number, number, number][]) {
+        await accel(...a);
+        await sleep(80);
+      }
+      await accel(0, 0, -1);
+      await noteSince(since, "Ovo cozido: virado para baixo", 4000);
+      await accel(0, 0, 1);
+      done.push("timer com nome tocou e virar para baixo calou");
+    } else {
+      await tap(120, 120);
+      await noteSince(since, "Ovo cozido: parado", 3000);
+      done.push("timer com nome tocou e o toque parou");
+    }
+    await sleep(1200);
+    await shot("40-timers-depois");
+    await back();
+    await sleep(500);
+    // 8. O Mural cheio: as 3 mais novas (as outras saíram para caber).
+    await openApp("Mural");
+    await shot("41-mural-cheio");
+    const rows = (await targets()).map((t) => t.label);
+    if (rows.join("|") !== "Fogão|Chá|Bolo de cenoura") throw new Error(`o Mural mostra ${rows.join(", ")}`);
+    done.push("Mural com as 3 mais novas");
+    // 9. Sem internet: a tela abre do Mural, marca, e o que mudou vai quando a conexão volta.
+    await back();
+    await closeMenu();
+    const feira = await viewOpens({ kind: "list", title: "Feira", check: true, items: items(["Alface", "Cenoura", "Morangos"]) });
+    await back();
+    await sleep(500);
+    await api("/api/wifi", { up: false });
+    await sleep(2500);
+    await openApp("Mural");
+    await tapOn("Feira");
+    await sleep(900);
+    await tapOn("Morangos");
+    await shot("42-tela-sem-internet");
+    since = Date.now();
+    await back();
+    await noteSince(since, "Sem conexão", 3000).catch(() => null);
+    await back();
+    await closeMenu();
+    await shot("42-sem-internet-depois");
+    const before = (await viewDones()).length;
+    await api("/api/wifi", { up: true });
+    await until("o view.done da Feira ao voltar", 40000, async () =>
+      (await viewDones()).slice(before).find((d) => d.changes?.some((c: { item: string }) => c.item === "i3")),
+    );
+    done.push("sem internet: abriu do Mural, marcou, e foi ao voltar");
+    // 10. O agente fecha: sai do Charm.
+    since = Date.now();
+    await fetch(`${server}/_fake/view-close`, { method: "POST", body: JSON.stringify({ id: feira }) });
+    await noteSince(since, "«Feira» fechada pelo agente");
+    done.push("fechada pelo agente");
+    return done.join("; ");
+  });
+
   await step("motion", async () => {
     // As transições e o menu que acompanha o dedo: o registro diz quantos passos, quanto tempo e quantos pixels.
     let since = Date.now();

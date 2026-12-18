@@ -42,6 +42,39 @@ bool countdown_paused(void);
 // Se acabou agora; depois disso, para.
 bool countdown_fired(int64_t now);
 
+// Os timers com nome que um agente põe no Charm (uma tela de timers, ou o timer de um passo): até NAMED_TIMERS ao
+// mesmo tempo, ao lado do temporizador do app, sem mexer nele. Cada um é de uma tela (`owner`, o id dela) e tem a sua
+// chave nela (`key`). Contam pelo relógio monotônico: desligado, o Charm os esquece (a tela continua no Mural).
+#define NAMED_TIMERS 4
+typedef struct {
+  char owner[40];   // a tela que o criou; vazio: lugar livre
+  char key[16];
+  char label[128];  // o nome que toca (até 24 caracteres, ou "Passo 3 · " e o título da tela)
+  int set_s;
+  int64_t due;      // quando acaba (ms), 0 se parado
+  int64_t left;     // o que falta, enquanto pausado
+  bool ended;       // tocou: fica "acabou" até recomeçar
+} named_timer_t;
+
+extern named_timer_t named_timers[NAMED_TIMERS];
+
+// O timer `key` da tela `owner`, ou -1.
+int named_timer_find(const char *owner, const char *key);
+// Começa (ou recomeça do início) o timer `key` de `owner` com `seconds`. Sem lugar livre, sai o que acabaria primeiro
+// entre os de outras telas (ou desta). Devolve o lugar.
+int named_timer_start(const char *owner, const char *key, const char *label, int seconds, int64_t now);
+// Pausa ou continua; um que acabou recomeça.
+void named_timer_toggle(int i, int64_t now);
+// O que falta (ms): o tempo todo se parado sem pausa, 0 quando acabou.
+int64_t named_timer_left(int i, int64_t now);
+bool named_timer_running(int i);
+// Quantos contam agora (para o ponto no ícone).
+int named_timers_running(void);
+// O primeiro que acabou agora (e para de contar), ou -1.
+int named_timer_fired(int64_t now);
+// Os timers de `owner` saem (a tela foi fechada ou saiu do Mural).
+void named_timers_drop(const char *owner);
+
 // Se o alarme deve tocar na hora `tm` (uma vez por minuto marcado): `on`, `hour`, `minute` vêm dos Ajustes.
 bool alarm_due(bool on, int hour, int minute, const struct tm *tm);
 // Minutos até o próximo alarme a partir de `tm` (para dizer "toca em 7 h 20 min").

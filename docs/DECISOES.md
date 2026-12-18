@@ -171,6 +171,54 @@ Ao conectar, o servidor manda o `sync` e os `set` dos abertos; a cada mudança (
 mudou. A resposta do Charm é confirmada pelo eco: `ok` vira `cancel`, `snooze` volta como `set` com a hora nova,
 `missed` volta como `set` com `missed`. Um id que o servidor não conhece recebe `cancel`.
 
+## Telas dos agentes (Mural)
+
+Um agente põe no Charm uma tela que fica: uma lista para marcar (o mercado, onde o Wi-Fi falha), um cartão com um
+resumo (o da manhã), um passo a passo (receita, treino, com as mãos ocupadas) ou timers com nome (dois no fogão). É a
+ferramenta `charm_show` do servidor (ADR 0309 do agentes.chat), com a mesma regra do canal dos lembretes. As decisões:
+
+- **Quem guarda é o servidor; o Charm guarda as 3 mais novas.** O servidor (tabela `charm_views`) tem as 20 mais
+  novas da pessoa; o Charm guarda 3 na flash (`mural/v0..v2`, 6 KB juntas, a mais velha sai para caber) e as abre sem
+  conexão, pelo app Mural. Cada tela cabe sempre: o servidor limita os textos a 5.000 bytes.
+- **Abre sozinha só onde não atrapalha.** Por cima da tela principal ou de uma resposta, a tela nova abre (com o som
+  de resposta); por cima de uma ligação, de um pedido ou da procura, espera no Mural, com "No Mural: «…»" na legenda.
+  Com uma tela aberta, a resposta e o pedido que chegam esperam ela fechar, com um aviso no alto ("Lodi respondeu ·
+  p/ baixo lê"); a procura fecha a tela e toca.
+- **Vale o que a pessoa marcou.** Ao sair da tela, o que ela mudou vai ao servidor (`view.done`, valores absolutos:
+  mandar de novo não muda nada); sem conexão, fica no Charm e vai quando ela volta. O servidor manda a tela de volta
+  como confirmação; até uma tela com o mesmo id dizer o mesmo, a escolha da pessoa vale. A tela igual que chega logo
+  depois de um `view.done` é essa confirmação (não abre de novo); a mesma tela mais tarde é o agente mostrando outra
+  vez, e abre.
+- **Do tamanho do dedo.** Cada item da lista tem 7 mm de altura (3 por página nas telas de 240 px), com a caixa de
+  marcar à esquerda; a lista abre na página do primeiro por marcar. O cartão escolhe a maior fonte em que as linhas
+  cabem inteiras; se nem a menor dá, cada linha ganha as quebras que couberem e o resto termina em reticências.
+- **Passo a passo com as mãos ocupadas.** Deslizar passa (e volta); PLUS passa; chacoalhar passa nas placas com
+  acelerômetro. Um passo com timer mostra "Iniciar timer", que toca com o nome do passo ("Passo 2 · Bolo de cenoura").
+  Depois do último, "Pronto!" e Recomeçar. O passo onde a pessoa parou vai ao agente ao sair.
+- **Timers com nome ao lado do Temporizador.** Até 4 ao mesmo tempo (`timers.c`), sem mexer no temporizador do app;
+  começam quando a tela chega, tocam pelo `clocks_tick()` com o nome deles e se calam virando o Charm para baixo, como
+  o alarme. Contam pelo relógio do Charm: desligado, ele os esquece (a tela continua no Mural, pronta para começar).
+- **Fechar é do agente.** `view.close` tira a tela do Charm; um Charm que estava desligado recebe o fechamento ao
+  conectar.
+
+### Protocolo das telas
+
+O Charm anuncia `"views"` em `features` no `hello`, e o servidor no `ready`. Um Charm antigo não recebe telas (o
+agente sugere a atualização); um servidor antigo não as manda, e o Mural diz isso.
+
+```
+servidor → Charm  { "type": "view", "id", "kind": "list", "agentId", "agentName", "title",
+                    "check": true, "items": [ { "id", "text", "done" } ] }                      até 30 itens
+servidor → Charm  { "type": "view", …, "kind": "card", "lines": [ { "icon"?, "text" } ], "footer"? }   até 6 linhas
+servidor → Charm  { "type": "view", …, "kind": "steps", "current": 0, "steps": [ { "text", "timer_s"? } ] }
+servidor → Charm  { "type": "view", …, "kind": "timers", "timers": [ { "id", "label", "seconds" } ] }   até 4
+servidor → Charm  { "type": "view.close", "id" }
+Charm → servidor  { "type": "view.done", "id", "changes": [ { "item", "done" } ], "step"? }
+```
+
+Os ícones do cartão: `calendar`, `clock`, `check`, `alert`, `sun`, `rain`, `cloud`, `agent`. `step` igual ao número de
+passos: a pessoa terminou.
+
 ## Transições
 
 O menu acompanha o dedo e as telas entram deslizando. Os trade-offs:

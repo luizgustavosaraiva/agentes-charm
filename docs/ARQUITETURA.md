@@ -163,6 +163,11 @@ servidor → Charm  { "type": "reminder", "op": "set" | "cancel" | "sync", ... }
 Charm → servidor  { "type": "reminder.answer", "id", "answer": "ok" | "snooze" | "missed", ... }
 ```
 
+- **Telas dos agentes (Mural):** o modelo e a guarda em `core/views.c` (as 3 mais novas, 6 KB, blobs `mural/v0..v2`),
+  o desenho em `core/ui_views.c` e as telas (abrir sozinha, marcar, passar, o app Mural) em `core/mural.c`, que usa o
+  que `app.c` divide em `core/app_ui.h`. Os timers com nome ficam em `core/timers.c` e tocam por `clocks_tick()`. O
+  protocolo e as decisões estão em [DECISOES.md](DECISOES.md#telas-dos-agentes-mural).
+
 O fuso vem como regra POSIX, que o Charm aplica com `setenv("TZ")` e guarda (`gadget/tz`) para a partida sem conexão;
 só letras, algarismos e `<>+-:,./` são aceitos. Sem `"tz"`, Brasília.
 
