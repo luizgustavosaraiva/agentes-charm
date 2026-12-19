@@ -328,7 +328,7 @@ void mural_online(void) {
 }
 
 bool mural_app(void) {
-  int focus = board()->plus ? 0 : -1;
+  int focus = board()->plus ? 0 : -1, page = 0, pages = 1;
   const char *hint = board()->plus ? "PLUS próximo · BOOT abre · PWR volta" : "Toque abre · deslize p/ baixo volta";
   for (;;) {
     view_t *list[VIEWS_MAX];
@@ -338,7 +338,9 @@ bool mural_app(void) {
     const char *warn = !link_online()                     ? "Sem conexão: as telas abrem assim mesmo"
                        : !link_server_has("views")         ? "Este servidor ainda não manda telas · atualize o agentes.chat"
                                                            : "";
-    ui_draw_mural(fb, list, n, focus, warn, hint);
+    if (focus >= 0) page = focus / ui_view_rows();  // o realce dos botões leva a página junto
+    pages = ui_draw_mural(fb, list, n, page, focus, warn, hint);
+    if (page >= pages) page = 0;
     present(fb);
     button_event_t e;
     touch_gesture_t g;
@@ -357,6 +359,9 @@ bool mural_app(void) {
       open = focus;
     } else if (pressed && e.button == BTN_PLUS && n) {
       focus = (focus + 1) % n;
+    } else if ((g == TOUCH_UP || g == TOUCH_LEFT) && pages > 1) {
+      page = page + 1 < pages ? page + 1 : 0;  // o dedo sobe a lista: as de baixo aparecem
+      motion_next(MOTION_FROM_RIGHT);
     }
     if (open >= 0 && open < n) {
       motion_next(MOTION_FROM_RIGHT);

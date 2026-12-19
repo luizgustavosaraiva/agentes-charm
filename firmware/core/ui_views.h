@@ -35,5 +35,7 @@ int ui_draw_view(uint16_t *fb, const ui_view_t *s);
 int ui_view_hit(int x, int y);
 
 // O Mural: as telas guardadas, da mais nova para a mais velha (cada uma um alvo com o índice dela), `focus` a
-// realçada pelos botões físicos, ou como pedir uma quando não há nenhuma.
-void ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int focus, const char *warn, const char *hint);
+// realçada pelos botões físicos, ou como pedir uma quando não há nenhuma. Quando não cabem numa página (a tela
+// deitada), mostra a página `page` e o "1/2" na dica. Devolve quantas páginas há.
+int ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int page, int focus, const char *warn,
+                  const char *hint);

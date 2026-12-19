@@ -408,7 +408,8 @@ static void summary(const view_t *v, char *out, size_t size) {
   if (views_owed(v)) strlcat(out, " · a enviar", size);
 }
 
-void ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int focus, const char *warn, const char *hint) {
+int ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int page, int focus, const char *warn,
+                  const char *hint) {
   clear(fb);
   ui_app_title(fb, "Mural");
   int warn_lines = warn && warn[0] ? ui_count_lines(F_SMALL, warn, UW - 28, 2) : 0;
@@ -420,9 +421,12 @@ void ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int focus, con
                            (APP_HINT_Y - 4 - warn_lines * lh(F_SMALL) - y) / lh(F_SMALL));
   }
   const int rows = row_height(), per = ui_view_rows();
-  for (int i = 0; i < count && i < per; i++) {
+  const int pages = count > per ? (count + per - 1) / per : 1;
+  if (page < 0 || page >= pages) page = 0;
+  const int first = page * per, shown = count - first < per ? count - first : per;
+  for (int i = first; i < first + shown; i++) {
     const view_t *v = views[i];
-    int y = TOP + i * rows, x0, x1;
+    int y = TOP + (i - first) * rows, x0, x1;
     screen_band(y, y + rows, 6, &x0, &x1);
     if (focus == i) round_rect(fb, x0 - 2, y, x1 - x0 + 4, rows - 2, 14, INK);
     round_rect(fb, x0, y + 2, x1 - x0, rows - 6, 12, RAISED);
@@ -438,7 +442,7 @@ void ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int focus, con
     ui_target(i, v->title, x0, y, x1 - x0, rows);
   }
   // O aviso (sem conexão…) vai acima da dica se sobra lugar; com o mural cheio, no lugar dela.
-  int below = TOP + (count < per ? count : per) * rows;
+  int below = TOP + shown * rows;
   if (warn_lines && below + warn_lines * lh(F_SMALL) <= APP_HINT_Y - 2) {
     ui_draw_wrapped_center(fb, F_SMALL, UW / 2, APP_HINT_Y - 2 - warn_lines * lh(F_SMALL), UW - 28, warn, WARN,
                            warn_lines);
@@ -448,7 +452,14 @@ void ui_draw_mural(uint16_t *fb, view_t *const *views, int count, int focus, con
     screen_band(APP_HINT_Y, APP_HINT_Y + lh(F_SMALL), 8, &x0, &x1);
     ui_fit(F_SMALL, warn, x1 - x0, line, sizeof line);
     draw_text(fb, F_SMALL, UW / 2, APP_HINT_Y, line, WARN, ALIGN_CENTER);
-    return;
+    return pages;
   }
-  ui_app_hint(fb, hint, NULL);
+  if (pages > 1) {
+    char line[120];
+    snprintf(line, sizeof line, "%d/%d · %s", page + 1, pages, hint);
+    ui_app_hint(fb, line, NULL);
+  } else {
+    ui_app_hint(fb, hint, NULL);
+  }
+  return pages;
 }

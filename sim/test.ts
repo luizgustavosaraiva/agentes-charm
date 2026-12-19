@@ -111,6 +111,16 @@ async function tapOn(label: string, optional = false) {
   return true;
 }
 
+// Toca um item de uma lista em páginas, virando a página até ele aparecer (na deitada cabe um item por página).
+async function tapInList(label: string, pages = 8) {
+  for (let i = 0; i < pages; i++) {
+    if (await tapOn(label, true)) return;
+    await swipe(120, 200, 120, 60, 300);
+    await sleep(700);
+  }
+  await tapOn(label);
+}
+
 // Um gesto do dedo: pontos de (x0,y0) a (x1,y1) em `ms` (em unidades).
 async function swipe(x0: number, y0: number, x1: number, y1: number, ms = 250) {
   const steps = 8;
@@ -1602,8 +1612,8 @@ try {
       { kind: "list", title: "Mercado", check: true, items: items(["Café", "Leite", "Pão de forma", "Bananas"], [2]) },
       "31-lista-curta",
     );
-    await tapOn("Café");
-    await tapOn("Leite");
+    await tapInList("Café");
+    await tapInList("Leite");
     await noteSince(since, "Leite marcado");
     await shot("31-lista-curta-marcada");
     since = Date.now();
@@ -1745,7 +1755,15 @@ try {
     // 8. O Mural cheio: as 3 mais novas (as outras saíram para caber).
     await openApp("Mural");
     await shot("41-mural-cheio");
-    const rows = (await targets()).map((t) => t.label);
+    // Na deitada cabe uma por página: o dedo sobe até a primeira voltar.
+    const rows: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const page = (await targets()).map((t) => t.label);
+      if (rows.includes(page[0])) break;
+      rows.push(...page);
+      await swipe(120, 200, 120, 60, 300);
+      await sleep(700);
+    }
     if (rows.join("|") !== "Fogão|Chá|Bolo de cenoura") throw new Error(`o Mural mostra ${rows.join(", ")}`);
     done.push("Mural com as 3 mais novas");
     // 9. Sem internet: a tela abre do Mural, marca, e o que mudou vai quando a conexão volta.
@@ -1759,7 +1777,7 @@ try {
     await openApp("Mural");
     await tapOn("Feira");
     await sleep(900);
-    await tapOn("Morangos");
+    await tapInList("Morangos");
     await shot("42-tela-sem-internet");
     since = Date.now();
     await back();
