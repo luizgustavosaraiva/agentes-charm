@@ -48,11 +48,12 @@
 
 // Acelerômetro e giroscópio QMI8658 no mesmo I2C (só o acelerômetro é usado: os gestos, em core/gestures.h).
 #define BOARD_IMU_ADDR 0x6B
-// Os eixos da tela a partir dos do chip (1 x, 2 y, 3 z; negativo inverte). Ainda os do chip: a posição dele sob a
-// tela precisa ser conferida na placa (o registro "gestos" mostra cada gesto; a tela para cima tem de dar z perto de +1).
+// Os eixos da tela a partir dos do chip (1 x, 2 y, 3 z; negativo inverte). O z do chip sai pelas costas da placa: com
+// o z do chip, o Charm deitado na mesa com a tela para cima entrava em foco em 1 s, e virado para baixo não entrava.
+// A tela para cima tem de dar z perto de +1 (o registro "gestos" mostra o z de cada gesto). Só o z decide algum gesto.
 #define BOARD_IMU_X 1
 #define BOARD_IMU_Y 2
-#define BOARD_IMU_Z 3
+#define BOARD_IMU_Z -3
 
 // Toque CST816: no mesmo I2C dos codecs (-1 nos pinos próprios).
 #define BOARD_TOUCH_SDA -1

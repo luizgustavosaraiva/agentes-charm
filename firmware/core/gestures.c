@@ -38,7 +38,7 @@ static void gestures_task(void *arg) {
       gesture_t g = gesture_step(&state, a);
       // Com a tela apagada, só o que acende interessa: virar para baixo e para cima ficam para a tela acesa.
       if (g != GESTURE_NONE && (now == GESTURES_ALL || g == GESTURE_PICKUP || g == GESTURE_SHAKE)) {
-        LOGI(TAG, "%s", gesture_name(g));
+        LOGI(TAG, "%s (z %.2f g)", gesture_name(g), (double)a[2]);  // a tela para cima dá z perto de +1
         os_queue_send(events, &g, 0);
       }
     }
