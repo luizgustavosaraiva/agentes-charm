@@ -9,6 +9,25 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.27.0 · 2026-12-19 · Gravar, Mural, avisos dos agentes e modo foco
+
+- **Captura.** Os atalhos de anotar do servidor (ex.: "Gastos") abrem o menu. A fala dita sem internet fica guardada
+  na flash, em Opus, e vai ao servidor quando a conexão volta, um registro de cada vez. Cabem cerca de 57 min.
+- **Gravar.** O app grava uma conversa ou reunião em pedaços de 30 s, com pausa, e a ata (decisões e tarefas) chega
+  na DM. Sem internet, o áudio espera na mesma fila. O app só aparece quando o servidor aceita gravações.
+- **Telas dos agentes e o app Mural.** Um agente põe no Charm uma lista para marcar, um cartão, um passo a passo ou
+  até 4 timers com nome. A tela abre por cima da principal. Se o Charm estiver numa ligação ou num pedido, ela espera
+  no Mural, que guarda as 3 mais novas e abre sem conexão. O que a pessoa marca vai ao servidor ao sair ou quando a
+  conexão volta. Os timers com nome se perdem se o Charm desligar.
+- **Avisos dos agentes.** O aviso aparece com o rosto do agente, o texto e "Ok". O urgente toca o som de atenção.
+  Vêm desligados: ligue em Ajustes › Avisos dos agentes (Só urgentes ou Todos).
+- **Modo foco.** O app Foco segura os avisos e os pedidos, e só os urgentes passam. Na Waveshare, virar o Charm para
+  baixo com a tela acesa também entra em foco. Ao sair, aparece o resumo do que esperou.
+- **Lugares.** Em Ajustes › Wi-Fi › uma rede › Lugar, a rede vira Casa ou Trabalho. O nome da rede não sai do Charm.
+  Os lembretes "ao chegar em casa" tocam ao entrar na rede depois de 10 min fora, mesmo sem internet.
+- **Resumo ao acordar.** Com Ajustes › Resumo ao acordar em "Sim", a primeira tela do dia traz o cartão da manhã.
+- **Menu.** Atalhos e Gravar primeiro, depois Mural, Foco e Lembretes.
+
 ## 0.26.0 · 2026-12-14 · Gestos pelo acelerômetro e menos turnos falsos na ligação
 
 - **Gestos pelo acelerômetro (Waveshare).** O QMI8658 da placa entra, só o acelerômetro (o giroscópio nunca liga),
