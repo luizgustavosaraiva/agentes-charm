@@ -9,6 +9,14 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.27.1 · 2026-12-19 · O foco não entra mais sozinho
+
+- **Modo foco pelo gesto (Waveshare).** O eixo z do acelerômetro estava invertido: deitado na mesa com a tela para
+  cima, o Charm entrava em foco em 1 s, e virado para baixo não entrava. Agora só virar a tela para a mesa entra em
+  foco, e o registro "gestos" mostra o z de cada gesto. O mesmo erro afetava virar para calar o alarme e o lembrete.
+- **Mural.** Quando as telas não cabem numa página (tela deitada), a lista passa de página e a dica mostra "1/3". As
+  duas placas de hoje não mudam: as 3 telas cabem.
+
 ## 0.27.0 · 2026-12-19 · Gravar, Mural, avisos dos agentes e modo foco
 
 - **Captura.** Os atalhos de anotar do servidor (ex.: "Gastos") abrem o menu. A fala dita sem internet fica guardada
