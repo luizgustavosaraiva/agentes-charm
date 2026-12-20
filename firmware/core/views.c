@@ -33,7 +33,7 @@ static size_t stored_size(const view_t *v) { return HEAD + v->count * sizeof(vie
 static void key_of(int slot, char *out, size_t size) { snprintf(out, size, "v%d", slot); }
 
 static bool save_slot(int slot) {
-  char key[4];
+  char key[12];  // "v" e qualquer int: o -O2 confere que o nome sempre cabe
   key_of(slot, key, sizeof key);
   const view_t *v = &slots[slot];
   if (!v->version) return kv_erase("mural", key);
@@ -59,7 +59,7 @@ static bool valid(const view_t *v, size_t len) {
 void views_init(void) {
   memset(slots, 0, sizeof slots);
   for (int s = 0; s < VIEWS_MAX; s++) {
-    char key[4];
+    char key[12];
     key_of(s, key, sizeof key);
     size_t len = sizeof record;
     view_t *v = &slots[s];

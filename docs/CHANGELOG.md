@@ -9,6 +9,12 @@ Todas as versões abaixo foram feitas em um dia e meio de laboratório, testadas
 
 ---
 
+## 0.27.2 · 2026-12-20 · Mais memória livre
+
+- **Firmware otimizado.** O Charm passa a ser compilado para desempenho, não para depuração: o firmware ficou 11 KB
+  menor e sobram 5 KB a mais de RAM interna, a memória mais apertada do aparelho. Nada muda no que o Charm faz ou
+  mostra.
+
 ## 0.27.1 · 2026-12-19 · O foco não entra mais sozinho
 
 - **Modo foco pelo gesto (Waveshare).** O eixo z do acelerômetro estava invertido: deitado na mesa com a tela para
